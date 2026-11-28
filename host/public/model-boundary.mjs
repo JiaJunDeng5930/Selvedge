@@ -1,4 +1,5 @@
-import { callStructured, createRpc } from './generated/host-model.mjs';
+import { callStructured, createRpc, createAudioSession, createAudioTransport,
+  createRemoteTransport, createRemoteConnector, createRemotePairing } from './generated/host-model.mjs';
 import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
 export function unwrapResult(envelope) {
@@ -37,7 +38,15 @@ export function invoke(entry, operation, source) {
 }
 export const boundary = (operation, source) => invoke(callStructured, operation, source);
 
-export function rpcController() {
-  const { step } = createRpc();
-  return (operation, source) => unwrapResult(step(operation, source, numberText, numberFromJsonToken));
+function openController(create, ...input) {
+  const { step, activation } = create(numberText, numberFromJsonToken, ...input);
+  return { call: (operation, source = null) => unwrapResult(step(operation, source)), activation };
 }
+
+export const rpcController = () => openController(createRpc).call;
+export const audioSession = input => openController(createAudioSession, input).call;
+export const audioTransport = input => openController(createAudioTransport, input);
+
+export const remoteTransport = () => openController(createRemoteTransport).call;
+export const remoteConnector = () => openController(createRemoteConnector).call;
+export const remotePairing = () => openController(createRemotePairing).call;

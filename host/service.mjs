@@ -1,5 +1,5 @@
 import { cloneJson } from './codec.mjs';
-import { boundary } from './public/model-boundary.mjs';
+import { audioSession, boundary } from './public/model-boundary.mjs';
 import { requireAudioAdmission, interpretBrowserObservation, browseDirectoryLocation, interpretAudioControl } from './model-api.ts';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -1037,13 +1037,13 @@ export class Service extends EventEmitter {
     let session;
     const read = this.journal.execute({ kind: 'read_audio_context', task_id }, ({ reply }) => {
       // DEFENSE: Competing requests can read the same Task. Reserve the browser before the next read can finish.
-      const session_count = [...this.#audioSessions.values()].filter(session => session.control.owner === browser_id).length;
+      const session_count = [...this.#audioSessions.values()].filter(session => session.control('status').owner === browser_id).length;
       const plan = this.#audioAdmission('create', { browser_id, session_count, task_valid: reply.ok });
       const id = randomUUID();
       const generation = randomUUID();
       session = { id, task_id, generation, started: Date.now(), progress: Promise.resolve(),
         maximum: plan.session_max_ms, connectMaximum: plan.connect_timeout_ms,
-        control: boundary('control.audio.session_initial', { id, task_id, generation, browser_id, cursor: reply.result.cursor }) };
+        control: audioSession({ id, task_id, generation, browser_id, cursor: reply.result.cursor }) };
       this.#audioSessions.set(id, session);
     });
     const { reply: { result: page } } = await this.#trackSubmission(read);
@@ -1068,7 +1068,7 @@ export class Service extends EventEmitter {
 
   #ownedAudio(id, browser_id) {
     const session = this.#audioSessions.get(id);
-    const ownership = session ? boundary('control.audio.owner', { state: session.control }) : { owner: null, exists: false };
+    const ownership = session ? session.control('status') : { owner: null, exists: false };
     this.#audioAdmission('session', { browser_id, ...ownership, elapsed_ms: session ? Date.now() - session.started : 0 });
     return session;
   }
@@ -1078,7 +1078,7 @@ export class Service extends EventEmitter {
     this.#audioTimer(session, session.maximum - (Date.now() - session.started));
     const receive = event => { if (event.type === 'account_changed' || event.session_id === id) observer(event); };
     this.on('audio', receive);
-    observer({ type: session.control.phase, session_id: id, task_id: session.task_id });
+    observer({ type: session.control('status').phase, session_id: id, task_id: session.task_id });
     return () => this.off('audio', receive);
   }
 
@@ -1110,8 +1110,7 @@ export class Service extends EventEmitter {
   }
 
   async #applyAudio(session, observation) {
-    return interpretAudioControl(boundary('control.audio.session_step', { state: session.control, observation }), {
-      state: state => { session.control = state; },
+    return interpretAudioControl(session.control('observe', observation), {
       emit: event => { this.emit('audio', event); },
       journal: async (token, command) => {
         let result;
@@ -1174,7 +1173,7 @@ export class Service extends EventEmitter {
 
   #queueAudioProgress(task_id) {
     for (const session of this.#audioSessions.values()) {
-      if (!boundary('control.audio.task_matches', { state: session.control, task_id })) continue;
+      if (!session.control('task_matches', task_id)) continue;
       void this.#applyAudio(session, { kind: 'progress', generation: session.generation });
     }
   }

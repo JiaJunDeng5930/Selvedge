@@ -117,7 +117,6 @@ function decodeEnum10(value: unknown): "send" | "steer" {
 export function decodeHttpReplyStatus(input: unknown): number { return decodeSafeNatural(input); }
 export type RemoteConnectorSessionAction =
   | {"kind": "ignore"; }
-  | {"kind": "pairing"; }
   | {"kind": "enqueue"; }
   | {"kind": "disconnect"; }
   | {"kind": "ready"; }
@@ -125,6 +124,7 @@ export type RemoteConnectorSessionAction =
   | {"kind": "snapshot"; }
   | {"kind": "unsubscribed"; }
   | {"kind": "deliver"; }
+  | {"kind": "pairing"; "frame": JsonValue}
   | {"kind": "controller_open"; "connection_id": string; "controller_id": string; "grant_epoch": DomainInteger}
   | {"kind": "controller_close"; "connection_id": string}
   | {"kind": "request"; "connection_id": string; "request": JsonValue}
@@ -133,7 +133,6 @@ export function decodeRemoteConnectorSessionAction(input: unknown): RemoteConnec
   const source = decodeObject(input);
   switch (source["kind"]) {
     case "ignore": exactFields(source, ["kind"]); return {"kind": "ignore"};
-    case "pairing": exactFields(source, ["kind"]); return {"kind": "pairing"};
     case "enqueue": exactFields(source, ["kind"]); return {"kind": "enqueue"};
     case "disconnect": exactFields(source, ["kind"]); return {"kind": "disconnect"};
     case "ready": exactFields(source, ["kind"]); return {"kind": "ready"};
@@ -141,27 +140,13 @@ export function decodeRemoteConnectorSessionAction(input: unknown): RemoteConnec
     case "snapshot": exactFields(source, ["kind"]); return {"kind": "snapshot"};
     case "unsubscribed": exactFields(source, ["kind"]); return {"kind": "unsubscribed"};
     case "deliver": exactFields(source, ["kind"]); return {"kind": "deliver"};
+    case "pairing": exactFields(source, ["kind","frame"]); return {"kind": "pairing", "frame": decodeJson(source["frame"])};
     case "controller_open": exactFields(source, ["kind","connection_id","controller_id","grant_epoch"]); return {"kind": "controller_open", "connection_id": decodeText(source["connection_id"]), "controller_id": decodeText(source["controller_id"]), "grant_epoch": decodeInteger(source["grant_epoch"])};
     case "controller_close": exactFields(source, ["kind","connection_id"]); return {"kind": "controller_close", "connection_id": decodeText(source["connection_id"])};
     case "request": exactFields(source, ["kind","connection_id","request"]); return {"kind": "request", "connection_id": decodeText(source["connection_id"]), "request": decodeJson(source["request"])};
     case "pair_request": exactFields(source, ["kind","request"]); return {"kind": "pair_request", "request": decodeJson(source["request"])};
     // DEFENSE: External boundary values must name a declared RemoteConnectorSessionAction variant.
     default: throw new TypeError('Unknown RemoteConnectorSessionAction discriminant');
-  }
-}
-
-export type RemoteConnectorSessionState =
-  | {"phase": "offline"; "generation": number; "pairing": JsonValue}
-  | {"phase": "negotiating"; "generation": number; "pairing": JsonValue}
-  | {"phase": "ready"; "generation": number; "pairing": JsonValue; "notice_sequence": number; "connections": Array<JsonValue>; "pending": Array<JsonValue>};
-export function decodeRemoteConnectorSessionState(input: unknown): RemoteConnectorSessionState {
-  const source = decodeObject(input);
-  switch (source["phase"]) {
-    case "offline": exactFields(source, ["phase","generation","pairing"]); return {"phase": "offline", "generation": decodeSafeNatural(source["generation"]), "pairing": decodeJson(source["pairing"])};
-    case "negotiating": exactFields(source, ["phase","generation","pairing"]); return {"phase": "negotiating", "generation": decodeSafeNatural(source["generation"]), "pairing": decodeJson(source["pairing"])};
-    case "ready": exactFields(source, ["phase","generation","pairing","notice_sequence","connections","pending"]); return {"phase": "ready", "generation": decodeSafeNatural(source["generation"]), "pairing": decodeJson(source["pairing"]), "notice_sequence": decodeSafeNatural(source["notice_sequence"]), "connections": decodeArray(source["connections"], item => decodeJson(item)), "pending": decodeArray(source["pending"], item => decodeJson(item))};
-    // DEFENSE: External boundary values must name a declared RemoteConnectorSessionState variant.
-    default: throw new TypeError('Unknown RemoteConnectorSessionState discriminant');
   }
 }
 
@@ -213,24 +198,24 @@ export function decodeCloudReadinessAction(input: unknown): CloudReadinessAction
   }
 }
 
-export type RemoteTransportState =
+export type RemoteTransportStatus =
   | {"phase": "stopped"; "generation": number}
-  | {"phase": "connecting"; "generation": number; "attempt": number}
-  | {"phase": "negotiating"; "generation": number; "attempt": number}
-  | {"phase": "online"; "generation": number; "last_pong": number}
-  | {"phase": "retrying"; "generation": number; "attempt": number; "deadline": number}
+  | {"phase": "connecting"; "generation": number}
+  | {"phase": "negotiating"; "generation": number}
+  | {"phase": "online"; "generation": number}
+  | {"phase": "retrying"; "generation": number; "deadline": number}
   | {"phase": "auth_failed"; "generation": number};
-export function decodeRemoteTransportState(input: unknown): RemoteTransportState {
+export function decodeRemoteTransportStatus(input: unknown): RemoteTransportStatus {
   const source = decodeObject(input);
   switch (source["phase"]) {
     case "stopped": exactFields(source, ["phase","generation"]); return {"phase": "stopped", "generation": decodeSafeNatural(source["generation"])};
-    case "connecting": exactFields(source, ["phase","generation","attempt"]); return {"phase": "connecting", "generation": decodeSafeNatural(source["generation"]), "attempt": decodeSafeNatural(source["attempt"])};
-    case "negotiating": exactFields(source, ["phase","generation","attempt"]); return {"phase": "negotiating", "generation": decodeSafeNatural(source["generation"]), "attempt": decodeSafeNatural(source["attempt"])};
-    case "online": exactFields(source, ["phase","generation","last_pong"]); return {"phase": "online", "generation": decodeSafeNatural(source["generation"]), "last_pong": decodeSafeNatural(source["last_pong"])};
-    case "retrying": exactFields(source, ["phase","generation","attempt","deadline"]); return {"phase": "retrying", "generation": decodeSafeNatural(source["generation"]), "attempt": decodeSafeNatural(source["attempt"]), "deadline": decodeSafeNatural(source["deadline"])};
+    case "connecting": exactFields(source, ["phase","generation"]); return {"phase": "connecting", "generation": decodeSafeNatural(source["generation"])};
+    case "negotiating": exactFields(source, ["phase","generation"]); return {"phase": "negotiating", "generation": decodeSafeNatural(source["generation"])};
+    case "online": exactFields(source, ["phase","generation"]); return {"phase": "online", "generation": decodeSafeNatural(source["generation"])};
+    case "retrying": exactFields(source, ["phase","generation","deadline"]); return {"phase": "retrying", "generation": decodeSafeNatural(source["generation"]), "deadline": decodeSafeNatural(source["deadline"])};
     case "auth_failed": exactFields(source, ["phase","generation"]); return {"phase": "auth_failed", "generation": decodeSafeNatural(source["generation"])};
-    // DEFENSE: External boundary values must name a declared RemoteTransportState variant.
-    default: throw new TypeError('Unknown RemoteTransportState discriminant');
+    // DEFENSE: External boundary values must name a declared RemoteTransportStatus variant.
+    default: throw new TypeError('Unknown RemoteTransportStatus discriminant');
   }
 }
 
@@ -469,11 +454,6 @@ export function decodeAudioTransportAction(input: unknown): AudioTransportAction
     default: throw new TypeError('Unknown AudioTransportAction discriminant');
   }
 }
-export type RemoteConnectorSessionTransition = {"state": JsonValue; "action": JsonValue};
-export function decodeRemoteConnectorSessionTransition(input: unknown): RemoteConnectorSessionTransition {
- const source = decodeObject(input); exactFields(source, ["state","action"]); return {"state": decodeJson(source["state"]), "action": decodeJson(source["action"])};
-}
-
 export type LocalResourceTransition = {"state": JsonValue; "action": "persist" | "local_reserve" | "local_create" | "local_prepare" | "local_classify" | "local_release" | "local_remove" | "local_archive" | "local_observe" | "finish"};
 export function decodeLocalResourceTransition(input: unknown): LocalResourceTransition {
  const source = decodeObject(input); exactFields(source, ["state","action"]); return {"state": decodeJson(source["state"]), "action": decodeEnum3(source["action"])};
@@ -482,11 +462,6 @@ export function decodeLocalResourceTransition(input: unknown): LocalResourceTran
 export type CloudResourceTransition = {"state": JsonValue; "action"?: "persist" | "allocate" | "prepare" | "credentials" | "scan" | "terminate" | "finish" | null};
 export function decodeCloudResourceTransition(input: unknown): CloudResourceTransition {
  const source = decodeObject(input); exactFields(source, ["state","action"]); return {"state": decodeJson(source["state"]), ...(source["action"] === undefined ? {} : {"action": source["action"] === null ? null : decodeEnum4(source["action"])})};
-}
-
-export type RemoteTransportTransition = {"state": JsonValue; "actions": Array<JsonValue>};
-export function decodeRemoteTransportTransition(input: unknown): RemoteTransportTransition {
- const source = decodeObject(input); exactFields(source, ["state","actions"]); return {"state": decodeJson(source["state"]), "actions": decodeArray(source["actions"], item => decodeJson(item))};
 }
 
 export type WorkspaceCommandPlan = {"worktree": boolean; "selections": Array<JsonValue>};
@@ -507,11 +482,6 @@ export function decodeDispatchTransition(input: unknown): DispatchTransition {
 export type AudioTransportBegin = {"token": DomainNatural; "effect": JsonValue};
 export function decodeAudioTransportBegin(input: unknown): AudioTransportBegin {
  const source = decodeObject(input); exactFields(source, ["token","effect"]); return {"token": decodeNatural(source["token"]), "effect": decodeJson(source["effect"])};
-}
-
-export type AudioTransition = {"state": JsonValue; "actions": Array<JsonValue>};
-export function decodeAudioTransition(input: unknown): AudioTransition {
- const source = decodeObject(input); exactFields(source, ["state","actions"]); return {"state": decodeJson(source["state"]), "actions": decodeArray(source["actions"], item => decodeJson(item))};
 }
 
 export type HttpRemoteApprovalBody = {"request_id": string; "permissions": JsonValue};

@@ -12,11 +12,6 @@ Inductive observation := Opened (generation : N) | UpgradeRejected (generation s
 Inductive primitive := Connect (generation : N) | ScheduleRetry (generation delay : N)
   | OpenStream | StopStream (message : string) | Deliver (raw : json).
 Definition initial := ConnectionState 0 Connecting.
-Definition state_json (s : connection_state) := JObject [("attempt",number (attempt s));("phase",JString
-  (match phase s with Connecting=>"connecting" | Waiting=>"waiting" | Active=>"active" | Ended=>"ended" end))].
-Definition state_of (source : json) := ConnectionState (num source "attempt")
-  (if String.eqb (str source "phase") "ended" then Ended else if String.eqb (str source "phase") "waiting" then Waiting
-   else if String.eqb (str source "phase") "active" then Active else Connecting).
 Definition observed_attempt (observed : observation) := match observed with
   | Opened n | UpgradeRejected n _ | SocketFailed n _ | SocketClosed n _ | ProviderMessage n _ | RetryElapsed n => n
   | Stop => 0 end.

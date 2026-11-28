@@ -1,3 +1,4 @@
+import { remotePairing } from './public/model-boundary.mjs';
 import { remoteControl } from '../remote/control-model.mjs';
 import { publishBytes, readBoundedRegularSnapshot } from './file-io.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -89,9 +90,9 @@ export class RemoteControl {
   #identity;
   #options;
   #connector;
-  #pairingState = { expires_at: 0, pending: [] };
+  #pairing = remotePairing();
   #pairingStep(kind, observation = {}) {
-    this.#pairingState = remoteControl('pairing', { state: this.#pairingState, event: { kind, ...observation } });
+    return this.#pairing('observe', { kind, ...observation });
   }
   #closed = false;
   #dirty = false;
@@ -168,14 +169,12 @@ export class RemoteControl {
   }
 
   pending() {
-    this.#pairingStep('observe', { now: Date.now() });
-    return this.#pairingState.pending.map(request => ({ ...request }));
+    return this.#pairingStep('observe', { now: Date.now() });
   }
 
   async approve(request_id, permissions) {
     await this.#enabled();
-    this.#pairingStep('observe', { now: Date.now() });
-    const request = this.#pairingState.pending.find(request => request.request_id === request_id);
+    const request = this.pending().find(request => request.request_id === request_id);
     // DEFENSE: A local approve request can name an expired, already-consumed, or nonexistent pairing request.
     if (!request) throw remoteError('remote_pairing_missing', 'This pairing request is unavailable or expired');
     return this.#manage({ op: 'remote_grant', controller_id: request.controller_id, permissions },

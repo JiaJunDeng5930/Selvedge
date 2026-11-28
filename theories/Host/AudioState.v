@@ -12,18 +12,6 @@ Record audio_state := AudioState {
 Inductive primitive := Emit (event : json) | MarkReady.
 Definition event_type (kind : string) := JObject [("type",JString kind)].
 Definition stream_initial (source : json) := AudioState source Connecting 0 "" "" [] [].
-Definition reference_json (value : Audio.delegation_reference) :=
- JObject [("id",JString value.(Audio.delegation_id));("turn_id",JString value.(Audio.delegation_turn))].
-Definition reference_of value := Audio.DelegationReference (str value "id") (str value "turn_id").
-Definition stream_json (s : audio_state) := JObject [
-  ("identity",identity s);
-  ("phase",JString (match phase s with Connecting => "connecting" | Ready => "ready" | Closed => "closed" end));
-  ("sequence",number (sequence s));("user_tail",JString (user_tail s));("assistant_tail",JString (assistant_tail s));
-  ("turns",JArray (turns s));("pending",JArray (map reference_json (pending s)))].
-Definition stream_of (source : json) := AudioState (get source "identity")
-  (if String.eqb (str source "phase") "closed" then Closed else if String.eqb (str source "phase") "ready" then Ready else Connecting)
-  (num source "sequence") (str source "user_tail") (str source "assistant_tail")
-  (items (get source "turns")) (map reference_of (items (get source "pending"))).
 Definition event_json (s : audio_state) event :=
   set (set (set event "session_id" (get (identity s) "id"))
     "task_id" (get (identity s) "task_id")) "generation" (get (identity s) "generation").

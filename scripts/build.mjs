@@ -310,7 +310,7 @@ export async function build(options = {}) {
       const runtimeSource = (await readInput(runtimeFile)).toString('utf8');
       const nativeRuntime = ['browser', 'interaction'].includes(name)
         ? (await readInput('runtime/native_document.ml.in')).toString('utf8') : '';
-      const nativeEntry = name === 'host' ? 'runtime/stdio_rpc.ml.in'
+      const nativeEntry = name === 'host' ? 'runtime/host_controllers.ml.in'
         : name === 'interaction' ? 'runtime/prepared_interaction.ml.in'
         : name === 'browser' ? 'runtime/browser_native.ml.in' : null;
       const nativeWrapper = nativeEntry ? (await readInput(nativeEntry)).toString('utf8') : '';
@@ -383,7 +383,7 @@ export async function build(options = {}) {
       await run('ocamlfind', [...ocaml, '-linkpkg', '-o', `${directory}/runtime.bc`, ...ordered.map(source => source.replace(/\.ml$/, '.cmo'))]);
       const stagedRuntime = path.join(publicationDirectory, `${name}-runtime.js`);
       await run('js_of_ocaml', ['--target-env', 'browser', '-o', stagedRuntime, `${stubsDirectory}/biginteger.js`, `${stubsDirectory}/runtime.js`, `${directory}/runtime.bc`]);
-      const extraExports = name === 'host' ? 'export const createRpc = runtime.createRpc;\n'
+      const extraExports = name === 'host' ? 'export const createRpc = runtime.createRpc;\nexport const createAudioSession = runtime.createAudioSession;\nexport const createAudioTransport = runtime.createAudioTransport;\nexport const createRemoteTransport = runtime.createRemoteTransport;\nexport const createRemoteConnector = runtime.createRemoteConnector;\nexport const createRemotePairing = runtime.createRemotePairing;\n'
         : name === 'browser' ? 'export const publishBrowserDocument = runtime.publishNativeDocument;\n'
         : name === 'interaction' ? 'export const prepareInteraction = runtime.prepare;\nexport const rebaseInteraction = runtime.rebase;\nexport const preparedInteractionCall = runtime.preparedCall;\nexport const publishNativeDocument = runtime.publishNativeDocument;\nexport const publishNativeRegion = runtime.publishNativeRegion;\nexport const publishNativeStream = runtime.publishNativeStream;\n' : '';
       const exports = name === 'kernel'

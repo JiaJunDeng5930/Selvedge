@@ -2,11 +2,21 @@ From Stdlib Require Import String.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Context Domain Compaction Conversation ContextSelection.
 From Selvedge.Adapters Require Import Common Rpc Configuration Http Effects Audio AccountTransport BrowserAdapters BrowserObservations Plugins Evaluator Accounts Web Backends.
-From Selvedge.Adapters Require Import HostDispatch HostResources HostRemote HostContext HostProcess HostAudio.
+From Selvedge.Adapters Require Import HostDispatch HostResources HostRemote HostRemoteTransport HostContext HostProcess HostAudio.
 Open Scope string_scope.
 
 Definition rpc_initial := Rpc.initial.
 Definition rpc_step := Rpc.call.
+Definition audio_session_initial := HostAudio.session_initial.
+Definition audio_session_step := HostAudio.session.
+Definition audio_transport_initial := HostAudio.transport_initial.
+Definition audio_transport_step := HostAudio.transport.
+Definition remote_transport_initial := HostRemoteTransport.transport_initial.
+Definition remote_transport_step := HostRemoteTransport.transport_step.
+Definition connector_initial := HostRemote.connector_initial.
+Definition connector_step := HostRemote.connector_step.
+Definition pairing_initial := HostRemote.pairing_initial.
+Definition pairing_step := HostRemote.pairing_step.
 
 Definition call (operation : string) (source : json) : json :=
   if starts operation "control.dispatch" then HostDispatch.call operation source

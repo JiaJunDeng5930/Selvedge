@@ -1,7 +1,7 @@
 import {
   decodeAudioAdmission, decodeHttpPlan, decodeHttpRemoteApprovalBody, decodeHttpRemoteRevokeBody,
   decodeHttpRemotePermissions, decodeHttpReplyStatus, decodeBrowserObservationPlan, decodeBrowserPath,
-  decodeDispatchTransition, decodeDispatchAction, decodeAudioTransition, decodeAudioAction, decodeAudioTransportBegin, decodeAudioTransportAction,
+  decodeDispatchTransition, decodeDispatchAction, decodeAudioAction, decodeAudioTransportBegin, decodeAudioTransportAction,
   decodeWorkspaceCommandPlan, decodeWorkspaceSelectionPlan,
   type AudioAdmission, type JsonValue, type BrowserObservationPlan, type DomainNatural, type HttpRemotePermissions,
 } from './generated/model-schema.ts';
@@ -183,7 +183,6 @@ export function interpretDispatchControl(input: unknown, io: DispatchControlPrim
   }
 }
 export interface AudioControlPrimitives {
-  state(state: JsonValue): void;
   emit(event: JsonValue): void;
   journal(token: JsonValue, command: JsonValue): Promise<void>;
   context(context: JsonValue): Promise<void>;
@@ -194,10 +193,8 @@ export interface AudioControlPrimitives {
   timer(): void;
   connectTimer(): void;
 }
-export async function interpretAudioControl(input: unknown, io: AudioControlPrimitives): Promise<void> {
-  const transition = decodeAudioTransition(input);
-  io.state(transition.state);
-  for (const raw of transition.actions) {
+export async function interpretAudioControl(actions: unknown[], io: AudioControlPrimitives): Promise<void> {
+  for (const raw of actions) {
     const action = decodeAudioAction(raw);
     switch (action.type) {
       case 'emit': io.emit(action.event); break;
