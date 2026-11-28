@@ -88,6 +88,20 @@ Definition receipts {owner source} (choice : frozen owner source) :=
  | None => None
  | Some count => Some (Plans.generation_messages owner (model choice) count source) end.
 
+Module HistoryCapture.
+Inductive t := Original | Refreshed (messages : list message).
+Definition messages (origin : task) (capture : t) :=
+ match capture with Original => task_history origin | Refreshed messages => messages end.
+Definition from_task (observed : task) := Refreshed (task_history observed).
+End HistoryCapture.
+
+Module Source.
+Record t := Capture { origin : task; captured : HistoryCapture.t }.
+Definition read (origin : task) := Capture origin HistoryCapture.Original.
+Definition history (value : t) := HistoryCapture.messages (origin value) (captured value).
+Definition refresh (value : t) (observed : task) := Capture (origin value) (HistoryCapture.from_task observed).
+End Source.
+
 Record t := Request {
  owner : N;
  origin : task;
@@ -95,20 +109,21 @@ Record t := Request {
  ticket : N;
  callable : list string;
  mode : output_mode;
- history : list message;
+ captured : HistoryCapture.t;
  scope : string;
  reserve : N
 }.
+Definition history (value : t) := HistoryCapture.messages (origin value) (captured value).
 Definition request_activity (value : t) := AskingModel (ticket value) (callable value) (mode value).
 Definition issue (owner : N) {origin : task} (choice : frozen owner origin) (ticket : N) (environment : environment) : t :=
  let source := base choice in
  Request owner origin choice ticket (Capabilities.callable source environment)
    (if ContextUpdates.interactive_available (ContextUpdates.bindings (task_history source))
     then InteractiveOutput else PlainOutput)
-   (task_history source) "" 0.
+   (HistoryCapture.from_task source) "" 0.
 Definition capture_history (observed : task) (value : t) : t :=
  Request (owner value) (origin value) (selection value) (ticket value) (callable value) (mode value)
-   (task_history observed) (scope value) (reserve value).
+   (HistoryCapture.from_task observed) (scope value) (reserve value).
 Definition with_context (replacement_scope : string) (replacement_reserve : N) (value : t) : t :=
- Request (owner value) (origin value) (selection value) (ticket value) (callable value) (mode value) (history value)
+ Request (owner value) (origin value) (selection value) (ticket value) (callable value) (mode value) (captured value)
    replacement_scope replacement_reserve.

@@ -43,10 +43,11 @@ Definition project_fields (id : N) (value : project) := [
  ("workspace_resource",optional_number (project_resource value)); ("create_worktree", JBool (project_worktree value))].
 Definition project_json (id : N) (value : project) := JObject (project_fields id value).
 Definition effect_packet (state : world) (value : effect) := match value with
- | ObserveContext id ticket task =>
-   let '(turn,bindings) := ContextUpdates.discovery_inputs (task_history task) in
+ | ObserveContext id ticket source =>
+   let settings := task_current_settings (ModelRequest.Source.origin source) in
+   let '(turn,bindings) := ContextUpdates.discovery_inputs (ModelRequest.Source.history source) in
    Variant.pack ModelDeclarations.observe_context
-   [!id;ticket;settings_json (task_current_settings task);WorkspaceBinding.execution (task_current_settings task) state;
+   [!id;ticket;settings_json settings;WorkspaceBinding.execution settings state;
     turn;map definition_json definitions;map Context.snapshot_json bindings!]
  | RequestModel request =>
    let id := ModelRequest.owner request in
@@ -65,8 +66,12 @@ Definition effect_packet (state : world) (value : effect) := match value with
     reserve;N.of_nat (List.length history);
     map (fun source => JString (RealtimeContext.name source)) (settings_realtime_context settings);
     map tool_json (contract_tools (task_contract origin));ModelRequest.callable request!]
- | RequestReasoning id ticket task => let model := task_current_profile task in Variant.pack ModelDeclarations.reasoning
-   [!id;ticket;model_json model;Reasoning.evaluator_history task;Reasoning.evaluator_project_context task!]
+ | RequestReasoning id ticket source =>
+   let origin := ModelRequest.Source.origin source in
+   let history := ModelRequest.Source.history source in
+   Variant.pack ModelDeclarations.reasoning
+   [!id;ticket;model_json (task_current_profile origin);Reasoning.evaluator_history history;
+    Reasoning.evaluator_project_context (task_current_settings origin) history!]
  | ExecuteTool id ticket operation tool call settings access => Variant.pack ModelDeclarations.tool
    [!id;ticket;operation;tool_json tool;wire_call_json call;
     JObject [("workspace",workspace_json (settings_workspace settings));("resource",WorkspaceBinding.execution settings state);

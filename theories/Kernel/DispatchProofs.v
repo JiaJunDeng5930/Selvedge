@@ -161,7 +161,7 @@ Theorem matching_uncommitted_context_captures_the_current_history :
  task_activity current = ObservingContext ticket revision continuation ->
  Dispatch.capture_request (ObserveContext owner ticket original) value =
    (put_task owner (Reasoning.capture ticket current) value,
-    ObserveContext owner ticket (with_history (task_history current) original)).
+    ObserveContext owner ticket (ModelRequest.Source.refresh original current)).
 Proof.
  intros value owner ticket original current revision continuation Found Phase.
  unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite Found, Phase, N.eqb_refl.
@@ -193,7 +193,7 @@ Theorem a_prepared_context_read_has_the_committed_history_and_revision :
  exists committed snapshot,
    find_task owner (fst prepared) = Some committed /\
    snd prepared = [ObserveContext owner ticket snapshot] /\
-   task_history snapshot = task_history committed /\
+   ModelRequest.Source.history snapshot = task_history committed /\
    task_activity committed = ObservingContext ticket (List.length (task_history committed)) continuation.
 Proof.
  intros value owner ticket original current revision continuation Found Phase.
@@ -201,15 +201,13 @@ Proof.
  rewrite (matching_uncommitted_context_captures_the_current_history
    value owner ticket original current revision continuation Found Phase).
  cbn [Dispatch.capture_requests fst snd].
- exists (Reasoning.capture ticket current), (with_history (task_history current) original).
+ exists (Reasoning.capture ticket current), (ModelRequest.Source.refresh original current).
  split.
  - rewrite find_task_as_list in Found |- *. rewrite world_tasks_updated.
    eapply registry_replace_selected; exact Found.
  - unfold Reasoning.capture; rewrite Phase.
    split; [reflexivity|].
    destruct current as [contract chosen settings lifecycle history queued lineage handoff consumed].
-   destruct original as [original_contract original_chosen original_settings original_lifecycle original_history
-     original_queued original_lineage original_handoff original_consumed].
    destruct lifecycle; cbn in Phase; try discriminate; split; reflexivity.
 Qed.
 

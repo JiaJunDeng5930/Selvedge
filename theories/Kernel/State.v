@@ -135,9 +135,9 @@ Proof.
 Qed.
 Inductive execution_access := DefaultAccess | ElevatedAccess.
 Inductive effect :=
-| ObserveContext (task_id ticket : N) (task : task)
+| ObserveContext (task_id ticket : N) (source : ModelRequest.Source.t)
 | RequestModel (request : ModelRequest.t)
-| RequestReasoning (task_id ticket : N) (task : task)
+| RequestReasoning (task_id ticket : N) (source : ModelRequest.Source.t)
 | ExecuteTool (task_id ticket operation_id : N) (tool : tool) (call : call) (settings : task_settings) (access : execution_access)
 | RequestApproval (task_id ticket : N) (profile : profile) (call : call) (task : task)
 | CheckTool (task_id ticket : N) (plugin : json) (tool : tool) (call : call)

@@ -74,7 +74,7 @@ Theorem a_runnable_task_requests_context_before_inference :
  exists result,
  Scheduler.find_step execute permitted id (task :: rest) value = Some result /\
  In (ObserveContext id (world_next_ticket value)
-   (TaskChange.apply_edit TaskChange.PublishOperations (TaskWake.promote task)))
+   (ModelRequest.Source.read (TaskChange.apply_edit TaskChange.PublishOperations (TaskWake.promote task))))
    (decision_effects result) /\
  (world_next_ticket value < world_next_ticket (decision_world result))%N.
 Proof.

@@ -190,7 +190,7 @@ Theorem manual_compaction_captures_context_before_any_summary_request :
  A.job_pending (entry_job entry) = false ->
  CommandResult.change_effects (A.manual_change target) =
  (map K.MaintainContext (A.cancellations id entry) ++
-  [K.ObserveContext id (K.world_next_ticket value) current])%list.
+  [K.ObserveContext id (K.world_next_ticket value) (ModelRequest.Source.read current)])%list.
 Proof.
  intros value target entry; cbn zeta; intros ObserveAllowed Closed Entry Ready.
  destruct (maintenance_observation_uses_the_current_task value target
@@ -315,7 +315,7 @@ Theorem a_closed_manual_wait_starts_a_fresh_context_read :
  A.relevant input current before = true ->
  ContextSelection.closed_prefix (task_history current) = true ->
  exists result, A.synchronize id current before = Some result /\
- K.decision_effects result = [K.ObserveContext id (K.world_next_ticket before) current].
+ K.decision_effects result = [K.ObserveContext id (K.world_next_ticket before) (ModelRequest.Source.read current)].
 Proof.
  intros id current before input entry operations phase Found Lifecycle Phase Available Entry Job Unobserved Relevant Closed.
  destruct (selecting_an_existing_task_retains_its_key id before current Found)

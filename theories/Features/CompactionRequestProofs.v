@@ -121,7 +121,7 @@ Theorem maintenance_context_installs_its_exact_continuation :
  let issued := S.maintenance_observe request in
  find_task owner (decision_world issued) =
    Some (with_activity (ObservingContext ticket (List.length (task_history current)) continuation) current) /\
- decision_effects issued = [ObserveContext owner ticket current].
+ decision_effects issued = [ObserveContext owner ticket (ModelRequest.Source.read current)].
 Proof.
  intros before request; cbn zeta.
  unfold S.maintenance_observe. cbn [allocate_identity next_identity decision_world decision_effects accept].
@@ -140,7 +140,7 @@ Theorem maintenance_observation_uses_the_current_task : forall before
  S.maintenance_prefix_ready purpose (task_history (TaskScope.selected reference)) = true ->
  exists request, S.maintenance_context_selected reference purpose entry = Some request /\
    decision_effects (S.maintenance_observe request) =
-     [ObserveContext (TaskScope.owner reference) (world_next_ticket before) (TaskScope.selected reference)].
+     [ObserveContext (TaskScope.owner reference) (world_next_ticket before) (ModelRequest.Source.read (TaskScope.selected reference))].
 Proof.
  intros before reference purpose entry Allowed Closed.
  unfold S.maintenance_context_selected,S.boolean_admission.

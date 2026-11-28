@@ -48,7 +48,9 @@ Proof.
  unfold S.build; rewrite Intent. fold owner source; rewrite Chosen.
  eexists; cbn [snd]. repeat split; try reflexivity.
  - exact Model.
- - cbn [ModelRequest.issue ModelRequest.history]. now rewrite Base.
+ - cbn [ModelRequest.issue ModelRequest.history ModelRequest.captured ModelRequest.origin
+     ModelRequest.HistoryCapture.messages ModelRequest.HistoryCapture.from_task].
+   now rewrite Base.
  - cbn [fst option_map]. rewrite Base. destruct (ModelRequest.receipts choice); reflexivity.
 Qed.
 

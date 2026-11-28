@@ -124,7 +124,7 @@ Theorem announced_operations_allow_an_independent_model_turn : forall execute pe
  exists result,
  Scheduler.find_step execute permitted id (task :: rest) value = Some result /\
  decision_effects result = [ObserveContext id (world_next_ticket value)
-   (TaskChange.apply_edit TaskChange.PublishOperations (TaskWake.promote task))].
+   (ModelRequest.Source.read (TaskChange.apply_edit TaskChange.PublishOperations (TaskWake.promote task)))].
 Proof.
  intros execute permitted id task rest value operations Found Permitted ObserveAllowed Phase NoReady.
  cbn [Scheduler.find_step]; rewrite Scheduler.next_runnable_step_expands, Permitted.
