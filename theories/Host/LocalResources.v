@@ -69,19 +69,10 @@ Definition action_kind := KEnum (action_name Persist)
 Definition action_value (value : action) : Schema.denote action_kind.
 Proof. refine (exist _ (action_name value) _). destruct value; cbn; auto 12. Defined.
 Definition transition_fields := [Field "state" KJson;Field "action" action_kind].
-Definition intent_name value := match value with Create=>"create" | Archive=>"archive"
- | RecoverCreate=>"recover_create" | RecoverArchive=>"recover_archive" end.
 Definition owner_of value := match value with
  | ReservationPersistence owner | Registering owner | RegistrationPersistence owner | Preparing owner
  | Releasing owner | Removing owner | Moving owner | Observing owner | TerminalPersistence owner _ | Complete owner _=>Some owner
  | InitialPersistence owner | Classifying owner | NeedsResolution owner=>owner | _=>None end.
-Definition phase_name value := match value with InitialPersistence _=>"initial_persistence" | Reserving=>"reserving"
- | ReservationPersistence _=>"reservation_persistence" | Registering _=>"registering"
- | RegistrationPersistence _=>"registration_persistence" | Preparing _=>"preparing"
- | Classifying _=>"classifying" | Releasing _=>"releasing" | Removing _=>"removing"
- | Moving _=>"moving" | Observing _=>"observing"
- | TerminalPersistence _ _=>"terminal_persistence"
- | Complete _ _=>"complete" | NeedsResolution _=>"needs_resolution" end.
 Definition terminal_name value := match value with Released=>"released" | CheckoutReady=>"ready" | CheckoutArchived=>"archived" end.
 Definition change value phase action := Plan (State value.(operation) value.(metadata) phase) action.
 Definition finish value phase := change value phase Finish.
@@ -140,8 +131,7 @@ Definition persisted_phase value := match value with
  | _=>"needs_resolution" end.
 Definition state_json value :=
  let phase := value.(current) in
- let base := set (set (set value.(metadata) "local_mode" (JString (intent_name value.(operation))))
-   "local_control" (JString (phase_name phase))) "local_phase" (JString (persisted_phase phase)) in
+ let base := set value.(metadata) "local_phase" (JString (persisted_phase phase)) in
  let base := set base "reservation" (match owner_of phase with Some owner=>reservation_json owner | None=>JNull end) in
  match phase with
  | TerminalPersistence _ result | Complete _ result=>set base "status" (JString (terminal_name result))
@@ -149,34 +139,9 @@ Definition state_json value :=
  | _=>base end.
 Definition encode_plan value := Schema.encode transition_fields
  (Schema.of_tuple transition_fields [!state_json value.(next_state);action_value value.(next_action)!]).
-Definition parse_intent source :=
- if String.eqb source "create" then Some Create else if String.eqb source "archive" then Some Archive
- else if String.eqb source "recover_create" then Some RecoverCreate
- else if String.eqb source "recover_archive" then Some RecoverArchive else None.
 Definition parse_terminal source :=
  if String.eqb source "released" then Some Released else if String.eqb source "ready" then Some CheckoutReady
  else if String.eqb source "archived" then Some CheckoutArchived else None.
-Definition decode_phase source owner : option phase :=
- let tag := str source "local_control" in
- if String.eqb tag "initial_persistence" then Some (InitialPersistence owner)
- else if String.eqb tag "reserving" then Some Reserving
- else if String.eqb tag "classifying" then Some (Classifying owner)
- else if String.eqb tag "needs_resolution" then Some (NeedsResolution owner)
- else match owner with None=>None | Some owner=>
- if String.eqb tag "reservation_persistence" then Some (ReservationPersistence owner)
- else if String.eqb tag "registering" then Some (Registering owner)
- else if String.eqb tag "registration_persistence" then Some (RegistrationPersistence owner)
- else if String.eqb tag "preparing" then Some (Preparing owner)
- else if String.eqb tag "releasing" then Some (Releasing owner)
- else if String.eqb tag "removing" then Some (Removing owner)
- else if String.eqb tag "moving" then Some (Moving owner)
- else if String.eqb tag "observing" then Some (Observing owner)
- else if String.eqb tag "terminal_persistence" then option_map (TerminalPersistence owner) (parse_terminal (str source "status"))
- else if String.eqb tag "complete" then option_map (Complete owner) (parse_terminal (str source "status"))
- else None end.
-Definition decode_state source : option state :=
- match parse_intent (str source "local_mode"),decode_phase source (parse_reservation (get source "reservation")) with
- | Some intent,Some phase=>Some (State intent source phase) | _,_=>None end.
 Definition decode_observation source : option observation :=
  let kind := str source "kind" in
  if String.eqb kind "persisted" then Some Persisted
@@ -194,9 +159,6 @@ Definition decode_observation source : option observation :=
      else if String.eqb tag "registered" then Some Registered
      else if String.eqb tag "conflict" then Some Conflict else None)
  else if String.eqb kind "local_failed" then Some Failed else None.
-Definition apply source event : option json :=
- match decode_state source,decode_observation event with
- | Some value,Some event=>Some (encode_plan (step value event)) | _,_=>None end.
 Definition git_admitted (source : json) :=
  let root := get source "root" in
  equal root (get source "canonical_root") &&
@@ -239,10 +201,10 @@ Definition begin source :=
  let previous_status := str receipt "status" in
  let receipt := set receipt "status" (JString (match intent with Create=>"creating" | Archive=>"archiving" | _=>str receipt "status" end)) in
  let value := State intent receipt (Classifying owner) in
- encode_plan (match intent with Create=>change value (InitialPersistence None) Persist
+ match intent with Create=>change value (InitialPersistence None) Persist
  | Archive=>match owner,parse_terminal previous_status with
    Some owner,Some Released=>finish value (Complete owner Released)
    | Some owner,Some CheckoutArchived=>finish value (Complete owner CheckoutArchived)
    | None,_=>unresolved value
    | Some owner,_=>change value (InitialPersistence (Some owner)) Persist end
- | _=>change value (Classifying owner) Classify end).
+ | _=>change value (Classifying owner) Classify end.

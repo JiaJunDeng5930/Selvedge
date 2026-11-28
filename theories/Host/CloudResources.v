@@ -156,7 +156,6 @@ Definition decode_state source :=
   else option_map (Finished cleanup) (decode_terminal name) in
   if boolean_field source "controller_persisting" then option_map Persisting parsed else parsed.
 Definition durable_state value := without (without (encode_state value) "guidance") "recording_failed".
-Definition receipt_state source := option_map durable_state (decode_state source).
 Definition receipt_valid source := match decode_state source with
   | Some value => let canonical := durable_state value in
       forallb (fun name => equal (get source name) (get canonical name)) policy_fields
@@ -177,15 +176,11 @@ Definition decode_observation source :=
   else if String.eqb name "scan_failed" then Some ScanFailed
   else if String.eqb name "terminated" then Some Terminated
   else if String.eqb name "termination_failed" then Some TerminationFailed else None.
-Definition start receipt := encode_result (save (Allocating (context_of receipt))).
+Definition start receipt := save (Allocating (context_of receipt)).
 Definition recovery_state receipt :=
   if String.eqb (str receipt "status") "destroyed" then Finished (cleanup_of receipt) Destroyed
   else Authorizing (cleanup_of receipt).
-Definition recover receipt := encode_result (run (recovery_state receipt)).
-Definition call_step source observed := match decode_state source, decode_observation observed with
-  | Some value, Some observation => Some (encode_result (step value observation))
-  | _, _ => None end.
-
+Definition recover receipt := run (recovery_state receipt).
 (** RUNNING precedes SSH readiness. Exit 255 permits another bounded probe;
     an image missing its required programs is a definite preparation failure. *)
 Inductive ssh_observation := SshCheck (now : N) | SshProbeResult (now exit_code : N) (error : string).

@@ -1,5 +1,5 @@
 import { callStructured, createDispatch, createRpc, createAudioSession, createAudioTransport,
-  createRemoteTransport, createRemoteConnector, createRemotePairing } from './generated/host-model.mjs';
+  createRemoteTransport, createRemoteConnector, createRemotePairing, createLocalResource, createCloudResource } from './generated/host-model.mjs';
 import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
 export function unwrapResult(envelope) {
@@ -51,3 +51,5 @@ export const audioTransport = input => openController(createAudioTransport, inpu
 export const remoteTransport = () => openController(createRemoteTransport).call;
 export const remoteConnector = () => openController(createRemoteConnector).call;
 export const remotePairing = () => openController(createRemotePairing).call;
+export const localResource = input => openController(createLocalResource, input);
+export const cloudResource = input => openController(createCloudResource, input);

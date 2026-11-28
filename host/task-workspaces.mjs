@@ -4,7 +4,7 @@ import { access, open, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { boundary } from './public/model-boundary.mjs';
+import { boundary, cloudResource } from './public/model-boundary.mjs';
 import { naturalKey } from './codec.mjs';
 import { runCloudResourceController } from './resource-runtime.ts';
 import { readControlRecord, writeControlRecord as saveReceipt, durableDirectory } from './control-records.mjs';
@@ -94,12 +94,10 @@ function failed(effect, error, root, files) {
 const resource = (operation, source) => boundary(`control.resource.${operation}`, source);
 
 /** Interpret only physical operations; the extracted resource step chooses their order and outcome. */
-async function runResource(plan, { files, backend, signal, prepare }) {
+async function runResource(input, { files, backend, signal, prepare }) {
   let cleanupSignal;
-  return runCloudResourceController(plan, (state, observation) => resource('step', { state, observation }), {
-    async persist(state) {
-      await saveReceipt(files.receipt, resource('receipt', { state }));
-    },
+  return runCloudResourceController(cloudResource(input), {
+    persist: receipt => saveReceipt(files.receipt, receipt),
     async allocate(state) { return { kind: 'allocated', ...await backend.create(state.token, state.task_id, { signal }) }; },
     async prepare(state) { return { kind: 'prepared', ...await prepare(state) }; },
     async credentials(state) {
@@ -116,7 +114,7 @@ async function runResource(plan, { files, backend, signal, prepare }) {
 }
 
 async function destroyReceipt(receipt, files) {
-  const result = await runResource(resource('recover', receipt), { files });
+  const result = await runResource({ receipt, recover: true }, { files });
   if (result.receipt.status !== 'destroyed') {
     result.errors.push(`Cloud resource retained for ${result.receipt.status}; no allocation request was repeated`);
   }
@@ -166,7 +164,7 @@ export async function createTaskWorkspace(effect, options = {}) {
     const receipt = { format: receiptFormat, namespace: options.namespace, task_id: effect.task_id, backend: effect.backend,
       source_root: effect.source_root, root: files.root, workspace, token: files.token, settings: backend.retainedSettings, scope };
     await log(files, `Requesting cloud environment (${effect.backend})`, options.onDiagnostic);
-    const result = await runResource(resource('start', receipt), {
+    const result = await runResource({ receipt, recover: false }, {
       files, backend, signal: options.signal,
       async prepare(state) {
         const deadline = Date.now() + (settings.startup_timeout_ms ?? 600_000);

@@ -1,7 +1,10 @@
 import { decodeLocalResourceTransition, decodeCloudResourceTransition, type JsonValue } from './generated/model-schema.ts';
 
 type State = JsonValue;
-type Transition = (state: State, observation: JsonValue) => unknown;
+type ResourceController = {
+  activation: unknown;
+  call(operation: string, observation?: JsonValue): JsonValue;
+};
 type Result = { receipt: State; errors: Error[] };
 interface LocalPrimitives {
   persist(state: State): Promise<void>;
@@ -17,8 +20,8 @@ interface LocalPrimitives {
 
 /** The decoded action selects one physical primitive; its acknowledgement is
  * admitted by the phase-specific Gallina controller before another IO starts. */
-export async function runLocalResourceController(initial: unknown, transition: Transition, io: LocalPrimitives): Promise<Result> {
-  let plan = decodeLocalResourceTransition(initial);
+export async function runLocalResourceController(controller: ResourceController, io: LocalPrimitives): Promise<Result> {
+  let plan = decodeLocalResourceTransition(controller.activation);
   const errors: Error[] = [];
   for (;;) {
     const { state, action } = plan;
@@ -26,7 +29,7 @@ export async function runLocalResourceController(initial: unknown, transition: T
     if (action === 'finish') return { receipt: state, errors };
     try {
       switch (action) {
-        case 'persist': await io.persist(state); observation = { kind: 'persisted' }; break;
+        case 'persist': await io.persist(controller.call('receipt')); observation = { kind: 'persisted' }; break;
         case 'local_reserve': observation = await io.local_reserve(state); break;
         case 'local_create': observation = await io.local_create(state); break;
         case 'local_prepare': observation = await io.local_prepare(state); break;
@@ -41,7 +44,7 @@ export async function runLocalResourceController(initial: unknown, transition: T
       errors.push(error instanceof Error ? error : new Error(String(error)));
       observation = { kind: action === 'persist' ? 'persistence_failed' : 'local_failed' };
     }
-    plan = decodeLocalResourceTransition(transition(state, observation));
+    plan = decodeLocalResourceTransition(controller.call('step', observation));
   }
 }
 
@@ -53,8 +56,8 @@ interface CloudPrimitives {
   scan(state: State): Promise<JsonValue>;
   terminate(state: State): Promise<JsonValue>;
 }
-export async function runCloudResourceController(initial: unknown, transition: Transition, io: CloudPrimitives) {
-  let plan = decodeCloudResourceTransition(initial);
+export async function runCloudResourceController(controller: ResourceController, io: CloudPrimitives) {
+  let plan = decodeCloudResourceTransition(controller.activation);
   const errors: string[] = [];
   for (;;) {
     const { state, action } = plan;
@@ -64,7 +67,7 @@ export async function runCloudResourceController(initial: unknown, transition: T
     if (action === 'finish') return { receipt: state, errors };
     try {
       switch (action) {
-        case 'persist': await io.persist(state); observation = { kind: 'persisted' }; break;
+        case 'persist': await io.persist(controller.call('receipt')); observation = { kind: 'persisted' }; break;
         case 'allocate': observation = await io.allocate(state); break;
         case 'prepare': observation = await io.prepare(state); break;
         case 'credentials': observation = await io.credentials(state); break;
@@ -84,6 +87,6 @@ export async function runCloudResourceController(initial: unknown, transition: T
         default: throw error;
       }
     }
-    plan = decodeCloudResourceTransition(transition(state, observation));
+    plan = decodeCloudResourceTransition(controller.call('step', observation));
   }
 }
