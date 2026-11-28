@@ -459,7 +459,7 @@ Definition fork_message_call_ids (message : Domain.message) : list string :=
  | FunctionCall invocation | OperationResult _ invocation _ _
  | HookReceipt _ invocation _ _ | ApprovalReceipt _ _ invocation _
  | ToolReceipt _ _ invocation _ _ | ForkReceipt _ invocation _ => [call_id invocation]
- | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ => [identity]
+ | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ | InheritedCall _ identity _ _ => [identity]
  | _ => [] end.
 Definition fork_call_ids (task : Domain.task) : list string :=
  flat_map fork_message_call_ids (task_history task) ++

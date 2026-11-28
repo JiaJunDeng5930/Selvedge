@@ -598,7 +598,7 @@ Qed.
 Theorem captured_images_select_structured_summary :
  forall id task input purpose target scope tokens entry value observed image,
  In observed (captured_history input) -> In image (History.message_images observed) ->
- let messages := ContextSelection.history_json id (captured_history input) in
+ let messages := Selvedge.Kernel.HistoryReferences.model_history value id (captured_history input) in
  A.start id task input purpose target scope tokens entry value =
  A.dispatch_compact id task input purpose
    (Selvedge.Kernel.Compaction.CompactionState

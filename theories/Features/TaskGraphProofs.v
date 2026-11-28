@@ -171,7 +171,7 @@ Qed.
     hook without imposing another admission condition on the old history. *)
 Theorem fresh_reply_is_observed : forall source origin text,
  origin_producer origin=source -> String.eqb text ""=false ->
- Conversation.final_output [] (Conversation.authored_outputs source [AssistantMessage origin text]) = [text].
+ Conversation.final_output [] (Conversation.authored_outputs source 0 [AssistantMessage origin text]) = [text].
 Proof.
  intros source origin text producer nonempty.
  cbn [Conversation.authored_outputs List.fold_right Conversation.authored_output Conversation.assistant_output].
@@ -201,12 +201,12 @@ Proof. intros; cbn [Conversation.assistant_output]; now rewrite H. Qed.
 Theorem fresh_provider_reply_is_observed : forall source origin text,
  origin_producer origin=source -> String.eqb text ""=false ->
  Conversation.final_output []
-   (Conversation.authored_outputs source [ModelContext origin (observed_provider_reply text)]) = [text].
+   (Conversation.authored_outputs source 0 [ModelContext origin (observed_provider_reply text)]) = [text].
 Proof.
  intros source origin text producer nonempty.
  change (Conversation.final_output []
    (match Conversation.authored_output source (ModelContext origin (observed_provider_reply text)) with
-    | Some output => [output] | None => [] end) = [text]).
+    | Some output => [(OutputReference source 0,output)] | None => [] end) = [text]).
  assert (Read : Conversation.assistant_output (ModelContext origin (observed_provider_reply text)) =
    Some (origin,text)).
  { change (Some (origin,String.append text "") = Some (origin,text)).
@@ -217,7 +217,7 @@ Qed.
 
 Theorem fresh_empty_provider_reply_is_ignored : forall source origin,
  Conversation.final_output []
-   (Conversation.authored_outputs source [ModelContext origin provider_reply_with_empty_output_text]) = [].
+   (Conversation.authored_outputs source 0 [ModelContext origin provider_reply_with_empty_output_text]) = [].
 Proof.
  intros source origin. cbn.
  destruct (N.eqb source (origin_producer origin)); reflexivity.
@@ -225,7 +225,7 @@ Qed.
 
 Theorem observed_provider_text_retains_its_requested_mode_and_is_routed :
  forall source ticket part text, String.eqb text ""=false ->
- Conversation.final_output [] (Conversation.authored_outputs source
+ Conversation.final_output [] (Conversation.authored_outputs source 0
      (Callbacks.item_messages source ticket InteractiveOutput FinalAnswer
        [ContextItem part (observed_provider_reply text)])) = [text].
 Proof.

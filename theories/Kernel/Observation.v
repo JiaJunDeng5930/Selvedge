@@ -2,6 +2,7 @@ From Selvedge.Programming Require RequestTypes.
 From Selvedge.Programming Require Variant.
 From Selvedge.Kernel Require Import ModelDeclarations.
 From Selvedge.Kernel Require RealtimeContext.
+From Selvedge.Kernel Require HistoryReferences.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
@@ -54,7 +55,7 @@ Definition effect_packet (state : world) (value : effect) := match value with
    let settings := task_current_settings origin in
    let history := ModelRequest.history request in
    let scope := ModelRequest.scope request in let reserve := ModelRequest.reserve request in
-   let source := ContextSelection.history_json id history in
+   let source := HistoryReferences.model_history state id history in
    let selected := ContextSelection.latest source (if (0 <? reserve)%N then scope else "") 0 ContextSelection.Original in
    Variant.pack ModelDeclarations.request_model [!id;ModelRequest.ticket request;model_json model;
     WorkspaceBinding.execution settings state;

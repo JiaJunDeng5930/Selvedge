@@ -47,7 +47,7 @@ Definition readable_activity message :=
  failed message ||
  match text "role" message with
  |"function_call"|"function_output"|"operation_result"|"tool_receipt"
- |"approval_record"|"fork_result"|"context_replacement"=>true
+ |"approval_record"|"fork_result"|"inherited_call"|"context_replacement"=>true
  |"task_context"=>String.eqb (text "type" message) "environment_notice" &&
    negb (String.eqb (text "content" message) "")
  |_=>false end.
@@ -68,7 +68,7 @@ Definition kind_of message := match text "role" message with
  |"function_call"=>ToolInvocation
  |"function_output"|"operation_result"|"tool_receipt"|"after_record"=>ToolResult
  |"reasoning_record"=>Reasoning|"approval_record"|"hook_record"=>PermissionDecision
- |"error"=>Diagnostic|"fork_result"=>TaskRelation|_=>ContextChange end.
+ |"error"=>Diagnostic|"fork_result"|"inherited_call"=>TaskRelation|_=>ContextChange end.
 Definition call_name message := text "name" (value_or JNull (field "content" message)).
 Definition title message := match text "role" message with
  |"function_call"=>call_name message|"function_output"=>"Tool output"
@@ -79,6 +79,7 @@ Definition title message := match text "role" message with
  |"hook_record"=>"Tool permission check"
  |"approval_record"=>"Approval: "++text "decision" (value_or JNull (field "content" message))
  |"after_record"=>"Tool result processing"|"fork_result"=>"Task fork"
+ |"inherited_call"=>"调用由父任务处理"
  |"context_replacement"=>"Context compacted"|"model_context"=>"Model activity"
  |"task_context"=>"Execution environment"
  |_=>"Activity" end.
@@ -107,6 +108,7 @@ Definition detail message := match text "role" message with
 "++
    render_json (value_or JNull (field "arguments" (value_or JNull (field "content" message))))
  |"function_output"=>result_detail message
+ |"inherited_call"=>text "content" message
  |"fork_result"=>"Task fork · call "++text "call_id" message++"\n"++
    render_json (value_or JNull (field "content" message))
  |"operation_result"=>text "tool" message++"

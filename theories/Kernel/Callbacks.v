@@ -64,17 +64,19 @@ Definition apply_model_result (result : list message * list call) (task : task) 
 Definition model_result_changes owner ticket allowed mode outcome task :=
  apply_model_result (model_result owner ticket allowed mode outcome task) task.
 Definition model_completed_using {R : Type} (id ticket : N) (outcome : model_outcome) (value : world)
- (receive : decision -> (list message * list call) -> R) (refused : R) :=
+ (receive : task -> decision -> (list message * list call) -> R) (refused : R) :=
  RequestReceiver.deliver_or id value (RequestReceiver.pending_phase RequestReceiver.ModelReceiver ticket) refused
    (fun target payload => let '(allowed,mode) := payload in
     let task := TaskScope.selected target in
     let result := model_result id ticket allowed mode outcome task in
-    receive (acknowledged (TaskChange.interpret (TaskChange.Plan value target (apply_model_result result task))))
+    receive task (acknowledged (TaskChange.interpret (TaskChange.Plan value target (apply_model_result result task))))
       result).
 Definition model_completed id ticket outcome value :=
- model_completed_using id ticket outcome value (fun result _ => result) (ignored value).
+ model_completed_using id ticket outcome value (fun _ result _ => result) (ignored value).
 Definition model_completion id ticket outcome value :=
- model_completed_using id ticket outcome value (@pair decision (list message * list call)) (ignored value,([],[])).
+ model_completed_using id ticket outcome value
+   (fun source result batch => (result,(List.length (task_history source),batch)))
+   (ignored value,(0%nat,([],[]))).
 Definition context_diagnostic (diagnostic : string) (history : list message) :=
  (* DEFENSE: A persistently unreadable source is observed before every generation;
     repeat diagnostics must not keep changing history and invalidating leases. *)

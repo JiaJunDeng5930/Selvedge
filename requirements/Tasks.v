@@ -247,7 +247,7 @@ Export SchedulerProofs(continuation_tracks_available_work,
   a_full_task_refuses_native_result_work_before_execution).
 
 From Selvedge.Kernel Require TaskMonitoringProofs.
-Export TaskMonitoringProofs(monitoring_preserves_actual_assistant_output,
+Export TaskMonitoringProofs(monitoring_preserves_actual_assistant_output, output_batch_references_the_original_offsets,
   a_wait_cannot_suspend_with_unseen_input, a_wait_without_input_has_no_main_action,
   monitored_input_resumes_a_suspended_call).
 

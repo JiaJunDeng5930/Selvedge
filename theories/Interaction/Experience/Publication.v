@@ -4,7 +4,7 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context State Tasks ContextUpdates Observation Workspace.
 From Selvedge.Kernel Require ContextTypes FeatureRequestAdmission WorkspaceUses TaskRegistry.
-From Selvedge.Kernel Require Conversation.
+From Selvedge.Kernel Require Conversation HistoryReferences.
 From Selvedge.Features Require BoardFacts CompactionCodec Observation.
 From Selvedge.Programming Require CardScope.
 
@@ -78,10 +78,10 @@ Definition task_summary := task_summary_with_cursor true.
 Definition observe_history (facts : list ContextTypes.snapshot * bool) (event : message) :=
  let '(bindings,failed):=facts in
  (ContextUpdates.update_bindings bindings event, BoardFacts.observe_failure failed event).
-Definition history_json id history := JArray (map (conversation_message_json id) history).
+Definition history_json value id history := JArray (map (HistoryReferences.conversation_message value id) history).
 Definition task_snapshot_with_payload (include_history include_tools include_context include_history_facts : bool)
- (id : N) (value : task) (features : Selvedge.Features.Domain.state) :=
- match task_summary_with_cursor include_history_facts id value features with
+ (id : N) (value : task) (before : world) :=
+ match task_summary_with_cursor include_history_facts id value (world_features before) with
  | JObject fields =>
  let history:=task_history value in
  let busy:=task_busy value in
@@ -104,7 +104,7 @@ Definition task_snapshot_with_payload (include_history include_tools include_con
  [("model_pending", match task_activity value with AskingModel ticket callable mode =>
   JObject [("operation_id",number ticket);("ticket",number ticket);("mode",JString (output_mode_name mode));("callable",JArray (map JString callable))]
  | _ => JNull end)] ++
- if include_history then [("history", history_json id history)] else [])
+ if include_history then [("history", history_json before id history)] else [])
  | value => value end.
 Definition task_snapshot := task_snapshot_with_payload true true true true.
 Definition project_task_count (id : N) (tasks : list task) :=
@@ -137,7 +137,7 @@ Definition fork_observation (include_capacity:bool) (id:N)(task:task)(value:worl
   |None=>JNull|Some(descendants,limit)=>JObject[("descendants",number descendants);("limit",number limit)]end)
   (id::task_lineage task)))] else []).
 Definition task_snapshot_fields_in_world include_history include_tools include_context include_history_facts include_capacity id task value :=
- match task_snapshot_with_payload include_history include_tools include_context include_history_facts id task (world_features value) with
+ match task_snapshot_with_payload include_history include_tools include_context include_history_facts id task value with
  |JObject fields=>JObject(fields++[("fork",fork_observation include_capacity id task value)])|result=>result end.
 Definition task_snapshot_in_world := task_snapshot_fields_in_world true true true true true.
 Definition task_publication := task_snapshot_fields_in_world false.

@@ -1,4 +1,4 @@
-From Selvedge.Kernel Require Runnable.
+From Selvedge.Kernel Require Runnable HistoryReferences.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Programming Require TaskResult TaskScope.
 From Selvedge.Programming Require InputRoute.
@@ -141,7 +141,7 @@ Definition dispatch_compact (id : N) (task : task) (input : capture) (purpose : 
  | None => failed id task entry "Compaction history is not valid UTF-8" value end.
 Definition start (id : N) (task : task) (input : capture) (purpose : reason) (target : target)
  (scope : string) (tokens : N) (entry : entry) (value : Selvedge.Kernel.State.world) :=
- let messages := ContextSelection.history_json id (captured_history input) in
+ let messages := HistoryReferences.model_history value id (captured_history input) in
  let progress := Selvedge.Kernel.CompactionPlan.start (captured_history input)
    (JArray (ContextSelection.target_messages messages scope))
    (JArray (ContextSelection.target_messages messages ""))

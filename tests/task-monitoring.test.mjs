@@ -140,6 +140,10 @@ test('creation monitoring follows commentary and later turns through final answe
   await runtime.send(source, 'Report after the observer is archived.');
   await runtime.idle(source);
   assert.deepEqual(monitored(await runtime.read(observer)), monitored(page));
+  await runtime.command({ op: 'archive', task_id: source });
+  await runtime.restart();
+  assert.deepEqual(monitored(await runtime.read(observer)), monitored(page),
+    'Archiving the source preserves the output already delivered to the observer');
 });
 
 test('a monitored native fork follows each child without forwarding inherited history', { timeout: 30000 }, async t => {

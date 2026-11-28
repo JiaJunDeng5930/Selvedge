@@ -8,6 +8,7 @@ From Selvedge.Kernel Require TaskRegistry.
 From Selvedge.Kernel Require ProjectRegistry.
 From Selvedge.Foundation Require ScopedRegistry.
 From Selvedge.Kernel Require ContextUpdates.
+From Selvedge.Kernel Require HistoryReferences.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Kernel Require Import Numbers Domain Codec State Inputs InputDecoder Queries CommandExecution
  Callbacks HookCallbacks Scheduler Recovery Observation Notifications Delivery Limits.
@@ -56,6 +57,7 @@ Definition task_history_since cursor task := skipn cursor (task_history task).
 Definition task_publication_busy := Domain.task_busy.
 Definition history_changes_bindings := ContextUpdates.history_changes_bindings.
 Definition history_publication := Publication.history_json.
+Definition history_references_valid := HistoryReferences.valid.
 Definition task_publication_references := Publication.task_publication_references.
 Definition named_title_changes := Publication.named_title_changes.
 Definition title_registry_changes same_tree same_title before after :=

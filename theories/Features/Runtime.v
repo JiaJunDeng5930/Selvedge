@@ -21,8 +21,8 @@ Definition after_context_transition (before:world) :=
  fun completed => after_observed_transition before Worktree.after_transition
    (fun value _ => DecisionComposition.unchanged value) completed None false.
 Definition after_model_transition before id ticket outcome :=
- let '(result,(appended,calls)) := Callbacks.model_completion id ticket outcome before in
- let authored := Conversation.authored_outputs id appended in
+ let '(result,(position,(appended,calls))) := Callbacks.model_completion id ticket outcome before in
+ let authored := Conversation.authored_outputs id position appended in
  let answers := Conversation.final_output calls authored in
  after_observed_transition before Worktree.after_transition
    (DecisionComposition.and_then (TaskMonitoring.after_model_output id authored)

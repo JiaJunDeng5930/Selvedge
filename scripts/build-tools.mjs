@@ -11,7 +11,7 @@ export const targets = {
     'task_registry_restore', 'project_registry_restore', 'card_registry_restore', 'workflow_registry_restore',
     'task_registry_contents', 'task_registry_lookup', 'task_registry_changes', 'named_title_changes',
     'title_registry_restore', 'title_registry_changes',
-    'shared_publication_patch', 'task_publication', 'task_publication_busy', 'task_history_since', 'history_changes_bindings', 'history_publication', 'task_publication_references',
+    'shared_publication_patch', 'task_publication', 'task_publication_busy', 'task_history_since', 'history_changes_bindings', 'history_publication', 'history_references_valid', 'task_publication_references',
     'board_task_cards', 'board_unlinked_cards', 'board_active_owner', 'board_linked_profile',
     'task_workflow_instances', 'workflow_instance_at', 'workflow_instance_ticket',
     'card_publication_at', 'project_publication_at', 'compaction_task_dependencies',

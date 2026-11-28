@@ -228,6 +228,10 @@ Inductive output_mode := PlainOutput | InteractiveOutput.
 Inductive assistant_phase := Commentary | FinalAnswer.
 Record output_origin := OutputOrigin { origin_producer : N; origin_operation : N; origin_part : N;
  origin_mode : output_mode; origin_assistant_phase : option assistant_phase }.
+Record output_reference := OutputReference {
+ referenced_task : N;
+ referenced_position : nat
+}.
 Inductive reviewer := HumanReviewer | ModelReviewer (profile : profile).
 Inductive hook_outcome := HookAllow | HookRewrite (arguments : list (string * json))
  | HookDeny (reason : string) | HookFailure (reason : string).
@@ -235,6 +239,7 @@ Inductive after_outcome := KeepResult | RewriteResult (value : json)
  | DenyResult (reason : string) | AfterFailure (reason : string).
 Inductive operation_progress :=
  | AwaitingHumanDecision | AwaitingReviewerDecision | ApprovedToRun | AwaitingSettlement.
+Inductive result_route := ProviderCall | PublishedOperation.
 Inductive message :=
 | InstructionMessage (source : string) (value : json)
 | SettingsMessage (settings : task_settings) (profile reasoning : string)
@@ -259,7 +264,8 @@ Inductive message :=
 | ToolReceipt (owner operation : N) (invocation : call) (result : json) (error : bool)
 | AfterReceipt (owner operation : N) (plugin : json) (outcome : after_outcome)
 | ForkReceipt (owner : N) (invocation : call) (branch : N)
-| MonitoredOutput (origin : output_origin) (text : string).
+| InheritedCall (parent : N) (id tool : string) (operation : option (N * result_route))
+| MonitoredOutput (source : output_reference).
 
 Fixpoint first_request (messages : list message) : string := match messages with
  | [] => ""
@@ -274,7 +280,6 @@ Inductive operation_state :=
 | Elevated (ticket : N) (reviewer_value : reviewer)
 | AfterHooksReady (pending : list json) (value : json) (error : bool)
 | AwaitingAfterHook (ticket : N) (plugin : json) (remaining : list json) (value : json) (error : bool).
-Inductive result_route := ProviderCall | PublishedOperation.
 Record operation := Operation {
   operation_id : N;
   operation_call : call;
@@ -381,7 +386,7 @@ Definition with_model_cursor (cursor : nat) (value : task) := set task_model_cur
 (* Only committed input not included in the latest actual model request can
    demand a later inference; model output and administrative receipts do not. *)
 Definition unseen_model_input (value : task) := existsb (fun item => match item with
- | UserMessage _ | MonitoredOutput _ _ | FunctionOutput _ _ _ | FunctionProgress _ _ _ _
+ | UserMessage _ | MonitoredOutput _ | FunctionOutput _ _ _ | FunctionProgress _ _ _ _ | InheritedCall _ _ _ _
  | OperationResult _ _ _ _ | ApprovalReceipt _ _ _ _ => true | _ => false end)
  (skipn (task_model_cursor value) (task_history value)).
 Definition waiting_input_available (value : task) :=

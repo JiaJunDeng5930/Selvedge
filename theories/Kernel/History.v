@@ -31,24 +31,19 @@ Definition interrupted_result (code reason : string) (operation : operation) : m
    ("Result processing was interrupted. The execution receipt remains in history; neither the tool nor its callback is repeated. " ++ reason)
  | Executing _ | Elevated _ _ => failure code reason end in
  operation_result operation outcome true.
-Definition close_operations (code reason : string) (value : task) :=
- task_history value ++ map (interrupted_result code reason) (task_operations value).
-Definition inherited_call (parent : N) (invocation : call) :=
- FunctionOutput (call_id invocation) (failure "inherited_operation_not_owned"
-  ("This invocation belongs to parent task " ++ number_text parent ++
-  "; its execution was not copied. Read that task for its eventual result.")) true.
+Definition inherited_call (parent : N) (invocation : call) (operation : option (N * result_route)) :=
+ InheritedCall parent (call_id invocation) (call_name invocation) operation.
 Definition pending_invocations (phase : activity) := match phase with
  | PendingCalls calls => calls
  | WaitingForInput invocation remaining => invocation :: remaining
  | ReadyForHooks invocation _ remaining | CheckingHook _ _ invocation _ remaining => invocation :: remaining
  | _ => [] end.
 Definition snapshot_operations (parent : N) (value : task) :=
- close_operations "inherited_operation_not_owned"
-  ("This operation belongs to parent task " ++ number_text parent ++
-   "; its execution was not copied. Read that task for its eventual result.") value.
+ task_history value ++ map (fun operation => inherited_call parent (operation_call operation)
+   (Some (operation_id operation,operation_result_route operation))) (task_operations value).
 Definition snapshot_history (parent : N) (value : task) :=
  snapshot_operations parent value ++
- map (inherited_call parent) (pending_invocations (task_activity value)).
+ map (fun invocation => inherited_call parent invocation None) (pending_invocations (task_activity value)).
 Definition parent_context (change : context_change) :=
  let key := match change with Introduce value | Amend value _ _ => snapshot_key value | Remove key _ => key end in
  String.eqb (definition_kind (key_definition key)) "task_lifecycle".

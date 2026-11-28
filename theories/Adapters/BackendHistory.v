@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json CallWire TextJson JsonObjects.
 From Selvedge.Kernel Require Import Images Conversation HistoryRole.
+From Selvedge.Kernel Require Codec Domain State.
 From Selvedge.Adapters Require Import Common ProviderCatalog.
 From Selvedge.Programming Require Import AdapterResult.
 Import ListNotations.
@@ -109,6 +110,13 @@ Definition input_item value profile : outcome (list json) :=
   | Some HistoryRole.User | Some HistoryRole.Assistant =>
     bind (message_content (get value "content") profile) (fun content => Accepted [message role content])
   | Some HistoryRole.Call => Accepted [function_call value profile]
+  | Some HistoryRole.Inherited =>
+    if match bool_field "provider_pair" value with Some true => true | _ => false end then
+      let explanation := JString (TextJson.render_json (JObject [
+        ("value",State.failure "inherited_operation_not_owned" (str value "content"));
+        ("is_error",JBool true)])) in
+      Accepted [JObject [("type",JString "function_call_output");("call_id",get value "call_id");("output",explanation)]]
+    else Accepted (history_data value)
   | Some HistoryRole.Result => bind (output_content (function_output_envelope value) value profile)
     (fun content => Accepted [JObject [("type",JString "function_call_output");("call_id",get value "call_id");("output",content)]])
   | Some HistoryRole.Operation => bind (output_content (operation_result_envelope value) value profile)
@@ -123,6 +131,20 @@ Definition input_item value profile : outcome (list json) :=
     Accepted (if String.eqb (str content "type") "provider_receipt" then history_data value
       else match content with JArray values => values | other => [other] end)
   | Some HistoryRole.Replacement | None => reject ("Unsupported history role: " ++ display_field value "role") end.
+Theorem inherited_open_call_retains_its_provider_pair owner parent id tool profile :
+ exists output,
+ input_item (Codec.message_json owner (Domain.InheritedCall parent id tool None)) profile =
+   Accepted [output] /\
+ string_field "type" output = Some "function_call_output" /\
+ string_field "call_id" output = Some id.
+Proof. eexists; repeat split; reflexivity. Qed.
+
+Theorem inherited_published_operation_is_history_data owner parent id tool operation profile :
+ let notice := Codec.message_json owner
+   (Domain.InheritedCall parent id tool (Some (operation,Domain.PublishedOperation))) in
+ input_item notice profile = Accepted (history_data notice).
+Proof. reflexivity. Qed.
+
 Definition input_items values profile := bind (traverse (fun value => input_item value profile) values)
   (fun chunks => Accepted (List.concat chunks)).
 Definition tool value := JObject [("type",JString "function");("name",get value "name");

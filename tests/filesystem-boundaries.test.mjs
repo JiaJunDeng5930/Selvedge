@@ -61,6 +61,44 @@ test('a task can continue before a running command completes and receives its ou
   await fixture.idle(task_id);
 });
 
+test('a side conversation refers to the parent operation without settling it again', async t => {
+  const directory = await home(t);
+  const callId = 'parent-operation';
+  const sidePrompt = 'Inspect the existing parent operation.';
+  const continuing = Promise.withResolvers();
+  const sideContext = Promise.withResolvers();
+  const fixture = await filesystemServer(t, { directory, respond: (body, index) => {
+    if (index === 0) return [{ type: 'function_call', name: 'bash', call_id: callId, arguments: JSON.stringify({
+      command: "while [ ! -f release-process ]; do sleep 0.05; done; printf 'Parent-only result'",
+    }) }];
+    const outputs = body.input.filter(item => item.type === 'function_call_output' && item.call_id === callId);
+    if (body.input.some(item => item.role === 'user' && JSON.stringify(item.content).includes(sidePrompt))) {
+      sideContext.resolve(outputs.map(item => JSON.parse(item.output)));
+      return answer('The side can inspect the parent operation.');
+    }
+    if (outputs.some(output => JSON.parse(output.output).value.status === 'running')) continuing.resolve(true);
+    return answer('The parent has resumed.');
+  } });
+  const { task_id: parent } = await fixture.command({ op: 'create', profile: fixture.profile,
+    message: 'Keep the parent command running.', settings: { approval: { mode: 'full-access' } } });
+  assert.ok(await Promise.race([continuing.promise, delay(8000, false, { ref: false })]));
+  const { task_id: side } = await fixture.command({ op: 'open_side_conversation', task_id: parent, message: sidePrompt });
+  const outputs = await Promise.race([sideContext.promise, delay(8000, [], { ref: false })]);
+  assert.deepEqual(outputs.map(output => output.value.status), ['running']);
+  await fixture.idle(side);
+  const { messages } = await fixture.command({ op: 'read', task_id: side });
+  const inherited = messages.filter(item => item.role === 'inherited_call' && item.call_id === callId);
+  assert.equal(inherited.length, 1);
+  assert.equal(inherited[0].parent_task_id, parent);
+  assert.equal(messages.some(item => item.role === 'operation_result' && item.call_id === callId), false);
+
+  await writeFile(path.join(directory, 'release-process'), 'release');
+  await fixture.idle(parent);
+  const parentHistory = await fixture.command({ op: 'read', task_id: parent });
+  const settled = parentHistory.messages.filter(item => item.role === 'operation_result' && item.call_id === callId);
+  assert.deepEqual(settled.map(item => item.content.stdout), ['Parent-only result']);
+});
+
 test('HTTP attachment reads preserve uploaded bytes and reject changed bytes or a matching symlink', async t => {
   const fixture = await filesystemServer(t);
   const upload = await fetch(`${fixture.running.address}/api/board/attachments?name=evidence.png`, {

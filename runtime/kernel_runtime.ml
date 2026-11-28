@@ -40,7 +40,9 @@ let restore_state sequence shared tasks titles entities =
     let projects = Model.selvedge_kernel_project_registry_restore (rows 0 Stored_state.decode_project_exn) in
     let cards = Model.selvedge_kernel_card_registry_restore (rows 1 Stored_state.decode_card_exn) in
     let workflows = Model.selvedge_kernel_workflow_registry_restore (rows 2 Stored_state.decode_workflow_exn) in
-    Js.Unsafe.inject (Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows)
+    let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows in
+    if Model.selvedge_kernel_history_references_valid restored then Js.Unsafe.inject restored
+    else Js.Unsafe.inject Js.null
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
 
 type ('task, 'message) task_change = {
@@ -216,7 +218,7 @@ let observe_patch before next changes =
     let appended = match change.history with
       | None -> "[]"
       | Some (_, messages) -> Json.stringify
-          (Model.selvedge_kernel_history_publication (Big_int_Z.big_int_of_int change.id) messages) in
+          (Model.selvedge_kernel_history_publication next (Big_int_Z.big_int_of_int change.id) messages) in
     Js.Unsafe.set result "appended" (Js.string appended);
     result) changes in
   let title_ids = changed_title_ids before next in

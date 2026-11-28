@@ -61,12 +61,12 @@ Definition delivery_changes (outputs : list message) (task : task) :=
  WakeDemand (resume_for_input task ++ [TaskChange.AppendHistory outputs]).
 Definition deliver (outputs : list message) (observer : N) (value : world) :=
  TaskResult.commit_result observer (delivery_changes outputs) value.
-Definition monitored_message (output : output_origin * string) :=
- let '(origin,text) := output in
+Definition monitored_message (output : output_reference * (output_origin * string)) :=
+ let '(reference,(origin,_)) := output in
  match origin_assistant_phase origin with
- | Some _ => Some (MonitoredOutput origin text)
+ | Some _ => Some (MonitoredOutput reference)
  | None => None end.
-Definition after_model_output (source : N) (authored : list (output_origin * string)) : DecisionComposition.step :=
+Definition after_model_output (source : N) (authored : list (output_reference * (output_origin * string))) : DecisionComposition.step :=
  fun value _ =>
  match task_observers source (subscriptions_in value) with
  | first :: rest =>
