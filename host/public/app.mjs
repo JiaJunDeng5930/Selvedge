@@ -5,7 +5,7 @@ import { Presentation, appendPhysicalChild, filesFromEvent } from './native-dom.
 import { editorKeyboard, applyByteSelection, selectingRadioGroup, radioTabTargets } from './keyboard.mjs';
 import { observeConnection } from './connection.mjs';
 import { applyProgramUpdates, browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, browserSequenceHeader,
-  indexProgramTasks, installBrowserHistory, programTask, replaceProgramTask, retainBrowserHistory } from './program-updates.mjs';
+  indexProgram, installBrowserHistory, programTask, replaceProgramTask, retainBrowserHistory, workflowInstanceRows } from './program-updates.mjs';
 import { AudioRuntime } from './audio.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
@@ -327,7 +327,7 @@ function snapshot(body, expected = publication.namespace, authenticating = false
   if (newNamespace) retireDocumentViews();
   const updates = body.updates?.slice(Number(integral(publication.sequence) - integral(body.after)));
   if (updates === undefined)
-    world = firstSnapshot || newNamespace ? indexProgramTasks(body.program) : retainBrowserHistory(body.program, world);
+    world = firstSnapshot || newNamespace ? indexProgram(body.program) : retainBrowserHistory(body.program, world);
   else world = applyProgramUpdates(world, updates);
   publication = publicationEvent('observe', { observed_namespace: body.namespace, observed_sequence: body.sequence });
   if (firstSnapshot) restoreUpdateSession();
@@ -336,7 +336,7 @@ function snapshot(body, expected = publication.namespace, authenticating = false
   // A committed launch can arrive through the live snapshot before its HTTP
   // reply, or after that connection was interrupted.
   if ([...pendingCommands.values()].some(pending => pending.workflowTicket !== undefined)) {
-    const instances = updates === undefined ? world.workflow_instances
+    const instances = updates === undefined ? workflowInstanceRows(world)
       : updates.flatMap(update => (update.workflowInstances ?? []).map(row => row.value));
     for (const instance of instances) {
       const receipt = instance?.browser_launch_receipt;

@@ -22,7 +22,7 @@ import { observeContextSources, observeSkillCatalog } from './context-sources.mj
 import { requestApproval } from './approvals.mjs';
 import { requestTaskText } from './task-text.mjs';
 import { browserHistoryReply } from './history-preview.mjs';
-import { browserOutline, programTask, programWithTaskArray, selectUpdateHistory } from './public/program-updates.mjs';
+import { browserOutline, programTask, browserSnapshotProgram, selectUpdateHistory } from './public/program-updates.mjs';
 import { observeBoardCommand, observeMessageImages } from './board-files.mjs';
 import { requestModel, requestCompaction, observeModelRequest, cancelModelTask, ContextLimitError } from './providers.mjs';
 import { canonicalWorkspace } from './sandbox.mjs';
@@ -1201,7 +1201,7 @@ export class Service extends EventEmitter {
     const { namespace, sequence, program } = this.journal;
     const update = this.#browserUpdates(sequence, after, historyTasks);
     return { namespace, sequence, ...(update ?? {
-      program: this.#browserProgram(outline ? browserOutline(program) : programWithTaskArray(program)),
+      program: this.#browserProgram(outline ? browserOutline(program) : browserSnapshotProgram(program)),
     }) };
   }
 

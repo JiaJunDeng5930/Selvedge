@@ -1,5 +1,5 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Foundation Require Import Json JsonProofs Numbers.
+From Selvedge.Foundation Require Import Json JsonObjects Numbers.
 From Selvedge.Programming Require Import Schema Resource.
 From Selvedge.Kernel Require Import Commands.
 From Selvedge.Features Require BoardFacts.
@@ -75,7 +75,7 @@ Definition correlated request observation :=
 Definition current owner revision facts observation :=
   same_owner owner (observed_owner observation) &&
   N.eqb revision (observed_revision observation) &&
-  Json.equal facts (observed_facts observation).
+  JsonObjects.equivalent facts (observed_facts observation).
 Definition semantic_command (command : command_value command_specs) :=
   JObject (remove_field "observed_at" (object_fields (encode_command command))).
 Definition same_command left right := Json.equal (semantic_command left) (semantic_command right).
@@ -90,20 +90,20 @@ Definition already_observed owner revision sequence facts command (r : resource 
    (current owner revision facts observation ||
     (* A reply can run ahead of the browser's commit stream. Let that stream
        catch up before retrying the request against the same displayed facts. *)
-    (N.ltb sequence (observed_sequence observation) && Json.equal facts (request_facts request)))
+    (N.ltb sequence (observed_sequence observation) && JsonObjects.equivalent facts (request_facts request)))
  | Loading _ request | Failed _ request _ =>
-   matches owner revision command request && Json.equal facts (request_facts request)
+   matches owner revision command request && JsonObjects.equivalent facts (request_facts request)
  | Dormant => false end.
 
 Theorem current_observation_retains_action_and_facts owner revision facts observation :
   current owner revision facts observation = true ->
   observed_owner observation = owner /\ observed_revision observation = revision /\
-  observed_facts observation = facts.
+  JsonObjects.equivalent facts (observed_facts observation) = true.
 Proof.
   unfold current,same_owner. repeat rewrite Bool.andb_true_iff.
   destruct (editor_eq_dec (Card owner) (Card (observed_owner observation))) as [Same|Different].
   - intros [[_ Revision] Facts]. injection Same as Same.
-    apply N.eqb_eq in Revision. apply JsonProofs.equal_reflects_equality in Facts. auto.
+    apply N.eqb_eq in Revision. auto.
   - intros [[Impossible _] _]. discriminate.
 Qed.
 

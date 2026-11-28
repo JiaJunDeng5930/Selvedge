@@ -78,9 +78,9 @@ let prepared_call operation source token number_text number =
   let next_token = if context == next then token else retain next in
   Js.array [| to_js number value; Js.Unsafe.inject next_token |]
 
-let publish_prepared project source token number ops =
+let publish_prepared project source token number_text number ops =
   let context = context_for token in
-  match project (Json.parse (Js.to_string source)) context with
+  match project (structured source number_text) context with
   | None -> Js.Opt.empty
   | Some (presentation, next) ->
       let output = native_nodes number ops presentation in

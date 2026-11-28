@@ -1,7 +1,9 @@
 
-let publish_native_document operation source number ops =
+let publish_native_document operation source number_text number ops =
+  let input = Json.of_js_exn source ~number_text:(fun value ->
+    Js.Unsafe.fun_call number_text [| value |]) in
   Js.Opt.option (Option.map (native_nodes number ops)
-    (Model.selvedge_browser_native_document (Js.to_string operation) (Json.parse (Js.to_string source))))
+    (Model.selvedge_browser_native_document (Js.to_string operation) input))
 
 let () =
   let runtime = Js.Unsafe.get Js.Unsafe.global "@GLOBAL@" in
