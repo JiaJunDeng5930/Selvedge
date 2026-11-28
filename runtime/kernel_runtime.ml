@@ -204,16 +204,9 @@ let observe_patch before next changes =
       List.exists (fun ancestor -> Hashtbl.mem ancestors (Big_int_Z.int_of_big_int ancestor))
         (Stored_state.task_lineage task)) in
   let tasks = List.map (fun change ->
-    let born = Option.is_none change.previous in
-    let context_changed = born || match change.history with
-      | Some (_, messages) -> Model.selvedge_kernel_history_changes_bindings messages
-      | None -> false in
-    let history_facts_changed = match change.previous, change.history with
-      | None, _ | _, Some _ -> true
-      | Some previous, None ->
-          Model.selvedge_kernel_task_publication_busy previous <> Model.selvedge_kernel_task_publication_busy change.task in
-    let project = Model.selvedge_kernel_task_publication born context_changed history_facts_changed
-      (born || fork_changed change.id change.task) in
+    let appended_messages = Option.map snd change.history in
+    let project = Model.selvedge_kernel_task_publication change.previous appended_messages
+      (fun () -> fork_changed change.id change.task) in
     let result = row change.id (observe_row project change.id change.task next) in
     let appended = match change.history with
       | None -> "[]"

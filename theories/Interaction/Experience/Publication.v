@@ -140,7 +140,17 @@ Definition task_snapshot_fields_in_world include_history include_tools include_c
  match task_snapshot_with_payload include_history include_tools include_context include_history_facts id task value with
  |JObject fields=>JObject(fields++[("fork",fork_observation include_capacity id task value)])|result=>result end.
 Definition task_snapshot_in_world := task_snapshot_fields_in_world true true true true true.
-Definition task_publication := task_snapshot_fields_in_world false.
+Definition task_publication (previous : option task) (appended : option (list message))
+ (fork_affected : unit -> bool) id (current : task) (value : world) :=
+ let born := match previous with None => true | Some _ => false end in
+ let context := if born then true else
+   match appended with
+   | Some messages => ContextUpdates.history_changes_bindings messages | None => false end in
+ let history_facts := match previous,appended with
+   | None,_ | _,Some _ => true
+   | Some earlier,None => xorb (task_busy earlier) (task_busy current) end in
+ task_snapshot_fields_in_world false born context history_facts
+  (if born then true else fork_affected tt) id current value.
 
 Definition task_publication_references (include_capacity:bool) id task value :=
  JObject (task_label_fields id task (world_features value) ++
