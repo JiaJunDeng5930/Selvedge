@@ -1,6 +1,7 @@
 From Selvedge.Programming Require Variant.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json TextJson RemoteIdentity.
+From Selvedge.Foundation Require DependencyIndex.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Kernel Require Import HookRules Numbers Domain Codec State Observation Inputs Delivery RequestReceiver.
 From Selvedge.Kernel Require ModelDeclarations.
@@ -22,38 +23,61 @@ Definition event (kind : string) (owner cursor : option N) (payload : json) (plu
   ("recipients",JArray recipients)]] end.
 Definition task_event (id : N) (value : task) (kind : string) (cursor : option N) (payload : json) :=
  event kind (Some id) cursor payload (contract_plugins (task_contract value)).
-Definition requested_call (identity : string) (history : list message) :=
- fold_left (fun previous message => match message with
- | FunctionCall invocation => if String.eqb identity (call_id invocation) then call_json invocation else previous
- | _ => previous end) history JNull.
-Definition authorized_call (identity : string) (history : list message) :=
- fold_left (fun previous message => match message with
- | FunctionCall invocation => if String.eqb identity (call_id invocation) then call_json invocation else previous
+Module Calls := DependencyIndex.Slots.
+Record call_details := CallDetails { requested : option call; authorized : option call }.
+Definition call_details_at id (calls : Calls.t call_details) :=
+ match Calls.find (DependencyIndex.text_address id) calls with
+ | Some details => details | None => CallDetails None None end.
+Definition observe_call (calls : Calls.t call_details) (entry : message) :=
+ match entry with
+ | FunctionCall invocation => Calls.add (DependencyIndex.text_address (call_id invocation))
+   (CallDetails (Some invocation) (Some invocation)) calls
  | HookReceipt _ invocation _ outcome =>
-   if String.eqb identity (call_id invocation) then match HookRules.before_apply invocation outcome with
-     | HookRules.Proceed updated => call_json updated
-     | HookRules.Refuse _ _ => JNull end else previous
- | _ => previous end) history JNull.
+   let id := call_id invocation in
+   let old := call_details_at id calls in
+   let authorized := match HookRules.before_apply invocation outcome with
+     | HookRules.Proceed updated => Some updated | HookRules.Refuse _ _ => None end in
+   Calls.add (DependencyIndex.text_address id) (CallDetails (requested old) authorized) calls
+ | _ => calls end.
+Definition optional_call (value : option call) :=
+ match value with Some invocation => call_json invocation | None => JNull end.
 Definition settled (id : N) (value : task) (cursor : N) (identity : string) (result : json) (error : bool)
- (seen : list string) :=
- if existsb (String.eqb identity) seen
- then [] else task_event id value "tool_completed" (Some cursor)
-  (JObject [("call_id",JString identity);("requested",requested_call identity (task_history value));
-   ("authorized",authorized_call identity (task_history value));("value",result);("error",JBool error)]).
-Definition history_event (id : N) (value : task) (index : N) (message : message) (seen : list string) :=
+ (details : call_details) :=
+ task_event id value "tool_completed" (Some cursor)
+  (JObject [("call_id",JString identity);("requested",optional_call (requested details));
+   ("authorized",optional_call (authorized details));("value",result);("error",JBool error)]).
+Definition history_event (id : N) (value : task) (index : N) (message : message) (calls : Calls.t call_details) :=
  let cursor := N.succ index in
+ let completion identity result error :=
+   (Some identity,settled id value cursor identity result error (call_details_at identity calls)) in
  match message with
- | FunctionCall invocation => (seen,task_event id value "tool_requested" (Some cursor) (call_json invocation))
- | FunctionOutput identity result error =>
-   (identity :: seen,settled id value cursor identity result error seen)
- | OperationResult _ invocation result error =>
-   (call_id invocation :: seen,settled id value cursor (call_id invocation) result error seen)
+ | FunctionCall invocation => (None,task_event id value "tool_requested" (Some cursor) (call_json invocation))
+ | FunctionOutput identity result error => completion identity result error
+ | OperationResult _ invocation result error => completion (call_id invocation) result error
  | HookReceipt owner _ _ _ | AfterReceipt owner _ _ _ =>
-   (seen,if N.eqb id owner then task_event id value "hook_completed" (Some cursor) (public_message_json id message) else [])
+   (None,if N.eqb id owner then task_event id value "hook_completed" (Some cursor) (public_message_json id message) else [])
  | ForkReceipt owner invocation branch =>
-   (seen,if N.eqb owner id then task_event id value "tool_completed" (Some cursor)
+   (None,if N.eqb owner id then task_event id value "tool_completed" (Some cursor)
     (JObject [("call_id",JString (call_id invocation));("value",number branch);("error",JBool false);("origin",JString "fork_return")]) else [])
- | _ => (seen,[]) end.
+ | _ => (None,[]) end.
+
+Definition history_events (id : N) (value : task) (start : N) :=
+ let history := task_history value in
+ match skipn (N.to_nat start) history with
+ | [] => []
+ | new_entries =>
+   let needs_call entry := match entry with FunctionOutput _ _ _ | OperationResult _ _ _ _ => true | _ => false end in
+   let empty := Calls.empty call_details in
+   let previous := if existsb needs_call new_entries
+     then fold_left observe_call (firstn (N.to_nat start) history) empty else empty in
+   let records := Selvedge.Foundation.Registry.indexed (fun index entry => (index,entry)) start new_entries in
+   let '(_,reverse_notices) := fold_left (fun '(calls,notices) '(index,entry) =>
+     (observe_call calls entry, history_event id value index entry calls :: notices)) records (previous,[]) in
+   snd (fold_left (fun '(completed,notices) '(resolved_call,events) => match resolved_call with
+     | Some id => if existsb (String.eqb id) completed then (completed,notices)
+       else (id::completed,events ++ notices)
+     | None => (completed,events ++ notices) end) reverse_notices ([],[]))
+ end.
 Fixpoint fork_birth_index (id : N) (history : list message) : option nat :=
  match history with
  | [] => None
@@ -73,10 +97,7 @@ Definition task_events (before : world) (id : N) (value : task) (after : world) 
  | None => match fork_birth_index id (task_history value) with
    | Some index => N.of_nat index | None => task_side_cursor value end
  end in
- let records := rev (Selvedge.Foundation.Registry.indexed (fun index message => (index,message)) start (skipn (N.to_nat start) (task_history value))) in
- let '(_,notices) := fold_left (fun state entry => let '(seen,events) := state in let '(index,message) := entry in
-   let '(seen,added) := history_event id value index message seen in (seen,added ++ events)) records ([],[]) in
- lifecycle ++ notices end.
+ lifecycle ++ history_events id value start end.
 Definition model_outcome_json (outcome : model_outcome) := match outcome with
  | ModelSuccess items => JObject [("ok",JBool true);("items",number (N.of_nat (List.length (ModelWire.batch_values items))))]
  | ModelFailure reason => JObject [("ok",JBool false);("error",JString reason)]

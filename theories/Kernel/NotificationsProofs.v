@@ -25,7 +25,8 @@ Proof.
      (TaskRegistry.notification_recipients_agree (world_task_registry before))) in Member as [Found _].
    change (find_task owner before = Some current) in Found.
    unfold Notifications.task_events. destruct (contract_plugins (task_contract current)); [reflexivity|].
-   rewrite Found,JsonProofs.equal_is_reflexive,Nat2N.id,skipn_all; reflexivity. }
+   rewrite Found,JsonProofs.equal_is_reflexive. unfold Notifications.history_events.
+   now rewrite Nat2N.id, skipn_all. }
  unfold Notifications.envelope,Notifications.batch.
  change (match (flat_map (fun '(owner,current) => Notifications.task_events before owner current before)
    (plugin_tasks before) ++ [])%list with
