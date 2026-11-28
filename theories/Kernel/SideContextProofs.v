@@ -50,7 +50,7 @@ Theorem matching_side_model_capture_uses_full_history : forall value request cur
  task_activity current = AskingModel (ModelRequest.ticket request) callable mode ->
  Dispatch.capture_request (RequestModel request) value =
  (put_task (ModelRequest.owner request) (with_model_cursor (List.length (task_history current)) current) value,
-  RequestModel (ModelRequest.with_history (task_history current) request)).
+  RequestModel (ModelRequest.capture_history current request)).
 Proof.
  intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl.
 Qed.

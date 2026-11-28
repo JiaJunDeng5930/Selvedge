@@ -64,7 +64,7 @@ Definition capture_request (request : effect) (value : world) : world * effect :
    | Some current => match RequestReceiver.pending_phase RequestReceiver.ModelReceiver ticket current with
      | Some _ =>
        (put_task id (with_model_cursor (List.length (task_history current)) current) value,
-        RequestModel (ModelRequest.with_history (task_history current) snapshot))
+        RequestModel (ModelRequest.capture_history current snapshot))
      | None => (value,request) end
    | None => (value,request) end
  | RequestReasoning id ticket original => match side_task id value with

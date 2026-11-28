@@ -99,20 +99,16 @@ Record t := Request {
  scope : string;
  reserve : N
 }.
-(* The request phase has one representation. The task view contains only the
-   committed execution context; it does not carry another independent phase. *)
 Definition request_activity (value : t) := AskingModel (ticket value) (callable value) (mode value).
-Definition context_task (value : t) : Domain.task :=
- Domain.with_history (history value)
-   (with_model_cursor (List.length (task_history (base (selection value)))) (base (selection value))).
 Definition issue (owner : N) {origin : task} (choice : frozen owner origin) (ticket : N) (environment : environment) : t :=
  let source := base choice in
  Request owner origin choice ticket (Capabilities.callable source environment)
    (if ContextUpdates.interactive_available (ContextUpdates.bindings (task_history source))
     then InteractiveOutput else PlainOutput)
    (task_history source) "" 0.
-Definition with_history (replacement : list message) (value : t) : t :=
- Request (owner value) (origin value) (selection value) (ticket value) (callable value) (mode value) replacement (scope value) (reserve value).
+Definition capture_history (observed : task) (value : t) : t :=
+ Request (owner value) (origin value) (selection value) (ticket value) (callable value) (mode value)
+   (task_history observed) (scope value) (reserve value).
 Definition with_context (replacement_scope : string) (replacement_reserve : N) (value : t) : t :=
  Request (owner value) (origin value) (selection value) (ticket value) (callable value) (mode value) (history value)
    replacement_scope replacement_reserve.

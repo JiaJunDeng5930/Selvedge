@@ -38,20 +38,18 @@ Theorem fixed_inference_freezes_its_complete_context : forall before (request : 
  ModelRequest.owner sent = owner /\ ModelRequest.ticket sent = world_next_ticket before /\
  ModelRequest.origin sent = source /\ ModelRequest.model (ModelRequest.selection sent) = chosen /\
  ModelRequest.history sent = task_history source /\
- task_model_cursor (ModelRequest.context_task sent) = List.length (task_history source) /\
- task_contract (ModelRequest.context_task sent) = task_contract source.
+ option_map task_model_cursor (find_task owner (decision_world (S.issue request))) =
+   Some (List.length (task_history source)) /\
+ task_contract (ModelRequest.origin sent) = task_contract source.
 Proof.
  intros before request chosen Intent owner source Selected.
  destruct (choosing_a_fixed_profile owner source chosen Selected) as [choice [Chosen [Model Base]]].
- rewrite issued_effects. unfold S.build; rewrite Intent.
- fold owner source; rewrite Chosen.
+ unfold owner at 2. rewrite issued_task, issued_effects.
+ unfold S.build; rewrite Intent. fold owner source; rewrite Chosen.
  eexists; cbn [snd]. repeat split; try reflexivity.
  - exact Model.
  - cbn [ModelRequest.issue ModelRequest.history]. now rewrite Base.
- - unfold ModelRequest.context_task. cbn [ModelRequest.issue ModelRequest.selection ModelRequest.history].
-   unfold Domain.with_history,with_model_cursor; cbn. now rewrite Base.
- - unfold ModelRequest.context_task. cbn [ModelRequest.issue ModelRequest.selection ModelRequest.history].
-   unfold Domain.with_history,with_model_cursor; cbn. now rewrite Base.
+ - cbn [fst option_map]. rewrite Base. destruct (ModelRequest.receipts choice); reflexivity.
 Qed.
 
 Theorem inference_plans_require_a_captured_running_context : forall before

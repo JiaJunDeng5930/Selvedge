@@ -137,7 +137,7 @@ Theorem actual_model_requests_retain_the_complete_committed_history : forall id 
  exists request,
  decision_effects (Scheduler.ready_model id value) = [RequestModel request] /\
  ModelRequest.history request = task_history task /\
- task_contract (ModelRequest.context_task request) = task_contract task.
+ task_contract (ModelRequest.origin request) = task_contract task.
 Proof.
  intros id model task value Found InferAllowed Fixed. unfold Scheduler.ready_model.
  destruct (model_selects_the_current_task id value task Found InferAllowed)

@@ -50,18 +50,20 @@ Definition effect_packet (state : world) (value : effect) := match value with
  | RequestModel request =>
    let id := ModelRequest.owner request in
    let model := ModelRequest.model (ModelRequest.selection request) in
-   let task := ModelRequest.context_task request in
+   let origin := ModelRequest.origin request in
+   let settings := task_current_settings origin in
+   let history := ModelRequest.history request in
    let scope := ModelRequest.scope request in let reserve := ModelRequest.reserve request in
-   let source := ContextSelection.history_json id (task_history task) in
+   let source := ContextSelection.history_json id history in
    let selected := ContextSelection.latest source (if (0 <? reserve)%N then scope else "") 0 ContextSelection.Original in
    Variant.pack ModelDeclarations.request_model [!id;ModelRequest.ticket request;model_json model;
-    WorkspaceBinding.execution (task_current_settings task) state;
-    Reasoning.sampling model (task_current_profile task);
+    WorkspaceBinding.execution settings state;
+    Reasoning.sampling model (task_current_profile origin);
     (if (0 <? reserve)%N then ContextSelection.assemble selected source scope else ContextSelection.portable_messages source);
     (0 <? reserve)%N;scope;(match selected with ContextSelection.Replacement length _ _ => Some length | _ => None end);
-    reserve;N.of_nat (List.length (task_history task));
-    map (fun source => JString (RealtimeContext.name source)) (settings_realtime_context (task_current_settings task));
-    map tool_json (contract_tools (task_contract task));ModelRequest.callable request!]
+    reserve;N.of_nat (List.length history);
+    map (fun source => JString (RealtimeContext.name source)) (settings_realtime_context settings);
+    map tool_json (contract_tools (task_contract origin));ModelRequest.callable request!]
  | RequestReasoning id ticket task => let model := task_current_profile task in Variant.pack ModelDeclarations.reasoning
    [!id;ticket;model_json model;Reasoning.evaluator_history task;Reasoning.evaluator_project_context task!]
  | ExecuteTool id ticket operation tool call settings access => Variant.pack ModelDeclarations.tool
