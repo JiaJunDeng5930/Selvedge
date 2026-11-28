@@ -10,7 +10,7 @@ Theorem codec_roles_follow_the_shared_projection_vocabulary : forall project_cal
  | EnvironmentNotice _ | ReasoningConfigurationMessage _ | SettingsMessage _ _ _ |
    ContextObservation _ | SideConversationBirth _ _ _ => Some Context
  | UserMessage _ => Some User | AssistantMessage _ _ => Some Assistant
- | FunctionCall _ => Some Call | FunctionOutput _ _ _ | FunctionProgress _ _ | ForkReceipt _ _ _ => Some Result
+ | FunctionCall _ => Some Call | FunctionOutput _ _ _ | FunctionProgress _ _ _ _ | ForkReceipt _ _ _ => Some Result
  | OperationResult _ _ _ _ => Some Operation | FailureMessage _ => Some Failure
  | ReasoningRecord _ _ _ | ApprovalReceipt _ _ _ _ | ToolReceipt _ _ _ _ _ |
    AfterReceipt _ _ _ _ => Some Data
@@ -22,7 +22,7 @@ Theorem codec_roles_follow_the_shared_projection_vocabulary : forall project_cal
  end.
 Proof. intros project_call owner value;destruct value;reflexivity. Qed.
 
-Theorem provider_history_distinguishes_progress_from_final_output : forall owner id notice value failed,
- progress_receipt (Codec.message_json owner (FunctionProgress id notice)) = true /\
+Theorem provider_history_distinguishes_progress_from_final_output : forall owner id operation tool stage value failed,
+ progress_receipt (Codec.message_json owner (FunctionProgress id operation tool stage)) = true /\
  progress_receipt (Codec.message_json owner (FunctionOutput id value failed)) = false.
 Proof. intros; split; reflexivity. Qed.

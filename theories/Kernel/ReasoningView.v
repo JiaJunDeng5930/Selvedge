@@ -33,8 +33,7 @@ Definition public_message (message : message) := match message with
  | FunctionCall call => Some (JObject [("role",JString "function_call");("call_id",JString (call_id call));
     ("name",JString (call_name call));("arguments",call_arguments call)])
  | FunctionOutput id value error => Some (JObject [("role",JString "function_output");("call_id",JString id);("content",value);("is_error",JBool error)])
- | FunctionProgress id notice => Some (JObject ([("role",JString "function_output");("call_id",JString id);
-     ("content",notice);("is_error",JBool false)] ++ HistoryRole.progress_receipt_fields))
+ | FunctionProgress id operation tool stage => Some (Codec.progress_json id operation tool stage)
  | OperationResult _ call value error => Some (JObject [("role",JString "function_output");("call_id",JString (call_id call));
     ("content",value);("is_error",JBool error)])
  | _ => None end.

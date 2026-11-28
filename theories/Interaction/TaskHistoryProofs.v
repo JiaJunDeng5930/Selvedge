@@ -8,10 +8,10 @@ Local Definition step_entries item := match item with
  | Tools first rest => map invocation_entry (first :: rest)
  | Supporting first rest => first :: rest end.
 
-Theorem progress_is_not_a_settled_result : forall owner id notice position current,
+Theorem progress_is_not_a_settled_result : forall owner id operation tool stage position current,
  settled_result (Evidence None current
-   (Some (position, Codec.message_json owner (FunctionProgress id notice))) None None) = None.
-Proof. reflexivity. Qed.
+   (Some (position, Codec.message_json owner (FunctionProgress id operation tool stage))) None None) = None.
+Proof. intros; destruct stage; reflexivity. Qed.
 Local Definition section_entries item := match item with
  | Speech message => [message]
  | Process _ steps _ => flat_map step_entries steps end.

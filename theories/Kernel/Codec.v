@@ -276,6 +276,22 @@ Definition after_json (value : after_outcome) := match value with
  | RewriteResult result => JObject [("decision",JString "rewrite");("value",result)]
  | DenyResult reason => JObject [("decision",JString "deny");("reason",JString reason)]
  | AfterFailure reason => JObject [("decision",JString "failed");("reason",JString reason)] end.
+Definition progress_content operation tool stage :=
+ let '(status,text) := match stage with
+ | AwaitingHumanDecision => ("awaiting_approval",
+   "Bash has not started. This exact command is waiting for the user's one-operation approval in the UI. Continue independent work or end the turn; do not poll or try to approve it yourself.")
+ | AwaitingReviewerDecision => ("awaiting_approval",
+   "Bash has not started. An independent, tool-free reviewer is assessing this exact command. The result arrives automatically; do not poll or create another task to review it.")
+ | ApprovedToRun => ("approved_waiting_to_run",
+   "A one-operation grant is committed, but Bash has not started. It will run only when the task is active.")
+ | AwaitingSettlement => ("running",
+   "This operation is still running, not completed. Its result will arrive as an asynchronous operation result. Continue independent work, or end your turn to wait; do not poll or sleep just to wait.")
+ end in
+ JObject [("status",JString status);("operation_id",number operation);("tool",JString tool);("message",JString text)].
+Definition progress_json id operation tool stage :=
+ JObject ([("role",JString "function_output");("call_id",JString id);
+  ("content",progress_content operation tool stage);
+  ("is_error",JBool false)] ++ HistoryRole.progress_receipt_fields).
 Definition message_json_with_output_phase (include_phase : bool)
  (project_call : call -> json) (owner : N) (value : message) :=
  match value with
@@ -288,8 +304,7 @@ Definition message_json_with_output_phase (include_phase : bool)
  | AssistantMessage origin text => output_message_json include_phase "assistant" origin (JString text)
  | FunctionCall call => JObject [("role", JString "function_call"); ("content", project_call call)]
  | FunctionOutput id value error => JObject [("role", JString "function_output"); ("call_id", JString id); ("content", value); ("is_error", JBool error)]
- | FunctionProgress id notice => JObject ([("role", JString "function_output"); ("call_id", JString id);
-     ("content", notice); ("is_error", JBool false)] ++ HistoryRole.progress_receipt_fields)
+ | FunctionProgress id operation tool stage => progress_json id operation tool stage
  | OperationResult ticket call value error => JObject [("role", JString "operation_result"); ("operation_id", number ticket); ("call_id", JString (call_id call)); ("tool", JString (call_name call)); ("content", value); ("is_error", JBool error)]
  | FailureMessage text => JObject [("role", JString "error"); ("content", JString text)]
  | ReasoningRecord owner effort remaining => JObject [("role",JString "reasoning_record"); ("task_id",number owner);
