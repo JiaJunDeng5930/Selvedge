@@ -3,6 +3,18 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
 Import ListNotations.
 
+Theorem lookup_field_observes_the_encoded_field : forall description (values : fields description) name,
+ lookup_field name values = Json.field name (encode description values).
+Proof.
+ intros description values name. induction values as [|field rest value values IH]; [reflexivity|].
+ change (lookup_field name values = Json.lookup name (encode_fields values)) in IH.
+ change (lookup_field name (@FCons field rest value values) =
+   Json.lookup name (encode_fields (@FCons field rest value values))).
+ cbn [lookup_field encode_fields].
+ destruct (encode_field field value); cbn [Json.lookup];
+   destruct (String.eqb name (field_name field)); auto.
+Qed.
+
 Theorem encode_declared_fields : forall description (values : fields description),
   incl (map fst (encode_fields values)) (declared_names description).
 Proof.

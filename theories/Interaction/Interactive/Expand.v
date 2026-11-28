@@ -8,11 +8,14 @@ Import ListNotations.
 Open Scope string_scope.
 Open Scope nat_scope.
 Record properties:=Properties{description:component_spec;values:fields(full_schema description)}.
-Definition properties_json p:=Schema.encode(full_schema p.(description))p.(values).
-Definition property name p:=field name(properties_json p).
-Definition property_text name p:=match string_field name(properties_json p)with Some s=>s|None=>""end.
-Definition property_bool fallback name p:=match bool_field name(properties_json p)with Some b=>b|None=>fallback end.
-Definition property_array name p:=match array_field name(properties_json p)with Some xs=>xs|None=>[]end.
+Definition property name p := Schema.lookup_field name p.(values).
+Definition property_string name p :=
+ match property name p with Some value => as_string value | None => None end.
+Definition property_text name p := match property_string name p with Some value => value | None => "" end.
+Definition property_bool fallback name p :=
+ match property name p with Some (JBool value) => value | _ => fallback end.
+Definition property_array name p :=
+ match property name p with Some (JArray values) => values | _ => [] end.
 Inductive gate:=Disabled|Enabled|Busy(ticket:N).
 Inductive binding:=Passive(active:bool)|FieldLink(state_id:string)(enabled:bool)|ActionLink(value:action)(availability:gate).
 Inductive expanded:=Mounted(event_id:event)(props:properties)(binding:binding)(children:list expanded)|Message(key:string)(reason:string).
@@ -32,19 +35,18 @@ Definition field_matches tag shape:=
  |"slider",Numeric _ (Some _) (Some _) _|"number-input",Numeric _ _ _ _|"text-input",Local.Text _|"textarea",Local.Text _|"checkbox",Boolean|"select",Enumeration _ _=>true
  |_,_=>false end.
 Definition parse_action p locals:outcome action:=
- let props:=properties_json p in
  match property_text "action"p with
  |"set"=>let target:=property_text "target"p in
    l <-? from_option "Action target is not a root state"(find_local target locals);;
-   value <-? from_option "set requires value"(field "value"props);;
+   value <-? from_option "set requires value"(property "value" p);;
    _ <-? from_option "set value violates the target schema"(Local.assign l value);;Good(Assign target value)
  |"reset"=>Good ResetAll
- |"draft"=>text <-? from_option "draft requires message"(string_field "message"props);;
+ |"draft"=>text <-? from_option "draft requires message"(property_string "message" p);;
    if String.eqb text ""then Error "draft message is empty"else Good(Draft text)
- |"submit"=>text <-? from_option "submit requires message"(string_field "message"props);;
+ |"submit"=>text <-? from_option "submit requires message"(property_string "message" p);;
    if String.eqb text ""then Error "submit message is empty"else Good(Submit text)
- |"copy"=>text <-? from_option "copy requires string value"(string_field "value"props);;Good(Copy text)
- |"openUrl"=>url <-? from_option "openUrl requires url"(string_field "url"props);;
+ |"copy"=>text <-? from_option "copy requires string value"(property_string "value" p);;Good(Copy text)
+ |"openUrl"=>url <-? from_option "openUrl requires url"(property_string "url" p);;
    if String.eqb url ""then Error "openUrl url is empty"else Good(Navigate url)
  |_=>Error "Unknown authored action"end.
 Definition local_action a:=match a with Assign _ _|ResetAll=>true|_=>false end.
