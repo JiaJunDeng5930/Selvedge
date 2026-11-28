@@ -1,5 +1,5 @@
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskBirth TaskChangeProofs TaskResult.
+From Selvedge.Kernel Require TaskBirth TaskChangeProofs TaskResult.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Selvedge.Programming Require Import ReceiverProofs.

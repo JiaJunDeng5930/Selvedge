@@ -1,8 +1,8 @@
 From Stdlib Require Import List Bool NArith.
-From Selvedge.Programming Require TaskChange TaskResult.
+From Selvedge.Kernel Require TaskChange TaskResult.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Selvedge.Kernel Require Import Domain State TaskWakeProofs.
-From Selvedge.Programming Require Import TaskScope TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskScope TaskChangeProofs.
 Import ListNotations.
 
 Lemma prefixed_results_apply_the_prefix_once : forall prefix update current,

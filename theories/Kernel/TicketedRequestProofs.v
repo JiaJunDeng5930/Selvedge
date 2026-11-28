@@ -1,8 +1,8 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskChange.
+From Selvedge.Kernel Require TaskChange.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskScope TaskChangeProofs.
 From Selvedge.Kernel Require Import TaskWakeProofs TicketedRequest.
 From Selvedge.Kernel Require Import ModelRequestConstructionProofs.
 Import ListNotations.

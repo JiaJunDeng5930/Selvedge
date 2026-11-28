@@ -5,7 +5,7 @@
     ancestry; changing its current execution settings is a separate, explicit
     operation. *)
 
-From Selvedge.Programming Require TaskChangeProofs.
+From Selvedge.Kernel Require TaskChangeProofs.
 From Selvedge.Kernel Require HistoryProofs WorkspaceProofs ExecutionSettingsProofs.
 Export TaskChangeProofs(append_only_changes_retain_history,
   field_changes_keep_the_immutable_task_identity,

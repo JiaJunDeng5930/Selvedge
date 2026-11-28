@@ -1,5 +1,6 @@
 From Selvedge.Programming Require RequestTypes.
-From Selvedge.Programming Require CommandResult TaskScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Programming Require Callback Variant.
 From Selvedge.Programming Require InputRoute.
 From Stdlib Require Import String Ascii List Bool NArith.

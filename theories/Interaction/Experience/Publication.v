@@ -6,7 +6,7 @@ From Selvedge.Kernel Require Import Numbers Domain Codec Context State Tasks Con
 From Selvedge.Kernel Require ContextTypes FeatureRequestAdmission WorkspaceUses TaskRegistry.
 From Selvedge.Kernel Require Conversation HistoryReferences.
 From Selvedge.Features Require BoardFacts CompactionCodec Observation.
-From Selvedge.Programming Require CardScope.
+From Selvedge.Features Require CardScope.
 
 Module Features := Selvedge.Features.Observation.
 

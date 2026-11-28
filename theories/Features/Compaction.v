@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require Runnable HistoryReferences.
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskResult TaskScope.
+From Selvedge.Kernel Require TaskResult TaskScope.
 From Selvedge.Programming Require InputRoute.
 From Selvedge.Programming Require CommandResult DecisionComposition.
 From Stdlib Require Import String List Bool NArith.

@@ -1,4 +1,4 @@
-From Selvedge.Programming Require TaskChange TaskScope.
+From Selvedge.Kernel Require TaskChange TaskScope.
 From Selvedge.Kernel Require Import CommandHandlers.
 From Selvedge.Kernel Require TaskChangesProofs.
 From Selvedge.Foundation Require Import RemoteIdentity.

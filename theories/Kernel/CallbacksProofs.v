@@ -1,5 +1,5 @@
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskChange TaskResult.
+From Selvedge.Kernel Require TaskChange TaskResult.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Foundation Require Import SequenceProofs.
 From Selvedge.Kernel Require Import CallbackChangesProofs.

@@ -6,7 +6,8 @@ From Selvedge.Kernel Require Import Numbers Domain State Codec Tasks CommandExec
 From Selvedge.Features Require Import WorkflowTypes TaskGraph TaskGraphDeclarations Work Worktree Board BoardFacts.
 From Selvedge.Features Require Domain Observation BoardClock.
 Module F := Selvedge.Features.Domain.
-From Selvedge.Programming Require CommandResult DecisionComposition CardScope.
+From Selvedge.Programming Require CommandResult DecisionComposition.
+From Selvedge.Features Require CardScope.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Generated Require Commands.
 Import ListNotations.

@@ -2,7 +2,8 @@ From Stdlib Require Import String Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import State Codec.
 From Selvedge.Features Require Domain.
-From Selvedge.Programming Require CommandResult CardScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Features Require CardScope.
 From Selvedge.Programming Require Import OptionObservationProofs.
 Open Scope string_scope.
 Module F := Selvedge.Features.Domain.

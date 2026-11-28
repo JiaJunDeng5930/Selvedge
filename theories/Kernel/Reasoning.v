@@ -1,9 +1,9 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskResult TaskScope.
+From Selvedge.Kernel Require TaskResult TaskScope.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Numbers Domain Codec State.
-From Selvedge.Programming Require Import TaskChange.
+From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import Conversation Tasks History ReasoningView ReasoningProtocol Context ContextUpdates ReasoningPlan.
 From Selvedge.Kernel Require Import TicketedRequest.
 Import ListNotations.

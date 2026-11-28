@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskChange TaskResult TaskScope TaskScopeProofs.
+From Selvedge.Kernel Require TaskChange TaskResult TaskScope TaskScopeProofs.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Stdlib Require Import String List Bool NArith PeanoNat Lia.
 From Selvedge.Foundation Require Import Json TextJson JsonObjectsProofs.

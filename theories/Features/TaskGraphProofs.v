@@ -1,5 +1,6 @@
 From Selvedge.Programming Require DecisionComposition.
-From Selvedge.Programming Require CommandResult TaskBirth.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskBirth.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Selvedge.Programming Require Import ReceiverProofs.

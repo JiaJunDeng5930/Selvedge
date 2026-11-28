@@ -1,8 +1,9 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require CommandResult TaskResult.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context ContextUpdates State.
-From Selvedge.Programming Require Import TaskScope TaskScopeProofs TaskChange TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskScope TaskScopeProofs TaskChange TaskChangeProofs.
 From Selvedge.Kernel Require Import Tasks.
 From Selvedge.Kernel Require Import TaskWakeProofs.
 From Selvedge.Kernel Require Import History.

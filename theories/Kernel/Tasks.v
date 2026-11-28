@@ -1,6 +1,6 @@
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Programming Require CommandResult.
-From Selvedge.Programming Require Import TaskScope TaskChange.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
 From Selvedge.Features Require Import WorkspaceBinding State.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Stdlib Require Import String List Bool NArith.

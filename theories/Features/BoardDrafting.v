@@ -10,7 +10,7 @@ From Selvedge.Kernel Require Tasks.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Programming Require Import FeatureRequest.
 From Selvedge.Features Require Import Domain BoardFacts BoardParameters Observation Titles.
-From Selvedge.Programming Require CardScope.
+From Selvedge.Features Require CardScope.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope N_scope.

@@ -1,7 +1,7 @@
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskChangeProofs TaskResult.
+From Selvedge.Kernel Require TaskChangeProofs TaskResult.
 From Selvedge.Foundation Require Import Json RegistryProofs.
 From Selvedge.Kernel Require Import Numbers Domain State Tasks Scheduler Reasoning.
 From Selvedge.Kernel Require Import TicketedRequest ScopedRequestProofs TicketedRequestProofs.

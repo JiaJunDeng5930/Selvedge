@@ -1,10 +1,11 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require DecisionComposition TaskResult.
+From Selvedge.Programming Require DecisionComposition.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskChange.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
 From Selvedge.Kernel Require Import Dispatch Scheduler Delivery.
 From Selvedge.Kernel Require Import DeferredCommit.
 From Selvedge.Kernel Require Import Inputs Packet RequestDelivery CallbackChangesProofs CallbacksProofs LifecycleProofs.

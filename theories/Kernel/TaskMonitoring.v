@@ -3,7 +3,8 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require KeyedScope.
 From Selvedge.Kernel Require Import Domain State Conversation TaskWake.
 From Selvedge.Features Require Import TaskMonitoringTypes.
-From Selvedge.Programming Require Import DecisionComposition TaskChange TaskResult.
+From Selvedge.Programming Require Import DecisionComposition.
+From Selvedge.Kernel Require Import TaskChange TaskResult.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
 Open Scope string_scope.

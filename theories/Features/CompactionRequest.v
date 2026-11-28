@@ -4,7 +4,7 @@ From Selvedge.Foundation Require Import Json JsonObjects.
 From Selvedge.Foundation Require Comparison.
 From Selvedge.Programming Require Import OptionObservation Receiver Schema.
 From Selvedge.Kernel Require Import Domain State Tasks.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import Capabilities Codec ContextSelection.
 From Selvedge.Kernel Require TicketedRequest.
 From Selvedge.Programming Require Import FeatureRequest.

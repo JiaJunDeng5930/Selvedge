@@ -1,5 +1,5 @@
 From Selvedge.Features Require BoardDrafting.
-From Selvedge.Programming Require CardScope.
+From Selvedge.Features Require CardScope.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Selvedge.Foundation Require IndexedRegistry.
 From Selvedge.Programming Require Import ReceiverProofs.

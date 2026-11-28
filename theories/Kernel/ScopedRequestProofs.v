@@ -1,7 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Programming Require Import OptionObservationProofs.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskScopeProofs.
+From Selvedge.Kernel Require Import TaskScope TaskScopeProofs.
 From Selvedge.Kernel Require Import TicketedRequest.
 Module S := TicketedRequest.Scoped.
 

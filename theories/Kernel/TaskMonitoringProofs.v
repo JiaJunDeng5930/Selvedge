@@ -2,7 +2,7 @@ From Stdlib Require Import String List Bool NArith PeanoNat Lia.
 From Selvedge.Kernel Require Import Domain State Conversation TaskMonitoring TaskWake.
 From Selvedge.Kernel Require HistoryReferences.
 From Selvedge.Kernel Require Runnable.
-From Selvedge.Programming Require Import TaskChange TaskResult.
+From Selvedge.Kernel Require Import TaskChange TaskResult.
 Import ListNotations.
 
 Theorem monitoring_preserves_actual_assistant_output value source task position item output delivered :

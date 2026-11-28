@@ -4,7 +4,7 @@ From Selvedge.Foundation Require IndexedRegistry.
 From Selvedge.Programming Require Import OptionObservation.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require Import Domain State Tasks.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import ChatgptArguments.
 From Selvedge.Features Require Import Domain Observation Titles WorkspaceBinding.
 Import ListNotations.

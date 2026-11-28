@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskChange.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require TaskChange.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import RequestReceiver.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json JsonObjects OptionList.

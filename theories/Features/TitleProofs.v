@@ -1,5 +1,5 @@
 From Selvedge.Programming Require RequestTypes.
-From Selvedge.Programming Require TaskScope.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Kernel Require TitleCommit.
 From Selvedge.Kernel Require TaskRegistry.
 From Selvedge.Programming Require FeatureRequest.

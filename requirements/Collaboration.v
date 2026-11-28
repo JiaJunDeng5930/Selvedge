@@ -147,7 +147,7 @@ From Selvedge.Kernel Require FeatureAdmissionProofs.
 From Selvedge.Kernel Require TaskRegistryProofs.
 From Selvedge.Programming Require FeatureRequestProofs.
 From Selvedge.Kernel Require TitleCommit.
-From Selvedge.Programming Require CardScopeProofs.
+From Selvedge.Features Require CardScopeProofs.
 Export CardScopeProofs(stale_card_is_atomic).
 Export BoardProofs(ordinary_card_creation_installs_the_requested_draft,
   automatic_queue_follows_pin_priority_and_board_order,

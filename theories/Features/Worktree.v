@@ -1,5 +1,5 @@
 From Selvedge.Kernel Require TaskWake TaskMonitoring.
-From Selvedge.Programming Require TaskBirth TaskResult.
+From Selvedge.Kernel Require TaskBirth TaskResult.
 From Selvedge.Programming Require Callback.
 From Selvedge.Programming Require InputRoute.
 From Selvedge.Kernel Require CallbackDeclarations.
@@ -9,7 +9,8 @@ From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import Utf8.
 From Selvedge.Programming Require Receiver Completion.
 From Selvedge.Kernel Require Import Numbers Domain State Codec Workspace Tasks CommandExecution.
-From Selvedge.Programming Require CommandResult DecisionComposition TaskScope.
+From Selvedge.Programming Require CommandResult DecisionComposition.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Features Require Import Domain State Observation Work WorkspaceBinding.
 Import ListNotations.

@@ -3,9 +3,11 @@ From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require OperationPublication.
 From Stdlib Require Import String List Bool NArith PeanoNat.
 From Selvedge.Kernel Require TaskRegistry TaskRegistryProofs.
-From Selvedge.Programming Require DecisionComposition TaskResult Focus.
+From Selvedge.Programming Require DecisionComposition.
+From Selvedge.Kernel Require TaskResult.
+From Selvedge.Programming Require Focus.
 From Selvedge.Kernel Require Import Numbers Domain State Tasks SideContext Scheduler.
-From Selvedge.Programming Require Import TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskChangeProofs.
 From Selvedge.Kernel Require Import TicketedRequest ScopedRequestProofs.
 From Selvedge.Kernel Require Import SchedulerChangesProofs TaskChangesProofs.
 Import ListNotations.

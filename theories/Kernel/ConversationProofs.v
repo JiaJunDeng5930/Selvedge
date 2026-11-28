@@ -1,4 +1,4 @@
-From Selvedge.Programming Require TaskChange.
+From Selvedge.Kernel Require TaskChange.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Selvedge.Kernel Require Import TaskWakeProofs.
 From Stdlib Require Import String List Bool Ascii NArith.
