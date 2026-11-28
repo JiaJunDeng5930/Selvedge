@@ -536,7 +536,9 @@ test('workflows can be authored and started in place from the browser', { timeou
           error: { code: 'command_not_submitted', message: '启动请求未提交。' } } });
         return;
       }
-      queuedStart = { url: route.request().url(), body: route.request().postDataJSON() };
+      const marker = route.request().headers()['x-selvedge-browser-request-id'];
+      assert.match(marker, /^[0-9a-f]{32}$/);
+      queuedStart = { url: route.request().url(), body: route.request().postDataJSON(), marker };
       return route.abort();
     }
     await route.continue();
@@ -553,7 +555,9 @@ test('workflows can be authored and started in place from the browser', { timeou
     assert.equal(await checkFeedback.isVisible(), false);
     const afterLoss = (await canvas.boundingBox()).width;
     assert.ok(Math.abs(afterLoss - beforeLoss) < 2, `Canvas width changed from ${beforeLoss} to ${afterLoss}`);
-    const accepted = await page.request.post(queuedStart.url, { data: queuedStart.body });
+    const accepted = await page.request.post(queuedStart.url, {
+      data: queuedStart.body, headers: { 'x-selvedge-browser-request-id': queuedStart.marker },
+    });
     assert.equal(accepted.ok(), true);
   });
   assert.equal(launchChecks, 0);

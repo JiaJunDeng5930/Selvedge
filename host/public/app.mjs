@@ -4,7 +4,7 @@ import { JsonNumber, parseJson, stringifyJson } from './json-tokens.mjs';
 import { Presentation, appendPhysicalChild, filesFromEvent } from './native-dom.mjs';
 import { editorKeyboard, applyByteSelection, selectingRadioGroup, radioTabTargets } from './keyboard.mjs';
 import { observeConnection } from './connection.mjs';
-import { applyProgramUpdates, browserHistoryTasksHeader, browserOutlineHeader, browserSequenceHeader,
+import { applyProgramUpdates, browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, browserSequenceHeader,
   indexProgramTasks, installBrowserHistory, programTask, replaceProgramTask, retainBrowserHistory } from './program-updates.mjs';
 import { AudioRuntime } from './audio.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
@@ -30,8 +30,7 @@ const documentRelease = document.querySelector('meta[name="selvedge-release"]')?
 const updateSessionKey = 'selvedge-update-session';
 const files = new Map();
 const transfers = new Map();
-const workflowReceipts = new Map();
-const browserCommandReplies = new Map();
+const pendingCommands = new Map();
 const awaitingCommandSnapshots = new Set();
 const assessments = new Map();
 const pendingAssessments = new Map();
@@ -248,15 +247,25 @@ async function refreshCommandSnapshot(pending, namespace, controller) {
   }
 }
 
-async function requestCommand(command, signal, returnsCommit = false, received) {
-  const expected = publication.namespace;
-  const requestId = returnsCommit ? randomBrowserIdentifier() : null;
-  const receipt = returnsCommit ? Promise.withResolvers() : null;
-  if (receipt) browserCommandReplies.set(requestId, receipt.promise);
+function retireCommand(pending) {
+  if (pending.httpReply === null && pending.workflowTicket === undefined &&
+      pendingCommands.get(pending.id) === pending) pendingCommands.delete(pending.id);
+}
+
+function settleWorkflowReceipt(pending) {
+  if (pending?.workflowTicket === undefined) return false;
+  pending.workflowTicket = undefined;
+  retireCommand(pending);
+  return true;
+}
+
+async function requestCommand(command, signal, commandReceipt = null, received) {
+  const expected = commandReceipt?.namespace ?? publication.namespace;
   let body;
   try {
     try {
-      const headers = { ...browserHeaders(), ...(receipt ? { 'x-selvedge-browser-request-id': requestId } : {}) };
+      const headers = browserHeaders();
+      if (commandReceipt) headers[browserRequestHeader] = commandReceipt.id;
       body = await post('/api/browser/command', { command }, signal, headers);
     } catch (error) {
       // DEFENSE: An authoritative rejection uses a non-2xx HTTP status.
@@ -270,9 +279,10 @@ async function requestCommand(command, signal, returnsCommit = false, received) 
       return body.reply;
     }
   } finally {
-    if (receipt) {
-      browserCommandReplies.delete(requestId);
-      receipt.resolve();
+    if (commandReceipt) {
+      commandReceipt.httpReply.resolve();
+      commandReceipt.httpReply = null;
+      retireCommand(commandReceipt);
     }
   }
   const sequence = integral(body.sequence);
@@ -315,22 +325,26 @@ function snapshot(body, expected = publication.namespace, authenticating = false
   const firstSnapshot = world === null;
   const newNamespace = body.namespace !== publication.namespace;
   if (newNamespace) retireDocumentViews();
-  if (body.updates === undefined)
+  const updates = body.updates?.slice(Number(integral(publication.sequence) - integral(body.after)));
+  if (updates === undefined)
     world = firstSnapshot || newNamespace ? indexProgramTasks(body.program) : retainBrowserHistory(body.program, world);
-  else world = applyProgramUpdates(world, body.updates.slice(Number(integral(publication.sequence) - integral(body.after))));
+  else world = applyProgramUpdates(world, updates);
   publication = publicationEvent('observe', { observed_namespace: body.namespace, observed_sequence: body.sequence });
   if (firstSnapshot) restoreUpdateSession();
   dispatch({ type: 'snapshot' });
   settleCommandSnapshots();
   // A committed launch can arrive through the live snapshot before its HTTP
   // reply, or after that connection was interrupted.
-  if (workflowReceipts.size) {
-    for (const instance of world.workflow_instances) {
-      const receipt = instance.browser_launch_receipt;
-      const pending = workflowReceipts.get(receipt?.key);
+  if ([...pendingCommands.values()].some(pending => pending.workflowTicket !== undefined)) {
+    const instances = updates === undefined ? world.workflow_instances
+      : updates.flatMap(update => (update.workflowInstances ?? []).map(row => row.value));
+    for (const instance of instances) {
+      const receipt = instance?.browser_launch_receipt;
+      const pending = pendingCommands.get(receipt?.key);
       if (pending?.namespace !== publication.namespace) continue;
-      workflowReceipts.delete(receipt.key);
-      dispatch({ type: 'completed', ticket: pending.ticket, ok: true, value: receipt.reply });
+      const ticket = pending.workflowTicket;
+      if (settleWorkflowReceipt(pending))
+        dispatch({ type: 'completed', ticket, ok: true, value: receipt.reply });
     }
   }
   return true;
@@ -402,8 +416,7 @@ function retireDocumentViews() {
   for (const controller of assessments.values()) controller.abort();
   assessments.clear();
   pendingAssessments.clear();
-  workflowReceipts.clear();
-  browserCommandReplies.clear();
+  pendingCommands.clear();
   settleCommandSnapshots(true);
   for (const resource of resources) URL.revokeObjectURL(resource);
   resources.clear();
@@ -1510,9 +1523,9 @@ async function authenticate(effect) {
           return false;
         }
         if (value.type === 'workflow_request_received') {
-          const pending = workflowReceipts.get(value.launch_id);
-          if (pending && pending.namespace === value.namespace)
-            dispatch({ type: 'completion_received', ticket: pending.ticket });
+          const pending = pendingCommands.get(value.launch_id);
+          if (pending?.workflowTicket !== undefined && pending.namespace === value.namespace)
+            dispatch({ type: 'completion_received', ticket: pending.workflowTicket });
           return false;
         }
         streamNotices.push(value);
@@ -1535,7 +1548,7 @@ async function authenticate(effect) {
       },
       current: () => !disposed && connection === controller && !controller.signal.aborted,
       namespace: () => publication.namespace,
-      commandReply: requestId => browserCommandReplies.get(requestId),
+      commandReply: requestId => pendingCommands.get(requestId)?.httpReply?.promise,
       refreshNeeded(notice) {
         return publicationEvent('refresh', { source_namespace: notice.namespace,
           source_sequence: notice.sequence, sources_fresh: sourceFresh, connection: state.services.connection });
@@ -1678,13 +1691,13 @@ surface.addEventListener('dragend', () => {
 async function completeCommand(effect) {
   const namespace = publication.namespace;
   const startingWorkflow = effect.command.op === 'start_workflow' || effect.command.op === 'start_ticket_workflow';
-  const launch = startingWorkflow ? randomBrowserIdentifier() : null;
-  const command = launch === null ? effect.command : { ...effect.command, browser_launch_id: launch };
-  if (launch !== null) workflowReceipts.set(launch, { namespace, ticket: effect.ticket });
+  const pending = effect.read_only ? null : { namespace, id: randomBrowserIdentifier(),
+    httpReply: Promise.withResolvers(), workflowTicket: startingWorkflow ? effect.ticket : undefined };
+  if (pending) pendingCommands.set(pending.id, pending);
   // DEFENSE: A launch can lose its reply after submission. Report uncertainty
   // while keeping the transport open for a late receipt and retaining its ticket.
   const receiptTimer = startingWorkflow ? setTimeout(() => {
-    if (publication.namespace === namespace && workflowReceipts.has(launch))
+    if (publication.namespace === namespace && pending?.workflowTicket !== undefined)
       dispatch({ type: 'completion_unknown', ticket: effect.ticket, error: '未收到启动回执，结果待确认。' });
   }, 35_000) : null;
   if (receiptTimer !== null) timers.add(receiptTimer);
@@ -1694,23 +1707,22 @@ async function completeCommand(effect) {
     timers.delete(receiptTimer);
   };
   try {
-    const value = await requestCommand(command, effect.read_only ? readDeadline() : undefined, !effect.read_only,
+    const value = await requestCommand(effect.command, effect.read_only ? readDeadline() : undefined, pending,
       reply => {
         clearReceiptTimer();
         if (reply.ok) dispatch({ type: 'completion_received', ticket: effect.ticket });
       });
     if (publication.namespace === namespace && value !== undefined &&
-        (launch === null || workflowReceipts.delete(launch)))
+        (!startingWorkflow || settleWorkflowReceipt(pending)))
       dispatch({ type: 'completed', ticket: effect.ticket, ok: true, value });
   } catch (error) {
     // DEFENSE: A lost reply ends a read observation. The server may have
     // committed a mutation, so preserve its ticket and duplicate protection.
-    if (publication.namespace === namespace && (launch === null || workflowReceipts.has(launch))) {
+    if (publication.namespace === namespace && (!startingWorkflow || pending?.workflowTicket !== undefined)) {
       dispatch(effect.read_only
         ? { type: 'completed', ticket: effect.ticket, ok: false, error: error.message }
         : { type: 'completion_failed', ticket: effect.ticket, error: error.message, body: error.body ?? null });
-      if (launch !== null && error.body?.error?.code === 'command_not_submitted')
-        workflowReceipts.delete(launch);
+      if (error.body?.error?.code === 'command_not_submitted') settleWorkflowReceipt(pending);
     }
   } finally {
     clearReceiptTimer();

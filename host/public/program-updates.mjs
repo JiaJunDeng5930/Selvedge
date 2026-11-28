@@ -1,6 +1,7 @@
 import { naturalKey, safeInteger } from './json-tokens.mjs';
 
 export const browserSequenceHeader = 'x-selvedge-browser-sequence';
+export const browserRequestHeader = 'x-selvedge-browser-request-id';
 export const browserOutlineHeader = 'x-selvedge-browser-outline';
 export const browserHistoryTasksHeader = 'x-selvedge-browser-history-tasks';
 const retainedTaskFields = ['tools', 'context', 'cursor', 'has_assistant_reply', 'execution_failed', 'card_link_stage'];
