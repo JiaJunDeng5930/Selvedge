@@ -2,42 +2,30 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { parseJson, stringifyJson } from './codec.mjs';
 import { killGroup } from './process.mjs';
-import { boundary } from './public/model-boundary.mjs';
+import { rpcController } from './public/model-boundary.mjs';
 
 /** Bounded, language-neutral transport. It has no agent or extension policy. */
 export class StdioRpc extends EventEmitter {
   #child;
+  #step = rpcController();
   #pending = new Map();
-  #nextId = 1;
   #parts = [];
   #bytes = 0;
   #failure;
-  #closing = false;
   #closePromise;
   #materializations = new Set();
 
   #decide(operation, observation = {}) {
-    return boundary(operation, {
+    return this.#step(operation, {
       label: this.label, name: this.name,
-      state: {
-        pending: [...this.#pending].filter(([, entry]) => entry.phase === 'pending').map(([id]) => id),
-        preparable: [...this.#pending].filter(([, entry]) => entry.phase === 'pending' && entry.prepareIncoming).map(([id]) => id),
-        materializing: [...this.#pending].filter(([, entry]) => entry.phase === 'materializing').map(([id]) => id),
-        working: [...this.#materializations].map(work => work.id),
-        nextId: this.#nextId,
-        failure: this.#failure !== undefined,
-        closing: this.#closing,
-      },
       ...observation,
     });
   }
 
-  #apply(decision) {
-    this.#nextId = decision.nextId;
-    this.#pending = new Map([
-      ...decision.nextPending.map(id => [id, Object.assign(this.#pending.get(id), { phase: 'pending' })]),
-      ...decision.nextMaterializing.map(id => [id, Object.assign(this.#pending.get(id), { phase: 'materializing' })]),
-    ]);
+  #takeRequest(id) {
+    const request = this.#pending.get(id);
+    this.#pending.delete(id);
+    return request;
   }
 
   get available() { return this.#decide('rpc.available'); }
@@ -67,9 +55,8 @@ export class StdioRpc extends EventEmitter {
     const decision = this.#decide('rpc.lifecycle', { event: 'failure' });
     // DEFENSE: One process failure can raise stdin, child-error and close events; retire its requests only once.
     if (decision.action === 'ignore') return;
-    const retiring = decision.retired.map(id => this.#pending.get(id));
+    const retiring = decision.retired.map(id => this.#takeRequest(id));
     this.#failure = error;
-    this.#apply(decision);
     for (const pending of retiring) { pending.materialization?.controller.abort(error); pending.reject(error); }
     killGroup(this.#child);
     this.emit('unavailable', error);
@@ -128,7 +115,7 @@ export class StdioRpc extends EventEmitter {
   }
 
   #materialize(id, value, pending) {
-    const work = { id, controller: new AbortController(), promise: undefined };
+    const work = { controller: new AbortController(), promise: undefined };
     pending.materialization = work;
     // Install the admitted operation before its asynchronous interpreter starts.
     work.promise = Promise.resolve().then(() => pending.prepareIncoming(value, { signal: work.controller.signal }))
@@ -145,19 +132,10 @@ export class StdioRpc extends EventEmitter {
       write: () => this.#write(decision.message),
       prepare: () => {
         const pending = this.#pending.get(decision.id);
-        this.#apply(decision);
         this.#materialize(decision.id, decision.value, pending);
       },
-      resolve: () => {
-        const pending = this.#pending.get(decision.id);
-        this.#apply(decision);
-        pending.resolve(decision.value);
-      },
-      reject: () => {
-        const pending = this.#pending.get(decision.id);
-        this.#apply(decision);
-        pending.reject(new Error(decision.error));
-      },
+      resolve: () => this.#takeRequest(decision.id).resolve(decision.value),
+      reject: () => this.#takeRequest(decision.id).reject(new Error(decision.error)),
     };
     execute[decision.action]();
   }
@@ -165,7 +143,8 @@ export class StdioRpc extends EventEmitter {
   request(method, params, { signal, timeoutMs = this.timeoutMs, prepareIncoming } = {}) {
     let decision;
     try { decision = this.#decide('rpc.request', { method, params,
-      aborted: signal?.aborted ?? false }); }
+      aborted: signal?.aborted ?? false, preparable: Boolean(prepareIncoming),
+      working: this.#materializations.size }); }
     // DEFENSE: Queue pressure, exhausted request identities or a closed process can reject a new RPC call; report it through the request promise.
     catch (error) { return Promise.reject(error); }
     // DEFENSE: The task may have been cancelled or the process may have failed before this RPC starts.
@@ -183,8 +162,7 @@ export class StdioRpc extends EventEmitter {
           id, reason, timeoutMs, externalReason: signal?.reason !== undefined && signal?.reason !== null,
         });
         if (retirement.action === 'ignore') return;
-        const pending = this.#pending.get(retirement.id);
-        this.#apply(retirement);
+        const pending = this.#takeRequest(retirement.id);
         pending.materialization?.controller.abort(signal?.reason ?? new Error(retirement.error));
         try { this.#write(retirement.message); }
         // DEFENSE: A full or failed pipe can prevent the cancellation notification; withdraw the connection and keep the request's cancellation/timeout result.
@@ -193,16 +171,13 @@ export class StdioRpc extends EventEmitter {
       };
       const cancel = () => retire('cancel');
       const timer = setTimeout(() => retire('timeout'), timeoutMs);
-      this.#pending.set(id, { phase: 'pending', prepareIncoming, resolve: finish(resolve), reject: finish(reject) });
-      this.#apply(decision);
+      this.#pending.set(id, { prepareIncoming, resolve: finish(resolve), reject: finish(reject) });
       signal?.addEventListener('abort', cancel, { once: true });
       try { this.#write(decision.message); }
       // DEFENSE: A request larger than the frame/pipe budget must retire its allocated promise and reject the caller.
       catch (error) {
         const retirement = this.#decide('rpc.finish', { id });
-        const pending = this.#pending.get(retirement.id);
-        this.#apply(retirement);
-        pending.reject(error);
+        this.#takeRequest(retirement.id).reject(error);
       }
     });
   }
@@ -215,9 +190,7 @@ export class StdioRpc extends EventEmitter {
 
   async #close() {
     const decision = this.#decide('rpc.lifecycle', { event: 'close' });
-    const retiring = decision.retired.map(id => this.#pending.get(id));
-    this.#closing = true;
-    this.#apply(decision);
+    const retiring = decision.retired.map(id => this.#takeRequest(id));
     for (const pending of retiring) {
       const error = new Error(decision.error);
       pending.materialization?.controller.abort(error);

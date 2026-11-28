@@ -17,7 +17,7 @@ export const targets = {
     'card_publication_at', 'project_publication_at', 'compaction_task_dependencies',
     'publication_project', 'assess', 'remote_reconciliation_needed'],
   global: '__selvedgeKernel' },
-  host: { module: 'Adapters.Api', model: 'HostModel', entry: ['call'], global: '__selvedgeHost', exported: 'call' },
+  host: { module: 'Adapters.Api', model: 'HostModel', entry: ['call', 'rpc_initial', 'rpc_step'], global: '__selvedgeHost', exported: 'call' },
   browser: { module: 'Browser.Runtime', model: 'BrowserModel', entry: ['call', 'native_document', 'materialize_native_roots'], global: '__selvedgeBrowser', exported: 'browserCall' },
   interaction: { module: 'Browser.Application', model: 'InteractionModel', entry: ['call', 'prepare', 'rebase', 'task_index_depth', 'prepared_call', 'native_document', 'native_region', 'native_stream', 'materialize_native_roots'], global: '__selvedgeInteraction', exported: 'interactionCall' }
 };

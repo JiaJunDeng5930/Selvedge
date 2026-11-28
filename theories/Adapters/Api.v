@@ -5,6 +5,9 @@ From Selvedge.Adapters Require Import Common Rpc Configuration Http Effects Audi
 From Selvedge.Adapters Require Import HostDispatch HostResources HostRemote HostContext HostProcess HostAudio.
 Open Scope string_scope.
 
+Definition rpc_initial := Rpc.initial.
+Definition rpc_step := Rpc.call.
+
 Definition call (operation : string) (source : json) : json :=
   if starts operation "control.dispatch" then HostDispatch.call operation source
   else if starts operation "control.resource" then HostResources.call operation source
@@ -15,7 +18,6 @@ Definition call (operation : string) (source : json) : json :=
   else if starts operation "account." then Accounts.call operation source
   else if starts operation "web." then Web.call operation source
   else if starts operation "backend." then Backends.call ContextSelection.target_messages operation source
-  else if starts operation "rpc." then Rpc.call operation source
   else if starts operation "config." then Configuration.call
     Context.definitions_json (Domain.environment_instructions Domain.empty_environment)
     operation source

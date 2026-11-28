@@ -180,176 +180,123 @@ Proof.
  reflexivity.
 Qed.
 Theorem public_unissued_rpc_response_preserves_pending_requests : forall source state,
-  Rpc.state_of source = state ->
-  is_object (get source "message") = true -> str (get source "message") "jsonrpc" = "2.0" ->
-  as_string (get (get source "message") "method") = None ->
-  correlate state (get (get source "message") "id") = None ->
-  Api.call "rpc.message" source = encode_action (unchanged "ignore" state []).
-Proof.
- intros source state decoded shape version method identity.
- change (Rpc.call "rpc.message" source = encode_action (unchanged "ignore" state [])).
- unfold Rpc.call;rewrite decoded;cbn.
- now apply unissued_response_cannot_settle.
-Qed.
+ is_object (get source "message") = true -> str (get source "message") "jsonrpc" = "2.0" ->
+ as_string (get (get source "message") "method") = None ->
+ correlate state (get (get source "message") "id") = None ->
+ Rpc.call "rpc.message" state source = encode_action (unchanged "ignore" state []).
+Proof. intros; now apply unissued_response_cannot_settle. Qed.
 
 (** Field presence distinguishes an actual null result from a dropped result. *)
 Theorem public_issued_plain_rpc_result_resolves_its_pending_request : forall source state id,
-  Rpc.state_of source = state ->
-  is_object (get source "message") = true -> str (get source "message") "jsonrpc" = "2.0" ->
-  as_string (get (get source "message") "method") = None ->
-  correlate state (get (get source "message") "id") = Some id ->
-  has (get source "message") "result" = true -> has (get source "message") "error" = false ->
-  contains id state.(preparable) = false ->
-  field "ok" (Api.call "rpc.message" source) = Some (JBool true) /\
-  exists reply,
-    field "value" (Api.call "rpc.message" source) = Some reply /\
-    field "action" reply = Some (JString "resolve") /\
-    field "id" reply = Some (number id) /\
-    field "value" reply = Some (get (get source "message") "result") /\
-    exists next,
-      field "nextId" reply = Some (number next) /\ state.(next_id) <= next /\
-    exists remaining,
-      field "nextPending" reply = Some (JArray (map number remaining)) /\
-      ~ In id remaining /\
-      (forall other, other <> id -> (In other remaining <-> In other state.(pending))).
+ is_object (get source "message") = true -> str (get source "message") "jsonrpc" = "2.0" ->
+ as_string (get (get source "message") "method") = None ->
+ correlate state (get (get source "message") "id") = Some id ->
+ has (get source "message") "result" = true -> has (get source "message") "error" = false ->
+ owns_stage preparable_stage id state = false ->
+ let '(current,envelope) := Rpc.call "rpc.message" state source in
+ field "ok" envelope = Some (JBool true) /\
+ exists reply, field "value" envelope = Some reply /\
+ field "action" reply = Some (JString "resolve") /\ field "id" reply = Some (number id) /\
+ field "value" reply = Some (get (get source "message") "result") /\
+ next_id current = next_id state /\ ~ In id (pending current) /\
+ (forall other, other <> id -> (In other (pending current) <-> In other (pending state))).
 Proof.
- intros source state id decoded shape version method identity result_present error_absent plain_result.
- assert (execution : Api.call "rpc.message" source = encode_action
-   (consume "resolve" state id [("value",get (get source "message") "result")])).
- { change (Rpc.call "rpc.message" source = encode_action
-     (consume "resolve" state id [("value",get (get source "message") "result")])).
-   unfold Rpc.call;rewrite decoded;cbn.
-   unfold message;rewrite shape,version;cbn;rewrite method,identity.
-   unfold response;rewrite result_present,error_absent;cbn;rewrite plain_result;reflexivity. }
- split; [rewrite execution;reflexivity|].
- exists (get (encode_action (consume "resolve" state id
-   [("value",get (get source "message") "result")])) "value").
- split; [rewrite execution;reflexivity|].
- split; [reflexivity|].
- split; [reflexivity|].
- split; [reflexivity|].
- exists state.(next_id). split; [reflexivity|].
- split; [apply N.le_refl|].
- exists (retire id state.(pending)).
- split; [reflexivity|].
- split; [apply consumed_identity_cannot_remain_pending|].
- intros other different;now apply unrelated_pending_identity_is_preserved.
+ intros source state id Shape Version Method Identity Result Error Plain.
+ replace (Rpc.call "rpc.message" state source) with (message state source) by reflexivity.
+ unfold message. rewrite Shape, Version. cbn. rewrite Method, Identity.
+ unfold response. rewrite Result, Error. cbn [Bool.eqb]. rewrite Plain.
+ split; [reflexivity|]. eexists. do 5 (split; [reflexivity|]).
+ split.
+ - cbn [encode_action fst]. rewrite consume_pending. apply consumed_identity_cannot_remain_pending.
+ - intros other Different.
+   cbn [encode_action fst]. rewrite consume_pending.
+   now apply unrelated_pending_identity_is_preserved.
 Qed.
 
 Theorem public_issued_media_rpc_result_reserves_before_materialization : forall source state id,
-  Rpc.state_of source = state ->
-  is_object (get source "message") = true -> str (get source "message") "jsonrpc" = "2.0" ->
-  as_string (get (get source "message") "method") = None ->
-  correlate state (get (get source "message") "id") = Some id ->
-  has (get source "message") "result" = true -> has (get source "message") "error" = false ->
-  contains id state.(preparable) = true ->
-  Api.call "rpc.message" source = encode_action
-    (reserve_materialization state id (get (get source "message") "result")) /\
-  ~ In id (action_pending (reserve_materialization state id (get (get source "message") "result"))) /\
-  In id (action_materializing (reserve_materialization state id (get (get source "message") "result"))).
+ is_object (get source "message") = true -> str (get source "message") "jsonrpc" = "2.0" ->
+ as_string (get (get source "message") "method") = None ->
+ correlate state (get (get source "message") "id") = Some id ->
+ has (get source "message") "result" = true -> has (get source "message") "error" = false ->
+ owns_stage preparable_stage id state = true ->
+ let action := reserve_materialization state id (get (get source "message") "result") in
+ Rpc.call "rpc.message" state source = encode_action action /\
+ ~ In id (pending (action_state action)) /\ In id (materializing (action_state action)).
 Proof.
- intros source state id decoded shape version method identity result_present error_absent media_result.
- split.
- - change (Rpc.call "rpc.message" source = encode_action
-     (reserve_materialization state id (get (get source "message") "result"))).
-   unfold Rpc.call;rewrite decoded;cbn.
-   unfold message;rewrite shape,version;cbn;rewrite method,identity.
-   unfold response;rewrite result_present,error_absent;cbn;rewrite media_result;reflexivity.
+ intros source state id Shape Version Method Identity Result Error Media action. split.
+ - change (message state source = encode_action action).
+   unfold message. rewrite Shape, Version. cbn. rewrite Method, Identity.
+   unfold response. rewrite Result, Error. cbn [Bool.eqb]. now rewrite Media.
  - apply materialization_reserves_and_removes_its_pending_identity.
 Qed.
 
 Theorem public_reserved_rpc_materialization_resolves_once : forall source state,
-  Rpc.state_of source = state ->
-  contains (nat_value (get source "id")) state.(materializing) = true ->
-  boolean_field source "ok" = true ->
-  Api.call "rpc.prepared" source = encode_action
-    (consume "resolve" state (nat_value (get source "id")) [("value",get source "value")]) /\
-  ~ In (nat_value (get source "id"))
-    (action_materializing (consume "resolve" state (nat_value (get source "id")) [("value",get source "value")])).
+ let id := nat_value (get source "id") in
+ owns_stage materializing_stage id state = true -> boolean_field source "ok" = true ->
+ let action := consume "resolve" state id [("value",get source "value")] in
+ Rpc.call "rpc.prepared" state source = encode_action action /\
+ ~ In id (materializing (action_state action)).
 Proof.
- intros source state decoded reserved successful. split.
- - change (Rpc.call "rpc.prepared" source = encode_action
-     (consume "resolve" state (nat_value (get source "id")) [("value",get source "value")])).
-   unfold Rpc.call;rewrite decoded;cbn.
-   unfold prepared;rewrite reserved,successful;reflexivity.
+ intros source state id Reserved Successful action. split.
+ - change (prepared state source = encode_action action).
+   unfold prepared. fold id. now rewrite Reserved, Successful.
  - apply consumed_materialization_cannot_remain_active.
 Qed.
 
-Theorem public_rpc_frame_admission_matches_its_byte_budget : forall source,
-  field "ok" (Api.call "rpc.frame" source) = Some (JBool true) <->
-   num source "bytes" <= num source "frameLimit".
+Theorem public_rpc_frame_admission_matches_its_byte_budget : forall source state,
+ field "ok" (snd (Rpc.call "rpc.frame" state source)) = Some (JBool true) <->
+ num source "bytes" <= num source "frameLimit".
 Proof.
- intros source.
- change (field "ok" (Rpc.call "rpc.frame" source) = Some (JBool true) <->
-   num source "bytes" <= num source "frameLimit").
- unfold Rpc.call;cbn.
- destruct (num source "bytes" <=? num source "frameLimit") eqn:Budget;cbn.
- - split;[intros _;now apply N.leb_le|intros _;reflexivity].
- - split;[discriminate|intros Bound;apply N.leb_gt in Budget;lia].
+ intros source state. unfold Rpc.call; cbn.
+ destruct (num source "bytes" <=? num source "frameLimit") eqn:Budget; cbn.
+ - split; [intros _; now apply N.leb_le|intros _; reflexivity].
+ - split; [discriminate|intros Bound; apply N.leb_gt in Budget; lia].
 Qed.
 
 Theorem public_rpc_write_admission_matches_its_byte_budgets : forall source state,
-  Rpc.state_of source = state ->
-  (get (get (Api.call "rpc.write" source) "value") "action" = JString "write" <->
-   state.(failed) = false /\ state.(closing) = false /\
-   num source "bytes" <= num source "frameLimit" /\
-   num source "queuedBytes" + num source "bytes" <= 2 * num source "frameLimit").
+ (get (get (snd (Rpc.call "rpc.write" state source)) "value") "action" = JString "write" <->
+ state.(failed) = false /\ state.(closing) = false /\ num source "bytes" <= num source "frameLimit" /\
+ num source "queuedBytes" + num source "bytes" <= 2 * num source "frameLimit").
 Proof.
- intros source state decoded.
- change (get (get (Rpc.call "rpc.write" source) "value") "action" = JString "write" <->
-   state.(failed) = false /\ state.(closing) = false /\
-   num source "bytes" <= num source "frameLimit" /\
-   num source "queuedBytes" + num source "bytes" <= 2 * num source "frameLimit").
- unfold Rpc.call;rewrite decoded;cbn -[N.mul];unfold Rpc.write.
- destruct state.(failed);[cbn -[N.mul];split;[discriminate|intros [Impossible _];discriminate]|].
- destruct state.(closing);[cbn -[N.mul];split;[discriminate|intros [_ [Impossible _]];discriminate]|].
+ intros source state. unfold Rpc.call; cbn -[N.mul]; unfold Rpc.write.
+ destruct state.(failed); [cbn -[N.mul]; split; [discriminate|intros [Impossible _]; discriminate]|].
+ destruct state.(closing); [cbn -[N.mul]; split; [discriminate|intros [_ [Impossible _]]; discriminate]|].
  destruct (num source "bytes" <=? num source "frameLimit") eqn:Frame;
-   [|cbn -[N.mul];split;[discriminate|intros [_ [_ [Bound _]]];apply N.leb_gt in Frame;lia]].
+   [|cbn -[N.mul]; split; [discriminate|intros [_ [_ [Bound _]]]; apply N.leb_gt in Frame; lia]].
  destruct (num source "queuedBytes" + num source "bytes" <=? 2 * num source "frameLimit") eqn:Queue;
-   [|cbn -[N.mul];split;[discriminate|intros [_ [_ [_ Bound]]];apply N.leb_gt in Queue;lia]].
- cbn -[N.mul]. split;[intros _;repeat split;try reflexivity;now apply N.leb_le|intros _;reflexivity].
+   [|cbn -[N.mul]; split; [discriminate|intros [_ [_ [_ Bound]]]; apply N.leb_gt in Queue; lia]].
+ cbn -[N.mul]. split; [intros _; repeat split; try reflexivity; now apply N.leb_le|intros _; reflexivity].
 Qed.
 
 Theorem public_rpc_reservation_matches_available_capacity : forall source state,
-  Rpc.state_of source = state ->
-  (get (get (Api.call "rpc.request" source) "value") "action" = JString "request" <->
-   boolean_field source "aborted" = false /\ state.(failed) = false /\
-   N.of_nat (List.length (state.(pending) ++ state.(working))) < Rpc.request_limit /\
-   state.(next_id) < 9007199254740991).
+ (get (get (snd (Rpc.call "rpc.request" state source)) "value") "action" = JString "request" <->
+ boolean_field source "aborted" = false /\ state.(failed) = false /\
+ N.of_nat (List.length (pending state)) + num source "working" < request_limit /\
+ state.(next_id) < 9007199254740991).
 Proof.
- intros source state decoded.
- change (get (get (Rpc.call "rpc.request" source) "value") "action" = JString "request" <->
-   boolean_field source "aborted" = false /\ state.(failed) = false /\
-   N.of_nat (List.length (state.(pending) ++ state.(working))) < Rpc.request_limit /\
-   state.(next_id) < 9007199254740991).
- unfold Rpc.call;rewrite decoded;cbn;unfold Rpc.request.
- destruct (boolean_field source "aborted");[cbn;split;[discriminate|intros [Impossible _];discriminate]|].
- destruct state.(failed);[cbn;split;[discriminate|intros [_ [Impossible _]];discriminate]|].
- destruct (N.of_nat (List.length (state.(pending) ++ state.(working))) <? Rpc.request_limit) eqn:Capacity;
-   [|cbn;split;[discriminate|intros [_ [_ [Bound _]]];apply N.ltb_ge in Capacity;lia]].
+ intros source state. unfold Rpc.call; cbn; unfold request.
+ destruct (boolean_field source "aborted"); [cbn; split; [discriminate|intros [Impossible _]; discriminate]|].
+ destruct state.(failed); [cbn; split; [discriminate|intros [_ [Impossible _]]; discriminate]|].
+ destruct (N.of_nat (List.length (pending state)) + num source "working" <? request_limit) eqn:Capacity;
+   [|cbn; split; [discriminate|intros [_ [_ [Bound _]]]; apply N.ltb_ge in Capacity; lia]].
  destruct (state.(next_id) <? 9007199254740991) eqn:Identity;
-   [|cbn;split;[discriminate|intros [_ [_ [_ Bound]]];apply N.ltb_ge in Identity;lia]].
- cbn. split;[intros _;repeat split;try reflexivity;now apply N.ltb_lt|intros _;reflexivity].
+   [|cbn; split; [discriminate|intros [_ [_ [_ Bound]]]; apply N.ltb_ge in Identity; lia]].
+ cbn. split; [intros _; repeat split; try reflexivity; now apply N.ltb_lt|intros _; reflexivity].
 Qed.
 
 Theorem public_rpc_reservation_returns_a_bounded_pending_set : forall source state,
-  Rpc.state_of source = state ->
-  get (get (Api.call "rpc.request" source) "value") "action" = JString "request" ->
-  N.of_nat (List.length (items (get (get (Api.call "rpc.request" source) "value") "nextPending"))) +
-    N.of_nat (List.length state.(working)) <= Rpc.request_limit.
+ get (get (snd (Rpc.call "rpc.request" state source)) "value") "action" = JString "request" ->
+ N.of_nat (List.length (pending (fst (Rpc.call "rpc.request" state source)))) + num source "working" <= request_limit.
 Proof.
- intros source state decoded accepted.
- apply (proj1 (public_rpc_reservation_matches_available_capacity source state decoded)) in accepted.
- destruct accepted as [Aborted [Failed [Capacity Identity]]].
- assert (CapacityValue : (N.of_nat (List.length (state.(pending) ++ state.(working))) <? Rpc.request_limit) = true)
+ intros source state Accepted. apply public_rpc_reservation_matches_available_capacity in Accepted.
+ destruct Accepted as [Aborted [Failed [Capacity Identity]]].
+ assert (Available : (N.of_nat (List.length (pending state)) + num source "working" <? request_limit) = true)
    by now apply N.ltb_lt.
- assert (IdentityValue : (state.(next_id) <? 9007199254740991) = true) by now apply N.ltb_lt.
- assert (Entry : Api.call "rpc.request" source = Rpc.request state source).
- { change (Rpc.call "rpc.request" source = Rpc.request state source).
-   unfold Rpc.call;rewrite decoded;reflexivity. }
- rewrite Entry. unfold Rpc.request. rewrite Aborted,Failed,CapacityValue,IdentityValue;cbn.
- rewrite map_length,app_length,Nat2N.inj_add;cbn.
- rewrite app_length,Nat2N.inj_add in Capacity. lia.
+ apply N.ltb_lt in Identity.
+ change (N.of_nat (List.length (pending (fst (request state source)))) + num source "working" <= request_limit).
+ unfold request. rewrite Aborted, Failed, Available, Identity. unfold pending, identities.
+ cbn [encode_action action_state fst requests]. rewrite filter_app, map_app, length_app, Nat2N.inj_add.
+ cbn [filter pending_stage snd map fst length]. unfold pending, identities in Capacity. lia.
 Qed.
 
 Theorem public_mcp_media_plan_admits_each_observed_part : forall source result,

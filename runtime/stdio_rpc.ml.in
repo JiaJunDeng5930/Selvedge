@@ -1,0 +1,15 @@
+
+let create_rpc () =
+  let state = ref Model.selvedge_host_rpc_initial in
+  let step operation source number_text number =
+    let input = Json.of_js_exn source ~number_text:(fun value ->
+      Js.Unsafe.fun_call number_text [| value |]) in
+    let next, result = Model.selvedge_host_rpc_step (Js.to_string operation) !state input in
+    let reply = Json.to_js number result in
+    state := next;
+    reply in
+  Js.Unsafe.obj [| "step", Js.Unsafe.inject (Js.wrap_callback step) |]
+
+let () =
+  let runtime = Js.Unsafe.get Js.Unsafe.global "@GLOBAL@" in
+  Js.Unsafe.set runtime "createRpc" (Js.wrap_callback create_rpc)

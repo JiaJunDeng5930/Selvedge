@@ -1,4 +1,4 @@
-import { callStructured } from './generated/host-model.mjs';
+import { callStructured, createRpc } from './generated/host-model.mjs';
 import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
 export function unwrapResult(envelope) {
@@ -36,3 +36,8 @@ export function invoke(entry, operation, source) {
   return value;
 }
 export const boundary = (operation, source) => invoke(callStructured, operation, source);
+
+export function rpcController() {
+  const { step } = createRpc();
+  return (operation, source) => unwrapResult(step(operation, source, numberText, numberFromJsonToken));
+}

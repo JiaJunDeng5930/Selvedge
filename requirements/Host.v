@@ -142,12 +142,11 @@ Export ApiProofs(public_unissued_rpc_response_preserves_pending_requests,
     contracts connect it to ordinary settlement and media reservation.
     A result retired during asynchronous materialization remains retired.
 
-    The transport constructs its state observation from private Promise and
-    physical-work collections. The shared Map supplies the pending phases and
-    preparation membership, while issued identifiers supply callback identity.
-    [Rpc.state_of] consumes this constructed observation directly. Rechecking
-    its field shapes, uniqueness or subsets would add a second admission of the
-    transport's own bookkeeping. External peer messages still undergo JSON-RPC
+    The extracted RPC controller owns each request's identity and phase.
+    The transport registers the corresponding physical Promise and supplies its
+    observed number of active materializations when reserving another request.
+    Each transition updates the retained typed state before the transport
+    interprets its outcome. External peer messages still undergo JSON-RPC
     parsing and numeric response correlation before any settlement.
 
     External stdout, a slow pipe and concurrent Task calls can otherwise retain
@@ -160,14 +159,10 @@ Export ApiProofs(public_unissued_rpc_response_preserves_pending_requests,
     admission within the budgets without prescribing the diagnostic selected
     when several limits fail together.
 
-    Closure withdraws write admission before invoking cancellation, and
-    successful completion awaits the admitted physical work. Cancellation
-    callbacks can run synchronously before the async close call returns its
-    completion Promise. The immediate admission observation therefore cannot
-    simply be replaced by that Promise: doing so would defer cancellation or
-    require another publication mechanism. The retirement laws concern semantic
-    ownership; the transport's synchronous sequencing establishes this physical
-    order. The full-service shutdown case in [tests/session-boundaries.test.mjs]
+    Closure withdraws write admission in the controller before invoking
+    cancellation. These callbacks can run synchronously. The transport awaits
+    the remaining physical work before completing closure. The full-service
+    shutdown case in [tests/session-boundaries.test.mjs]
     exercises cancellation of an unanswered extension hook and release of its
     peer. *)
 
