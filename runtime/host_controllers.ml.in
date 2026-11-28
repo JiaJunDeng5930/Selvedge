@@ -22,6 +22,8 @@ let from_value initial transition number_text number =
 
 let () =
   let runtime = Js.Unsafe.get Js.Unsafe.global "@GLOBAL@" in
+  Js.Unsafe.set runtime "createDispatch" (Js.wrap_callback
+    (from_value Model.selvedge_host_dispatch_initial Model.selvedge_host_dispatch_step));
   Js.Unsafe.set runtime "createRpc" (Js.wrap_callback
     (from_value (Model.selvedge_host_rpc_initial, Model.JNull) Model.selvedge_host_rpc_step));
   Js.Unsafe.set runtime "createAudioSession" (Js.wrap_callback

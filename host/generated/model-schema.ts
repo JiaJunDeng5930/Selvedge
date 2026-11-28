@@ -474,11 +474,6 @@ export function decodeBrowserPath(input: unknown): BrowserPath {
  const source = decodeObject(input); exactFields(source, ["path","canonicalize"]); return {"path": decodeJson(source["path"]), "canonicalize": decodeBoolean(source["canonicalize"])};
 }
 
-export type DispatchTransition = {"state": JsonValue; "effects": Array<JsonValue>};
-export function decodeDispatchTransition(input: unknown): DispatchTransition {
- const source = decodeObject(input); exactFields(source, ["state","effects"]); return {"state": decodeJson(source["state"]), "effects": decodeArray(source["effects"], item => decodeJson(item))};
-}
-
 export type AudioTransportBegin = {"token": DomainNatural; "effect": JsonValue};
 export function decodeAudioTransportBegin(input: unknown): AudioTransportBegin {
  const source = decodeObject(input); exactFields(source, ["token","effect"]); return {"token": decodeNatural(source["token"]), "effect": decodeJson(source["effect"])};

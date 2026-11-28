@@ -174,7 +174,6 @@ Definition records : list (string * schema) := [
  ("CloudResourceTransition",CloudResources.transition_fields);
  ("WorkspaceCommandPlan",workspace_command_fields);
  ("BrowserPath",[Field "path" KJson;Field "canonicalize" KBool]);
- ("DispatchTransition",[Field "state" KJson;Field "effects" (KArray KJson)]);
  ("AudioTransportBegin",[Field "token" KNatural;Field "effect" KJson]);
  ("HttpRemoteApprovalBody",http_remote_approval_fields);
  ("HttpRemotePermissions",http_permissions_fields);

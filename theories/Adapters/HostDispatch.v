@@ -3,23 +3,12 @@ From Selvedge.Kernel Require Import ModelResultDeclarations.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Adapters Require Import Common.
 From Selvedge.Host Require Import Dispatch.
+From Selvedge.Host Require DispatchRegistry.
 From Selvedge.Programming Require Import Schema.
 Import ListNotations.
 Open Scope string_scope.
-Definition provider_json value := JString (match value with NoProvider=>"none" | TaskProvider=>"task" | IndependentProvider=>"independent" end).
-Definition provider_of value := if String.eqb (text value) "task" then TaskProvider
-  else if String.eqb (text value) "independent" then IndependentProvider else NoProvider.
 Definition effect_provider effect := if String.eqb (str effect "kind") "model" then TaskProvider
   else if String.eqb (str effect "kind") "approval" then IndependentProvider else NoProvider.
-Definition running_json (entry : running) := JObject [("generation",number (handle entry));
-  ("key",JString (key entry));("task",match task entry with Some owner => number owner | None => JNull end);
-  ("cancellable",JBool (cancellable entry));("provider",provider_json (provider entry));("reduced",JBool (reduced entry))].
-Definition state_json (s : state) := JObject [("retired",JBool (retired s));
-  ("next",number (next_handle s));("active",JArray (map running_json (active s)))].
-Definition running_of (entry : json) := Running (num entry "generation") (str entry "key")
-  (natural (get entry "task")) (boolean_field entry "cancellable") (provider_of (get entry "provider")) (boolean_field entry "reduced").
-Definition state_of (source : json) := State (boolean_field source "retired") (num source "next")
-  (map running_of (items (get source "active"))).
 Definition effect_key (effect : json) :=
   let kind := str effect "kind" in
   if starts kind "worktree_" then kind ++ ":" ++ Common.decimal (num effect "task_id")
@@ -60,26 +49,12 @@ Definition primitive_packet (p : primitive) := match p with
 | RetryFailure => Variant.pack ModelResultDeclarations.dispatch_retry_failure [!!] end.
 Definition primitive_json p := Variant.encode_packet (primitive_packet p).
 
-Definition scope_json (selection : dispatch_scope) := match selection with
- | NoHandles => JObject [("kind",JString "none")]
- | AllHandles => JObject [("kind",JString "all")]
- | HandleOf generation => JObject [("kind",JString "generation");("value",number generation)]
- | HandlesOfTask owner => JObject [("kind",JString "task");("value",number owner)]
- | HandlesOfKey name => JObject [("kind",JString "key");("value",JString name)] end.
-Definition call (operation : string) (source : json) : json :=
-  if String.eqb operation "control.dispatch.initial" then success (state_json initial)
-  else if String.eqb operation "control.dispatch.select" then
-    match observation_of (get source "observation") with
-    | Some observation => success (scope_json (scope observation))
-    | None => type_error "Invalid effect dispatch observation" end
-  else if String.eqb operation "control.dispatch.step" then
-    match observation_of (get source "observation") with
-    | Some observation => let '(next, effects) := step (state_of (get source "state")) observation in
-        success (JObject [("state",state_json next);("effects",JArray (map primitive_json effects))])
-    | None => type_error "Invalid effect dispatch observation" end
-  else type_error "Unknown effect dispatch operation".
-
-Theorem dispatch_select_returns_observed_scope source observation :
-  observation_of (get source "observation") = Some observation ->
-  call "control.dispatch.select" source = success (scope_json (scope observation)).
-Proof. intros Observed. unfold call. now rewrite Observed. Qed.
+Definition dispatch_initial := (DispatchRegistry.initial,JNull).
+Definition dispatch_step (operation : string) current source :=
+ if String.eqb operation "step" then
+  match observation_of source with
+  | Some observed => let '(next,actions) := DispatchRegistry.step current observed in
+    (next,success (JArray (map primitive_json actions)))
+  | None => (current,type_error "Invalid effect dispatch observation")
+  end
+ else (current,type_error "Unknown effect dispatch operation").

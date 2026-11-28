@@ -1,4 +1,4 @@
-import { callStructured, createRpc, createAudioSession, createAudioTransport,
+import { callStructured, createDispatch, createRpc, createAudioSession, createAudioTransport,
   createRemoteTransport, createRemoteConnector, createRemotePairing } from './generated/host-model.mjs';
 import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
@@ -43,6 +43,7 @@ function openController(create, ...input) {
   return { call: (operation, source = null) => unwrapResult(step(operation, source)), activation };
 }
 
+export const dispatchController = () => openController(createDispatch).call;
 export const rpcController = () => openController(createRpc).call;
 export const audioSession = input => openController(createAudioSession, input).call;
 export const audioTransport = input => openController(createAudioTransport, input);

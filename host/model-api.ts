@@ -1,7 +1,7 @@
 import {
   decodeAudioAdmission, decodeHttpPlan, decodeHttpRemoteApprovalBody, decodeHttpRemoteRevokeBody,
   decodeHttpRemotePermissions, decodeHttpReplyStatus, decodeBrowserObservationPlan, decodeBrowserPath,
-  decodeDispatchTransition, decodeDispatchAction, decodeAudioAction, decodeAudioTransportBegin, decodeAudioTransportAction,
+  decodeDispatchAction, decodeAudioAction, decodeAudioTransportBegin, decodeAudioTransportAction,
   decodeWorkspaceCommandPlan, decodeWorkspaceSelectionPlan,
   type AudioAdmission, type JsonValue, type BrowserObservationPlan, type DomainNatural, type HttpRemotePermissions,
 } from './generated/model-schema.ts';
@@ -162,15 +162,12 @@ export function resolveBrowserPath(input: unknown, canonicalize: (value: JsonVal
 export interface DispatchControlPrimitives {
   rollbackWorkspace(): void;
   await(generation: DomainNatural): void;
-  state(state: JsonValue): void;
   start(generation: DomainNatural): void;
   cancel(generation: DomainNatural, provider: boolean): void;
   retryFailure(): void;
 }
-export function interpretDispatchControl(input: unknown, io: DispatchControlPrimitives): void {
-  const transition = decodeDispatchTransition(input);
-  io.state(transition.state);
-  for (const raw of transition.effects) {
+function interpretDispatchControl(effects: unknown[], io: DispatchControlPrimitives): void {
+  for (const raw of effects) {
     const action = decodeDispatchAction(raw);
     switch (action.kind) {
       case 'start': io.start(action.generation); break;
@@ -213,17 +210,17 @@ export async function interpretAudioControl(actions: unknown[], io: AudioControl
   }
 }
 
-export function dispatchControlResult(input: unknown) {
+export function dispatchControlResult(effects: unknown[]) {
   const starts: DomainNatural[] = [], awaits: DomainNatural[] = [], cancellations: Array<{generation: DomainNatural; provider: boolean}> = [];
-  let state: JsonValue = null, retryFailure = false, rollbackWorkspace = false;
-  interpretDispatchControl(input, {
+  let retryFailure = false, rollbackWorkspace = false;
+  interpretDispatchControl(effects, {
     rollbackWorkspace: () => { rollbackWorkspace = true; },
     await: generation => { awaits.push(generation); },
-    state: value => { state = value; }, start: generation => { starts.push(generation); },
+    start: generation => { starts.push(generation); },
     cancel: (generation, provider) => { cancellations.push({ generation, provider }); },
     retryFailure: () => { retryFailure = true; },
   });
-  return { state, starts, awaits, cancellations, retryFailure, rollbackWorkspace };
+  return { starts, awaits, cancellations, retryFailure, rollbackWorkspace };
 }
 export function browseDirectoryLocation(plan: Extract<BrowserObservationPlan, {kind: 'browse-directories'}>,
   resolve: () => unknown, canonicalize: (value: JsonValue) => Promise<JsonValue>): Promise<JsonValue> {
