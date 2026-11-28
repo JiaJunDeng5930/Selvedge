@@ -849,19 +849,7 @@ export class Service extends EventEmitter {
     // DEFENSE: The remote owner can revoke a grant or a client can send invalid receipt coordinates; do no filesystem work for a rejected intent.
     if (!probe.reply.ok) return { sequence: probe.sequence, reply: probe.reply };
     if (probe.reply.result?.replayed) return { sequence: probe.sequence, reply: probe.reply.result.reply };
-    let command;
-    let rootFacts;
-    try {
-      const localGuidance = hasRootTaskCreation(envelope.intent) ? new Map() : undefined;
-      command = await observeBoardCommand(admitRawWorkspaceCommand(envelope.intent), this.home);
-      command = await observeMessageImages(command, this.home);
-      command = await this.#observeCommandWorkspace(command, localGuidance);
-      if (localGuidance) rootFacts = await this.#observeCreationFacts(localGuidance);
-    // DEFENSE: A remote command can name unreadable files or unavailable workspaces; distinguish observation failure from an already committed command.
-    } catch (cause) { throw new CommandNotSubmitted(cause); }
-    // DEFENSE: Shutdown or a journal failure can occur during the awaited filesystem observations.
-    if (this.#failure) throw this.#failure;
-    if (this.#closing) throw new Error('Service is stopping');
+    const { command, rootFacts } = await this.#prepareSubmission(envelope.intent);
     const result = await this.journal.execute(rootFacts
       ? { kind: 'remote_root_command', ...envelope, command, creation_facts: rootFacts }
       : { kind: 'remote_command', ...envelope, command, configuration: null });
@@ -982,21 +970,26 @@ export class Service extends EventEmitter {
     } catch (cause) { throw new CommandNotSubmitted(cause); }
   }
 
-  async #submitCommand(command, browserRequest) {
+  async #prepareSubmission(command) {
     const localGuidance = hasRootTaskCreation(command) ? new Map() : undefined;
     const observed = await this.#observeCommandInput(command, localGuidance);
-    let facts;
+    let rootFacts;
     if (localGuidance) {
-      try { facts = await this.#observeCreationFacts(localGuidance); }
+      try { rootFacts = await this.#observeCreationFacts(localGuidance); }
       // DEFENSE: Unreadable guidance prevents collecting the observations for a new root.
       catch (cause) { throw new CommandNotSubmitted(cause); }
     }
     // DEFENSE: Shutdown or a fatal operation can occur while command filesystem observations are awaited.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
-    return this.journal.execute(facts
-      ? { kind: 'root_command', command: observed, creation_facts: facts }
-      : { kind: 'command', command: observed }, undefined, browserRequest);
+    return { command: observed, rootFacts };
+  }
+
+  async #submitCommand(intent, browserRequest) {
+    const { command, rootFacts } = await this.#prepareSubmission(intent);
+    return this.journal.execute(rootFacts
+      ? { kind: 'root_command', command, creation_facts: rootFacts }
+      : { kind: 'command', command }, undefined, browserRequest);
   }
 
   refreshAccounts() {
