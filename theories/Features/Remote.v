@@ -4,6 +4,7 @@ From Selvedge.Foundation Require Import Json JsonObjects.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import TextJson Utf8 RemoteIdentity.
 From Selvedge.Kernel Require Import Domain State Numbers Codec Configuration Scheduler Commands.
+From Selvedge.Kernel Require CommandDeclarations.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Features Require Import Domain State.
 From Selvedge.Features Require Observation.
@@ -125,14 +126,17 @@ Definition admit_receipt request state : C.result (option json) :=
  end.
 Definition authorize required request state :=
  C.bind (check required (controller request) (epoch request) state) (fun _=>admit_receipt request state).
-Definition observation_command command := match required_rights command with Some rights=>Selvedge.Features.Domain.may_read rights | None=>false end.
+Definition observation_command command :=
+ match required_rights command with
+ | Some _ => CommandDeclarations.read_only (Schema.command_name (G.declared_command command))
+ | None => false end.
 Definition with_command_rights {A} command (decide : F.rights -> C.result A) := match required_rights command with
  | None=>C.refuse "remote_command_forbidden" "Remote access cannot invoke this local management command"
  | Some rights=>decide rights end.
 Definition command_authority command request state : C.result (F.rights * option json) :=
  with_command_rights command (fun required=>
    C.bind (check_grant required (controller request) (epoch request) state)
-    (fun granted=>if F.may_read required then C.Accepted (granted,None)
+    (fun granted=>if observation_command command then C.Accepted (granted,None)
       else C.map (fun receipt=>(granted,receipt)) (admit_receipt request state))).
 Definition authorize_command command request state :=
  C.map snd (command_authority command request state).

@@ -153,12 +153,18 @@ Lemma remote_registry_store : forall remote value,
  Remote.registry (Remote.store remote value) = remote.
 Proof. intros remote [seq tasks ticket env projects features]. destruct features; reflexivity. Qed.
 
+Lemma observation_command_matches_granted_right command :
+ Remote.observation_command command =
+ match Remote.required_rights command with Some rights => F.may_read rights | None => false end.
+Proof. destruct command; reflexivity. Qed.
+
 Lemma authorize_command_mutation command request state required :
  Remote.required_rights command=Some required -> F.may_read required=false ->
  Remote.authorize_command command request state=Remote.authorize required request state.
 Proof.
  intros Required Mutation. unfold Remote.authorize_command, Remote.command_authority,
-   Remote.with_command_rights, Remote.authorize, Remote.check. rewrite Required.
+   Remote.with_command_rights, Remote.authorize, Remote.check.
+ rewrite observation_command_matches_granted_right, Required.
  destruct (Remote.check_grant required (Remote.controller request) (Remote.epoch request) state);
    cbn [C.map C.bind]; [now rewrite Mutation; destruct (Remote.admit_receipt request state)|reflexivity].
 Qed.
@@ -169,6 +175,7 @@ Lemma command_authority_retains_grant command request state granted receipt issu
  granted=F.grant_rights issued.
 Proof.
  intros Authority Found. unfold Remote.command_authority, Remote.with_command_rights in Authority.
+ rewrite observation_command_matches_granted_right in Authority.
  destruct (Remote.required_rights command); [|discriminate].
  unfold Remote.check_grant in Authority.
  destruct (F.remote_enabled state); cbn [negb C.bind] in Authority; [|discriminate].
@@ -213,6 +220,7 @@ Proof.
  destruct (Remote.command_authority original request (Remote.registry value))
    as [[granted [reply|]]|[code reason]] eqn:Authority.
  - exfalso. unfold Remote.command_authority, Remote.with_command_rights in Authority.
+   rewrite observation_command_matches_granted_right in Authority.
    destruct (Remote.required_rights original) as [original_rights|]; [|discriminate].
    destruct (Remote.check_grant original_rights (Remote.controller request) (Remote.epoch request)
       (Remote.registry value)) as [current|]; cbn [C.bind] in Authority; [|discriminate].

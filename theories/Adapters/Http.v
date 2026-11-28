@@ -1,7 +1,7 @@
 From Selvedge.Programming Require Variant.
 From Selvedge.Kernel Require Import Images ModelResultDeclarations.
 From Selvedge.Kernel Require Import ModelDeclarations.
-From Selvedge.Kernel Require CommandHandlers.
+From Selvedge.Kernel Require CommandDeclarations.
 From Selvedge.Generated Require Commands.
 From Selvedge.Features Require Remote.
 From Selvedge.Programming Require Import Schema.
@@ -226,10 +226,7 @@ Definition command_read_only (source : json) :=
   | Some admitted =>
     let command := Commands.admitted_value admitted in
     if boolean_field source "remote" then Remote.observation_command command
-    else match CommandHandlers.interpret command false with
-         | CommandHandlers.Observation _ => true
-         | CommandHandlers.Mutation _ => false
-         end
+    else CommandDeclarations.read_only (Schema.command_name (Commands.declared_command command))
   | None => false
   end.
 Definition request_error_response (source : json) :=
