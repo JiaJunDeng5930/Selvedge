@@ -216,7 +216,8 @@ Proof.
  apply Bool.andb_true_iff in admitted as [ready _].
  unfold WorkspaceBinding.for_task in bound.
  destruct (find_task id value) as [task|] eqn:Found; [|discriminate].
- unfold WorkspaceBinding.settings_execution_ready in ready. rewrite bound in ready.
+ apply (WorkspaceBinding.ready_settings_only_use_ready_tree _ _ _ ready) in bound.
+ unfold WorkspaceBinding.tree_ready in bound.
  destruct (F.worktree_phase tree);try discriminate; eauto.
 Qed.
 
@@ -250,7 +251,10 @@ Proof.
  split; [exact owned|]. split; [exact bound|].
  unfold Runtime.can_schedule_task,Worktree.execution_ready,WorkspaceBinding.execution_ready,
    WorkspaceBinding.settings_execution_ready. rewrite selected.
- unfold WorkspaceBinding.for_task in bound. rewrite selected in bound. rewrite bound. reflexivity.
+ assert (Reference : settings_resource (task_current_settings prepared) = Some owner).
+ { unfold prepared,Worktree.resource_task,Worktree.resource_settings; destruct task; reflexivity. }
+ rewrite Reference. unfold WorkspaceBinding.resource_ready.
+ unfold Worktree.lookup in owned. rewrite owned. reflexivity.
 Qed.
 Theorem successful_initialization_binds_pending_owner : forall backend before start
  (admitted:Worktree.resource_error before (Tasks.start_settings start)

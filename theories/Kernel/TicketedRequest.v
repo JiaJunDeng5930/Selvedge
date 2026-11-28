@@ -57,9 +57,7 @@ Definition call_action (current : task) : option action :=
  | ReadyForHooks invocation pending remaining => prepare invocation pending remaining
  | _ => None end else None.
 Definition resources_available (current : task) (before : world) :=
- let settings := task_current_settings current in
- WorkspaceBinding.resource_ready (settings_workspace settings) (settings_resource settings) before &&
- WorkspaceBinding.settings_execution_ready settings before.
+ WorkspaceBinding.settings_execution_ready (task_current_settings current) before.
 (* Scheduled inference captures WantsModel. A direct observation retries the
    existing read; maintenance uses its purpose-bound receiver below. *)
 Definition can_observe (publish : bool) (current : task) (before : world) :=

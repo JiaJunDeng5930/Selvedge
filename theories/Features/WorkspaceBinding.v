@@ -66,16 +66,6 @@ Definition for_task (id : N) (value : world) :=
   | None => None
   end.
 
-Definition settings_execution_ready (settings : task_settings) (value : world) :=
- match resolve settings value with
- | Some tree => match Selvedge.Features.Domain.worktree_phase tree with
-   | Selvedge.Features.Domain.TreeReady _ _ => true | _ => false end
- | None => true end.
-Definition execution_ready (id : N) (value : world) :=
- match find_task id value with
- | Some task => settings_execution_ready (task_current_settings task) value
- | None => true end.
-
 Definition cloud_settings (settings : task_settings) :=
   Settings (settings_workspace settings) (settings_project settings) (Sandbox WorkspaceWrite true)
     FullAccess (settings_guidance settings) (settings_worktree settings) (settings_resource settings) (settings_realtime_context settings).
@@ -98,6 +88,9 @@ Definition within_resource (space : workspace) (tree : Selvedge.Features.Domain.
   match Selvedge.Features.Domain.worktree_root tree with
   | Some root => forallb (inside root) (workspace_roots space)
   | None => false end.
+Definition tree_ready (tree : Selvedge.Features.Domain.worktree) :=
+ match Selvedge.Features.Domain.worktree_phase tree with
+ | Selvedge.Features.Domain.TreeReady _ _ => true | _ => false end.
 Definition resource_ready (space : workspace) (owner : option N) (value : world) :=
   match owner with
   | None => true
@@ -105,11 +98,41 @@ Definition resource_ready (space : workspace) (owner : option N) (value : world)
     | Some tree =>
       (* Cloud roots share one remote filesystem. A local managed checkout owns
          the primary root while the task can retain independent secondary roots. *)
+      tree_ready tree &&
       (if WorkspaceBackend.cloud (Selvedge.Features.Domain.worktree_backend tree)
-       then within_resource space tree else contains space tree value) &&
-      match Selvedge.Features.Domain.worktree_phase tree with
-        | Selvedge.Features.Domain.TreeReady _ _ => true | _ => false end
+       then within_resource space tree else contains space tree value)
     | None => false end end.
+Definition settings_execution_ready (settings : task_settings) (value : world) :=
+ let space := settings_workspace settings in
+ match settings_resource settings with
+ | Some owner => resource_ready space (Some owner) value
+ | None => match local space value with
+   | Some tree => tree_ready tree
+   | None => true end
+ end.
+Definition execution_ready (id : N) (value : world) :=
+ match find_task id value with
+ | Some task => settings_execution_ready (task_current_settings task) value
+ | None => true end.
+Lemma missing_resource_is_not_executable settings owner value :
+ settings_resource settings = Some owner -> owned owner value = None ->
+ settings_execution_ready settings value = false.
+Proof.
+ intros Referenced Missing. unfold settings_execution_ready. rewrite Referenced.
+ unfold resource_ready. now rewrite Missing.
+Qed.
+Lemma ready_settings_only_use_ready_tree settings value tree :
+ settings_execution_ready settings value = true ->
+ resolve settings value = Some tree ->
+ tree_ready tree = true.
+Proof.
+ unfold settings_execution_ready, resolve.
+ destruct (settings_resource settings) as [owner|].
+ - unfold resource_ready. destruct (owned owner value) as [resolved|]; try discriminate.
+   intros Ready Bound. inversion Bound; subst. now apply Bool.andb_true_iff in Ready as [Ready _].
+ - destruct (local (settings_workspace settings) value) as [resolved|]; try discriminate.
+   intros Ready Bound. now inversion Bound; subst.
+Qed.
 Definition cloud_intersects (space : workspace) (tree : Selvedge.Features.Domain.worktree) :=
   negb (Workspace.on_shared_environment space) &&
   WorkspaceBackend.cloud (Selvedge.Features.Domain.worktree_backend tree) &&
