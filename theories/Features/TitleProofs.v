@@ -1,6 +1,8 @@
 From Selvedge.Programming Require RequestTypes.
 From Selvedge.Programming Require TaskScope.
 From Selvedge.Kernel Require TitleCommit.
+From Selvedge.Kernel Require TaskRegistry.
+From Selvedge.Programming Require FeatureRequest.
 From Selvedge.Programming Require Import CompletionProofs.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Kernel Require Import Domain State FeatureAdmissionProofs.
@@ -44,6 +46,19 @@ Proof.
      (RequestEnvelope.Envelope (world_next_ticket before)
        (selected,FeatureRequestAdmission.title_prompt task before)))]).
  rewrite Owner,Current,Selected; reflexivity.
+Qed.
+
+(** Installing a title request also removes its actual owner from the derived
+    scheduling scope. The title record is the only persisted issuance fact. *)
+Theorem issued_title_leaves_the_candidate_scope : forall before
+ (request : FeatureRequestAdmission.resolved_title before),
+ let owner := TaskScope.owner (FeatureRequestAdmission.title_reference request) in
+ TaskRegistry.index_at owner (TaskRegistry.title_requests
+   (world_task_registry (CommandResult.change_world (TitleRuntime.issue request)))) = None.
+Proof.
+ intros before request. cbn zeta.
+ unfold TitleRuntime.issue, FeatureRequest.issue_change_with, with_title_features, TaskRegistry.index_at.
+ apply TaskRegistry.Slots.grs.
 Qed.
 
 (** An explicit title model remains bound to its saved identity even when the

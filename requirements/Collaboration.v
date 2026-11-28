@@ -165,8 +165,10 @@ Export FeatureAdmissionProofs(admitted_title_resolves_without_rechecking,
 Export FeatureRequestProofs(every_feature_request_has_its_installed_receiver).
 Export TitleRuntime(issue).
 Export TitleCommit(candidate).
-Export TaskRegistryProofs(title_scope_matches_the_unissued_task).
+Export TaskRegistryProofs(title_scope_matches_the_unissued_task,
+  restored_title_scope_agrees, append_title_scope_agrees, replace_title_scope_agrees).
 Export TitleProofs(admitted_title_issues_observed_request,
+  issued_title_leaves_the_candidate_scope,
   explicit_title_profile_uses_only_saved_key,
   title_scope_preserves_the_first_resolvable_request,
   title_configuration_preserves_generation_entries,

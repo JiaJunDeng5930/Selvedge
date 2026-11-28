@@ -20,7 +20,7 @@ Theorem every_feature_request_has_its_installed_receiver : forall before (reques
  | _ => False end.
 Proof.
  intros before request.
- unfold S.feature_issue,S.feature_issue_change,CommandResult.accept,allocate_identity,
+ unfold S.feature_issue,S.feature_issue_change,S.issue_change_with,CommandResult.accept,allocate_identity,
    S.feature_request,RequestTypes.install; cbn -[Receiver.lookup Receiver.install S.feature_envelope].
  apply ReceiverProofs.installed; exact (Receiver.position
    (RequestTypes.receiver (S.channel_protocol (S.feature_protocol request) (S.feature_selected request)))).
@@ -32,6 +32,6 @@ Theorem feature_requests_preserve_execution_frame : forall before (request : S.f
  world_environment after=world_environment before /\ world_sequence after=world_sequence before.
 Proof.
  intros before request; cbn zeta.
- unfold S.feature_issue,S.feature_issue_change,CommandResult.accept,S.install_feature,allocate_identity.
+ unfold S.feature_issue,S.feature_issue_change,S.issue_change_with,CommandResult.accept,allocate_identity.
  destruct (S.channel_space (S.feature_protocol request)); repeat split; reflexivity.
 Qed.

@@ -42,11 +42,14 @@ Definition feature_request {before} (request : feature_plan before) :=
  RequestTypes.Packet
    (RequestTypes.release (channel_protocol (feature_protocol request) (feature_selected request)))
    (feature_envelope request).
-Definition feature_issue_change {before} (request : feature_plan before) : CommandResult.change :=
+Definition issue_change_with {before} (install : F.state -> world -> world)
+ (request : feature_plan before) : CommandResult.change :=
  let '(_,allocated) := allocate_identity (channel_space (feature_protocol request)) before in
  let sent := feature_request request in
  CommandResult.Change JNull
-   (with_features (RequestTypes.install sent (world_features allocated)) allocated)
+   (install (RequestTypes.install sent (world_features allocated)) allocated)
    [RequestFeature sent].
+Definition feature_issue_change {before} (request : feature_plan before) :=
+ issue_change_with with_features request.
 Definition feature_issue {before} (request : feature_plan before) : decision :=
  CommandResult.accept (feature_issue_change request).

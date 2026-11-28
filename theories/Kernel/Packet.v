@@ -24,13 +24,12 @@ From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 Open Scope string_scope.
 Definition initial := State.initial.
-Definition task_registry_restore := TaskRegistry.from_list.
+Definition task_registry_restore titles := TaskRegistry.from_list (State.title_unissued titles).
 Definition project_registry_restore := ProjectRegistry.from_list.
 Definition card_registry_restore := @IndexedRegistry.from_list (option Selvedge.Features.Domain.card).
 Definition workflow_registry_restore (instances : list Selvedge.Features.Workflow.execution) :=
  fold_left (fun registry entry => ScopedRegistry.append entry registry) instances
   (ScopedRegistry.empty (@Selvedge.Features.WorkflowTypes.instance_in_progress Selvedge.Features.Domain.graph_message)).
-Definition restore_title_scope := State.restore_title_scope.
 Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.title_state)) :=
  fold_left (fun titles '(id, title) => IndexedRegistry.Slots.add (IndexedRegistry.key id) title titles)
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
@@ -41,7 +40,7 @@ Definition task_registry_changes same_tree same_task before after :=
    IndexedRegistry.difference_before task value, IndexedRegistry.difference_after task value)))
    (IndexedRegistry.changes same_tree same_task (task_rows before) (task_rows after)).
 Definition world_json := Publication.world_json.
-Definition shared_publication := Publication.shared_publication.
+Definition shared_publication_patch := Publication.shared_publication_patch.
 Definition board_task_cards := Selvedge.Features.BoardFacts.linked_card_ids.
 Definition board_unlinked_cards := Selvedge.Features.BoardFacts.unlinked_card_ids.
 Definition board_active_owner := Selvedge.Features.BoardFacts.has_active_card.

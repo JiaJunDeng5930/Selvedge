@@ -193,40 +193,63 @@ Definition workflow_instance_at id value :=
  match Workflow.lookup_instance id value with Some instance => Workflow.instance_json value id instance | None => JNull end.
 Definition project_publication_fields (value : world) := [
  ("projects", JArray (projects_json (world_projects value) (world_tasks value)))].
-Definition live_publication_projections : list (string * (world -> json)) := [
- ("sequence", fun value => number (world_sequence value));
- ("compaction", fun value => Selvedge.Features.CompactionCodec.state_json
-   (fun id => find_task id value) (Selvedge.Features.Domain.feature_compaction (world_features value)));
- ("title_settings", fun value => Selvedge.Features.Observation.title_settings_json
-   (Selvedge.Features.Domain.feature_title_settings (world_features value)));
- ("works", fun value => JArray (indexed Features.work_json 0 (Selvedge.Features.Domain.feature_works (world_features value))));
- ("graphs", fun value => JArray (Features.present_values graph_snapshot (Selvedge.Features.Domain.feature_graphs (world_features value))));
- ("board", Selvedge.Features.Observation.board_json_in_world);
- ("card_save_facts", card_save_facts);
- ("workflows", Workflow.definitions_json);
- ("workflow_instances", Workflow.instances_json);
- ("ticket_workflows", Workflow.ticket_bindings_json);
- ("worktrees", fun value => JArray (map Features.worktree_json (Selvedge.Features.Domain.feature_worktrees (world_features value))));
- ("remote", fun value => Features.remote_json (Selvedge.Features.Domain.feature_remote (world_features value)))].
+Module F := Selvedge.Features.Domain.
+Record publication_change := PublicationChange {
+ publication_before : world;
+ publication_after : world;
+ board_metadata_changed : bool;
+ catalog_changed : bool;
+ compaction_tasks_changed : unit -> bool
+}.
+Record publication_field := PublicationField {
+ publication_name : string;
+ publication_read : world -> json;
+ publication_affected : publication_change -> bool
+}.
+Definition feature_changed {A} (select : F.state -> A) (change : publication_change) :=
+ negb (shared_value (select (world_features (publication_before change)))
+   (select (world_features (publication_after change)))).
+Definition feature_field {A} name (select : F.state -> A) (encode : A -> json) :=
+ PublicationField name (fun value => encode (select (world_features value))) (feature_changed select).
 
-Definition project_field value (projection : string * (world -> json)) :=
- (fst projection, snd projection value).
+Definition live_publication_projections : list publication_field := [
+ PublicationField "sequence" (fun value => number (world_sequence value)) (fun _ => true);
+ PublicationField "compaction" (fun value => Selvedge.Features.CompactionCodec.state_json
+   (fun id => find_task id value) (F.feature_compaction (world_features value)))
+   (fun change => if feature_changed F.feature_compaction change then true else compaction_tasks_changed change tt);
+ feature_field "title_settings" F.feature_title_settings Selvedge.Features.Observation.title_settings_json;
+ feature_field "works" F.feature_works (fun works => JArray (indexed Features.work_json 0 works));
+ feature_field "graphs" F.feature_graphs (fun graphs => JArray (Features.present_values graph_snapshot graphs));
+ PublicationField "board" Selvedge.Features.Observation.board_json_in_world board_metadata_changed;
+ PublicationField "card_save_facts" card_save_facts
+   (fun change => board_metadata_changed change || catalog_changed change);
+ PublicationField "workflows" Workflow.definitions_json (feature_changed F.feature_workflows);
+ PublicationField "workflow_instances" Workflow.instances_json (fun _ => false);
+ PublicationField "ticket_workflows" Workflow.ticket_bindings_json
+   (fun change => feature_changed F.feature_ticket_instances change || feature_changed F.feature_ticket_workflows change);
+ feature_field "worktrees" F.feature_worktrees (fun trees => JArray (map Features.worktree_json trees));
+ feature_field "remote" F.feature_remote Features.remote_json].
+
+Definition project_field value (projection : publication_field) :=
+ (publication_name projection, publication_read projection value).
+Definition select_publication (keep : publication_field -> bool) value :=
+ map (project_field value) (filter keep live_publication_projections).
 
 Definition compaction_task_dependencies value :=
  map fst (Selvedge.Features.CompactionTypes.maintenance_entries
   (Selvedge.Features.Domain.feature_compaction (world_features value))).
 
 Definition live_publication_fields (selected : string -> bool) (value : world) :=
- map (project_field value) (filter (fun projection => selected (fst projection)) live_publication_projections).
+ select_publication (fun projection => selected (publication_name projection)) value.
 
 Theorem live_publication_fields_select_exactly selected value :
  live_publication_fields selected value =
  filter (fun field => selected (fst field)) (live_publication_fields (fun _ => true) value).
 Proof.
- unfold live_publication_fields.
+ unfold live_publication_fields, select_publication.
  generalize live_publication_projections as projections.
- induction projections as [|[key project] rest IH]; cbn [filter map fst]; [reflexivity|].
- unfold project_field at 2. cbn [fst snd].
+ induction projections as [|[key project affected] rest IH]; cbn [filter map publication_name]; [reflexivity|].
+ unfold project_field at 2. cbn [fst publication_name publication_read].
  destruct (selected key); cbn [map]; now rewrite IH.
 Qed.
 
@@ -234,8 +257,10 @@ Definition shared_publication_fields selected (catalog_changed projects_changed 
  live_publication_fields selected value
  ++ (if catalog_changed then catalog_publication_fields value else [])
  ++ (if projects_changed then project_publication_fields value else []).
-Definition shared_publication selected catalog_changed projects_changed value :=
- JObject (shared_publication_fields selected catalog_changed projects_changed value).
+Definition shared_publication_patch before after board catalog compaction :=
+ let change := PublicationChange before after board catalog compaction in
+ JObject (select_publication (fun projection => publication_affected projection change) after ++
+   (if catalog then catalog_publication_fields after else [])).
 Definition publication_project task := settings_project (task_current_settings task).
 Definition world_json (value : world) :=
  JObject (("tasks", JArray (indexed (fun id task => task_snapshot_in_world id task value) 0 (world_tasks value)))

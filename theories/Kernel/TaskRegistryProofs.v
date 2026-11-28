@@ -51,13 +51,52 @@ Proof.
  - destruct Selected as [Same Enabled]. inversion Same; subst; congruence.
 Qed.
 
-Theorem title_scope_matches_the_unissued_task table id task :
- In (id, task) (selected_entries (title_requests table)) <->
- IndexedRegistry.lookup id (rows table) = Some task /\ title_candidate (issued_titles table) id task = true.
+Lemma empty_title_scope_agrees unissued : title_requests_agree unissued empty.
+Proof. intro id. apply empty_scope_agrees. Qed.
+
+Lemma append_title_scope_agrees unissued task table :
+ title_requests_agree unissued table ->
+ title_requests_agree unissued (append (unissued (IndexedRegistry.next (rows table))) task table).
 Proof.
- rewrite selected_entry_matches_its_index, title_requests_agree. unfold eligible.
+ intros Agrees id. cbn [append title_requests rows].
+ destruct (N.eq_dec (IndexedRegistry.next (rows table)) id) as [<-|Different].
+ - now rewrite index_task_at, IndexedRegistryProofs.lookup_append_new.
+ - rewrite index_task_at_other by exact Different.
+   rewrite IndexedRegistryProofs.lookup_append_before by (intro Same; apply Different; symmetry; exact Same).
+   apply Agrees.
+Qed.
+
+Lemma replace_title_scope_agrees unissued task table id :
+ title_requests_agree unissued table ->
+ title_requests_agree unissued (replace_if_present (unissued id) id task table).
+Proof.
+ intros Agrees other. unfold replace_if_present.
+ destruct (N.ltb_spec0 id (IndexedRegistry.next (rows table))) as [Present|]; [|apply Agrees].
+ cbn [title_requests rows]. destruct (N.eq_dec id other) as [<-|Different].
+ - now rewrite index_task_at, IndexedRegistryProofs.lookup_put_present.
+ - rewrite index_task_at_other, IndexedRegistryProofs.lookup_put_other by exact Different.
+   apply Agrees.
+Qed.
+
+Lemma extend_title_scope_agrees unissued tasks table :
+ title_requests_agree unissued table -> title_requests_agree unissued (extend unissued tasks table).
+Proof.
+ revert table. induction tasks as [|task rest IH]; intros table Agrees; [exact Agrees|].
+ cbn [extend fold_left]. apply IH, append_title_scope_agrees, Agrees.
+Qed.
+
+Theorem restored_title_scope_agrees unissued tasks :
+ title_requests_agree unissued (from_list unissued tasks).
+Proof. apply extend_title_scope_agrees, empty_title_scope_agrees. Qed.
+
+Theorem title_scope_matches_the_unissued_task unissued table id task :
+ title_requests_agree unissued table ->
+ In (id, task) (selected_entries (title_requests table)) <->
+ IndexedRegistry.lookup id (rows table) = Some task /\ (unissued id && title_candidate task)%bool = true.
+Proof.
+ intros Agrees. rewrite selected_entry_matches_its_index, Agrees. unfold eligible.
  destruct (IndexedRegistry.lookup id (rows table)) as [current|]; [|intuition discriminate].
- destruct (title_candidate (issued_titles table) id current) eqn:Candidate; split.
+ destruct (unissued id && title_candidate current)%bool eqn:Candidate; split.
  - intro Same. inversion Same; subst. auto.
  - now intros [Same _].
  - discriminate.

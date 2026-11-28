@@ -29,19 +29,18 @@ let restore_state sequence shared tasks titles entities =
     let tasks = Array.to_list (Array.map decode_task (Js.to_array tasks)) in
     let sequence = Big_int_Z.big_int_of_string (Js.to_string sequence) in
     let sections = Array.map Js.to_bytestring (Js.to_array shared) in
-    let tasks = Model.selvedge_kernel_task_registry_restore tasks in
     let titles = Model.selvedge_kernel_title_registry_restore
       (Array.to_list (Array.map (fun row ->
         Big_int_Z.big_int_of_int (int_of_float (number row "id")), Stored_state.decode_title_exn (bytes row))
         (Js.to_array titles))) in
+    let tasks = Model.selvedge_kernel_task_registry_restore titles tasks in
     let entities = Js.to_array entities in
     let rows kind decode = Array.to_list (Array.map (fun data -> decode (Js.to_bytestring data))
       (Js.to_array entities.(kind))) in
     let projects = Model.selvedge_kernel_project_registry_restore (rows 0 Stored_state.decode_project_exn) in
     let cards = Model.selvedge_kernel_card_registry_restore (rows 1 Stored_state.decode_card_exn) in
     let workflows = Model.selvedge_kernel_workflow_registry_restore (rows 2 Stored_state.decode_workflow_exn) in
-    Js.Unsafe.inject (Model.selvedge_kernel_restore_title_scope
-      (Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows))
+    Js.Unsafe.inject (Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows)
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
 
 type ('task, 'message) task_change = {
@@ -278,27 +277,13 @@ let observe_patch before next changes =
     if Model.selvedge_kernel_board_active_owner owner before <>
         Model.selvedge_kernel_board_active_owner owner next then
       List.iter (mark_id cards) (Model.selvedge_kernel_board_unlinked_cards profile next)) relevant_owners;
-  let feature name = not (Stored_state.feature_matches name before next) in
-  let related name owners = depends_on_changed_task name owners next changes in
   let board_metadata_changed = not (Stored_state.same_board_metadata before next) in
-  let selected_field = function
-    | "sequence" -> true
-    | "compaction" -> feature "feature_compaction" ||
-        related "feature_compaction" Model.selvedge_kernel_compaction_task_dependencies
-    | "title_settings" -> feature "feature_title_settings"
-    | "works" -> feature "feature_works"
-    | "graphs" -> feature "feature_graphs"
-    | "board" -> board_metadata_changed
-    | "card_save_facts" -> board_metadata_changed || catalog_changed
-    | "workflows" -> feature "feature_workflows"
-    | "workflow_instances" -> false
-    | "ticket_workflows" -> feature "feature_ticket_instances" || feature "feature_ticket_workflows"
-    | "worktrees" -> feature "feature_worktrees"
-    | "remote" -> feature "feature_remote"
-    | _ -> true in
+  let compaction_tasks_changed () = depends_on_changed_task "feature_compaction"
+    Model.selvedge_kernel_compaction_task_dependencies next changes in
   Js.Unsafe.obj [|
     "shared", Js.Unsafe.inject (Js.string
-      (Json.stringify (Model.selvedge_kernel_shared_publication selected_field catalog_changed false next)));
+      (Json.stringify (Model.selvedge_kernel_shared_publication_patch
+        before next board_metadata_changed catalog_changed compaction_tasks_changed)));
     "projects", Js.Unsafe.inject (Js.array (Array.of_list projects));
     "cards", Js.Unsafe.inject (Js.array (Array.of_list
       (if board_metadata_changed then [] else publish_ids cards Model.selvedge_kernel_card_publication_at next)));
