@@ -1,15 +1,15 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build, root } from './build.mjs';
 import { runTestProcess, terminateTestProcessGroup } from './test-process.mjs';
 import { buildModel } from '../plugins/selvedge-chatgpt/scripts/build-model.mjs';
+import { browserSuites } from '../tests/browser-suites.mjs';
 
 const testDirectory = new URL('../tests/', import.meta.url);
 
 async function startBrowserForSuite(tests) {
-  const sources = await Promise.all(tests.map(name => readFile(new URL(name, testDirectory), 'utf8')));
-  if (!sources.some(source => source.includes('./fixtures/browser.mjs'))) return;
+  if (!tests.some(name => browserSuites.has(name))) return;
 
   const { launchChromium, startChromiumServer } = await import('../tests/fixtures/chromium.mjs');
   let server;

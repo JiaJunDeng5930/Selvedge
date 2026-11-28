@@ -25,8 +25,9 @@ having passed; run the corresponding public entry before recording that result.
 
 `browser-workflows.test.mjs` and the other browser tests use the shared browser
 fixture and the pinned `playwright-core` dependency. Install Chromium or set
-`SELVEDGE_CHROMIUM_EXECUTABLE_PATH` to its executable. When the selected suite
-uses the fixture, `bun run test` and `bun run verify` check that Chromium can open
+`SELVEDGE_CHROMIUM_EXECUTABLE_PATH` to its executable. Register suites requiring
+Chromium in [browser-suites.mjs](browser-suites.mjs). When one is selected,
+`bun run test` and `bun run verify` check that Chromium can open
 a page before launching the suite. Browser workflows then use that process with
 fresh browser contexts and service homes. A startup failure stops the run with
 its diagnostic. To select just these workflows, use
