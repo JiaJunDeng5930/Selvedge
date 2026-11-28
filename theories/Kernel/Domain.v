@@ -242,6 +242,7 @@ Inductive message :=
 | AssistantMessage (origin : output_origin) (text : string)
 | FunctionCall (invocation : call)
 | FunctionOutput (id : string) (value : json) (error : bool)
+| FunctionProgress (id : string) (notice : json)
 | OperationResult (ticket : N) (invocation : call) (value : json) (error : bool)
 | FailureMessage (text : string)
 | ReasoningRecord (owner : N) (effort : string) (remaining : N)
@@ -378,7 +379,8 @@ Definition with_model_cursor (cursor : nat) (value : task) := set task_model_cur
 (* Only committed input not included in the latest actual model request can
    demand a later inference; model output and administrative receipts do not. *)
 Definition unseen_model_input (value : task) := existsb (fun item => match item with
- | UserMessage _ | MonitoredOutput _ _ | FunctionOutput _ _ _ | OperationResult _ _ _ _ | ApprovalReceipt _ _ _ _ => true | _ => false end)
+ | UserMessage _ | MonitoredOutput _ _ | FunctionOutput _ _ _ | FunctionProgress _ _
+ | OperationResult _ _ _ _ | ApprovalReceipt _ _ _ _ => true | _ => false end)
  (skipn (task_model_cursor value) (task_history value)).
 Definition waiting_input_available (value : task) :=
  unseen_model_input value || match task_queued value with [] => false | _ => true end.

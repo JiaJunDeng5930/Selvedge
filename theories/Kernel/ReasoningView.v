@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json TextJson Utf8 Numbers.
 From Selvedge.Kernel Require Import Domain Codec Conversation.
+From Selvedge.Kernel Require HistoryRole.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
@@ -32,6 +33,8 @@ Definition public_message (message : message) := match message with
  | FunctionCall call => Some (JObject [("role",JString "function_call");("call_id",JString (call_id call));
     ("name",JString (call_name call));("arguments",call_arguments call)])
  | FunctionOutput id value error => Some (JObject [("role",JString "function_output");("call_id",JString id);("content",value);("is_error",JBool error)])
+ | FunctionProgress id notice => Some (JObject ([("role",JString "function_output");("call_id",JString id);
+     ("content",notice);("is_error",JBool false)] ++ HistoryRole.progress_receipt_fields))
  | OperationResult _ call value error => Some (JObject [("role",JString "function_output");("call_id",JString (call_id call));
     ("content",value);("is_error",JBool error)])
  | _ => None end.
@@ -44,8 +47,9 @@ Definition preview_value value := match value with
 Definition preview_message message := match text_default "role" message "" with
  | "function_call" => JObject [("role",JString "function_call");("call_id",value_or_null "call_id" message);
     ("name",value_or_null "name" message);("arguments",preview_value (value_or_null "arguments" message))]
- | "function_output" => JObject [("role",JString "function_output");("call_id",value_or_null "call_id" message);
+ | "function_output" => JObject ([("role",JString "function_output");("call_id",value_or_null "call_id" message);
     ("is_error",value_or_null "is_error" message);("content",preview_value (value_or_null "content" message))]
+    ++ HistoryRole.retain_progress_receipt message)
  | role => text_message role (excerpt (text_default "content" message "")) end.
 Definition call_names (messages : list json) := fold_left (fun names message =>
  if String.eqb (text_default "role" message "") "function_call" then

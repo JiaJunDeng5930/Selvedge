@@ -36,7 +36,7 @@ Definition authorized_call (identity : string) (history : list message) :=
  | _ => previous end) history JNull.
 Definition settled (id : N) (value : task) (cursor : N) (identity : string) (result : json) (error : bool)
  (seen : list string) :=
- if existsb (String.eqb identity) seen || existsb (fun operation => String.eqb identity (call_id (operation_call operation))) (task_operations value)
+ if existsb (String.eqb identity) seen
  then [] else task_event id value "tool_completed" (Some cursor)
   (JObject [("call_id",JString identity);("requested",requested_call identity (task_history value));
    ("authorized",authorized_call identity (task_history value));("value",result);("error",JBool error)]).

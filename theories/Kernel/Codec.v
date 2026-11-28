@@ -5,6 +5,7 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema JsonSchema Arguments.
 From Selvedge.Foundation Require Import Utf8 CallWire ModelWire.
 From Selvedge.Kernel Require Import Numbers Domain Context Workspace ModelCapabilities PluginProtocol.
+From Selvedge.Kernel Require HistoryRole.
 From Selvedge.Kernel Require Export Images.
 Import ListNotations.
 Open Scope string_scope.
@@ -287,6 +288,8 @@ Definition message_json_with_output_phase (include_phase : bool)
  | AssistantMessage origin text => output_message_json include_phase "assistant" origin (JString text)
  | FunctionCall call => JObject [("role", JString "function_call"); ("content", project_call call)]
  | FunctionOutput id value error => JObject [("role", JString "function_output"); ("call_id", JString id); ("content", value); ("is_error", JBool error)]
+ | FunctionProgress id notice => JObject ([("role", JString "function_output"); ("call_id", JString id);
+     ("content", notice); ("is_error", JBool false)] ++ HistoryRole.progress_receipt_fields)
  | OperationResult ticket call value error => JObject [("role", JString "operation_result"); ("operation_id", number ticket); ("call_id", JString (call_id call)); ("tool", JString (call_name call)); ("content", value); ("is_error", JBool error)]
  | FailureMessage text => JObject [("role", JString "error"); ("content", JString text)]
  | ReasoningRecord owner effort remaining => JObject [("role",JString "reasoning_record"); ("task_id",number owner);

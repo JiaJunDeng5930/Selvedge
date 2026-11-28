@@ -1,7 +1,7 @@
 From Stdlib Require Import String List Bool Arith FMapAVL OrderedTypeEx.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require Import JsonObjects.
-From Selvedge.Kernel Require Conversation Domain Codec.
+From Selvedge.Kernel Require Conversation Domain Codec HistoryRole.
 Module KCodec := Selvedge.Kernel.Codec.
 From Selvedge.Interaction Require Import Codec.
 From Selvedge.Interaction Require Audit.
@@ -92,14 +92,12 @@ Definition result_for kind before := match kind with
  | PublishedResult => published_result before
  | ExecutionReceipt => execution_receipt before end.
 
-(** Once an operation is announced, the provider response only acknowledges
-    its publication. The current operation or its eventual result has the
-    actual state the reader needs. *)
 Definition settled_result before :=
  match published_result before with
  | Some result => Some result
- | None => if value_or false (option_map (flag "announced") (current_operation before))
-           then None else provider_result before
+ | None => match provider_result before with
+   | Some result => if HistoryRole.progress_receipt (snd result) then None else Some result
+   | None => None end
  end.
 
 Definition same_outcome (left right : entry) :=

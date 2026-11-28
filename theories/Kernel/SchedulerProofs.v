@@ -112,7 +112,7 @@ Definition published (value : operation) :=
  Operation (operation_id value) (operation_call value) PublishedOperation (operation_stage value).
 Definition first_publication_receipt (value : operation) :=
  match operation_result_route value with
- | ProviderCall => [FunctionOutput (call_id (operation_call value)) (OperationPublication.notice value) false]
+ | ProviderCall => [FunctionProgress (call_id (operation_call value)) (OperationPublication.notice value)]
  | PublishedOperation => []
  end.
 Lemma collect_publication_preserves_order_and_association : forall values,

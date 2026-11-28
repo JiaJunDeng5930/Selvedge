@@ -1,6 +1,16 @@
 From Stdlib Require Import String List.
+From Selvedge.Foundation Require Import Json.
 Import ListNotations.
 Open Scope string_scope.
+
+Definition progress_kind := "operation_progress".
+Definition progress_receipt_fields := [("receipt_kind", JString progress_kind)].
+Definition progress_receipt (source : json) :=
+ match string_field "receipt_kind" source with
+ | Some kind => String.eqb kind progress_kind
+ | None => false end.
+Definition retain_progress_receipt (source : json) :=
+ if progress_receipt source then progress_receipt_fields else [].
 
 (* Both provider projections eliminate this closed vocabulary. Adding a history
    role requires an explicit policy in every backend, including receipt-only

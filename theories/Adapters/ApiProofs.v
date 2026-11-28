@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith Lia Sorting.Permutation.
 From Selvedge.Foundation Require Import Json Utf8 JsonObjectsProofs Registry.
 From Selvedge.Kernel Require Import ChatgptProtocol.
+From Selvedge.Kernel Require HistoryRole.
 From Selvedge.Adapters Require Import Common Observation Api Http
   PluginConnections Plugins EvaluatorPolicy Rpc RpcProofs Configuration ConfigurationProofs.
 Import ListNotations.
@@ -131,8 +132,9 @@ Qed.
 
 Local Lemma evaluator_outputs_preserve_matching_previews : forall history call index,
  EvaluatorContext.outputs history call index =
- map (fun entry => JObject [("history_index",number (fst entry));
-   ("is_error",get (snd entry) "is_error");("text",get (snd entry) "content")])
+ map (fun entry => JObject ([("history_index",number (fst entry));
+   ("is_error",get (snd entry) "is_error");("text",get (snd entry) "content")]
+   ++ HistoryRole.retain_progress_receipt (snd entry)))
  (filter (fun entry => String.eqb (str (snd entry) "role") "function_output" &&
    JsonObjects.equivalent (get (snd entry) "call_id") (get call "call_id"))
    (Registry.indexed (fun position item => (position,item)) index history)).
@@ -154,8 +156,8 @@ Theorem public_evaluator_request_keeps_calls_and_results : forall history evalua
    JObject [("history_index",number position);("call_id",get call "call_id");
      ("name",get call "name");("arguments",get call "arguments");
      ("outputs",JArray (map (fun result =>
-       JObject [("history_index",number (fst result));("is_error",get (snd result) "is_error");
-         ("text",get (snd result) "content")])
+       JObject ([("history_index",number (fst result));("is_error",get (snd result) "is_error");
+         ("text",get (snd result) "content")] ++ HistoryRole.retain_progress_receipt (snd result)))
        (filter (fun result => String.eqb (str (snd result) "role") "function_output" &&
          JsonObjects.equivalent (get (snd result) "call_id") (get call "call_id")) indexed)))])
    (filter (fun entry => String.eqb (str (snd entry) "role") "function_call") indexed).

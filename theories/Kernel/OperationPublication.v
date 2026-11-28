@@ -20,7 +20,7 @@ Definition advance (value : operation) : operation * option message :=
  match operation_result_route value with
  | ProviderCall =>
    (Operation (operation_id value) (operation_call value) PublishedOperation (operation_stage value),
-    Some (FunctionOutput (call_id (operation_call value)) (notice value) false))
+    Some (FunctionProgress (call_id (operation_call value)) (notice value)))
  | PublishedOperation => (value,None)
  end.
 Definition collect (values : list operation) : list operation * list message :=

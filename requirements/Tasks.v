@@ -281,7 +281,9 @@ Export TaskMonitoringProofs(monitoring_preserves_actual_assistant_output,
     publishing edit installs that result route and appends the matching notice
     together. A subsequent inference keeps the route without emitting another
     notice. Approval, execution, cancellation and result processing retain the
-    selected route. *)
+    selected route. The notice closes the provider call without settling the
+    operation. History readers can identify this distinction even when the
+    live operation is no longer in their observation. *)
 Export SchedulerProofs(publishing_operations_routes_results_and_emits_each_first_notice).
 Export HistoryProofs(an_unannounced_interruption_closes_the_provider_call,
   an_announced_interruption_retains_operation_identity).
