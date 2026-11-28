@@ -382,12 +382,11 @@ export async function build(options = {}) {
       await run('ocamlfind', [...ocaml, '-linkpkg', '-o', `${directory}/runtime.bc`, ...ordered.map(source => source.replace(/\.ml$/, '.cmo'))]);
       const stagedRuntime = path.join(publicationDirectory, `${name}-runtime.js`);
       await run('js_of_ocaml', ['--target-env', 'browser', '-o', stagedRuntime, `${stubsDirectory}/biginteger.js`, `${stubsDirectory}/runtime.js`, `${directory}/runtime.bc`]);
-      const extraExports = name === 'host' ? 'export const callStructured = runtime.callStructured;\n'
-        : name === 'browser' ? 'export const publishBrowserDocument = runtime.publishNativeDocument;\n'
+      const extraExports = name === 'browser' ? 'export const publishBrowserDocument = runtime.publishNativeDocument;\n'
         : name === 'interaction' ? 'export const prepareInteraction = runtime.prepare;\nexport const rebaseInteraction = runtime.rebase;\nexport const preparedInteractionCall = runtime.preparedCall;\nexport const publishNativeDocument = runtime.publishNativeDocument;\nexport const publishNativeRegion = runtime.publishNativeRegion;\nexport const publishNativeStream = runtime.publishNativeStream;\n' : '';
       const exports = name === 'kernel'
         ? 'export const initial = runtime.initial;\nexport const packet = runtime.packet;\nexport const initialShared = runtime.initialShared;\nexport const restoreState = runtime.restoreState;\nexport const observe = runtime.observe;\nexport const observePatch = runtime.observePatch;\nexport const assess = runtime.assess;\n'
-        : `export const ${target.exported} = runtime.call;\n${extraExports}`;
+        : `export const ${target.exported} = runtime.call;\nexport const callStructured = runtime.callStructured;\n${extraExports}`;
       // Keep each runtime and its exports in one atomically replaceable module.
       const runtimeBundle = `${await readFile(stagedRuntime, 'utf8')}\nconst runtime = globalThis.${target.global};\ndelete globalThis.${target.global};\n${exports}`;
       const bundle = persistence

@@ -51,6 +51,11 @@ module Make (M : Model) = struct
     (* DEFENSE: Public structured callers can supply a value deeper than the admitted input budget. *)
     | None -> raise_input_exn "RangeError" M.selvedge_input_nesting_error
 
+  let omitted value =
+    match Js_of_ocaml.Js.to_string (Js_of_ocaml.Js.typeof value) with
+    | "undefined" | "function" | "symbol" -> true
+    | _ -> false
+
   let rec of_js_at_exn nesting value ~number_text ~object_cache =
     let child_nesting = input_child nesting in
     let child item = of_js_at_exn child_nesting item ~number_text ~object_cache in
@@ -58,7 +63,7 @@ module Make (M : Model) = struct
     match Js.to_string (Js.typeof value) with
     | "string" -> M.JString (string_of_js_exn (Js.Unsafe.coerce value))
     | "boolean" -> M.JBool (Js.to_bool (Js.Unsafe.coerce value))
-    | "number" ->
+    | "number" | "bigint" ->
       (match Js.Optdef.to_option (number_text value) with
        | Some text -> number_of_text_exn text
        | None -> raise_input_exn "TypeError" "Invalid domain JSON input")
@@ -72,18 +77,32 @@ module Make (M : Model) = struct
            if Js.to_bool (Js.Unsafe.fun_call
                (Js.Unsafe.pure_js_expr "Array.isArray") [| value |]) then
              M.JArray (Array.fold_right (fun item items ->
-               child item :: items)
+               (if omitted item then child (Js.Unsafe.inject Js.null) else child item) :: items)
                (Js.to_array (Js.Unsafe.coerce value)) [])
            else
              M.JObject (Array.fold_right (fun key fields ->
-               let name = string_of_js_exn key in
-               (name, child (Js.Unsafe.get value key)) :: fields)
+               let item = Js.Unsafe.get value key in
+               if omitted item then fields else (string_of_js_exn key, child item) :: fields)
                (Js.to_array (Js.object_keys (Js.Unsafe.coerce value))) []))
-    (* DEFENSE: Public structured calls can contain undefined, functions or
-       symbols; none is a JSON value after the shared codec canonicalizes it. *)
+    (* DEFENSE: Omitted values have no top-level JSON representation. *)
     | _ -> raise_input_exn "TypeError" "Invalid domain JSON input"
   let of_js_exn value ~number_text =
     of_js_at_exn M.selvedge_input_nesting value ~number_text ~object_cache:(fun _ _ read -> read ())
+
+  let rec to_js number value =
+    let module Js = Js_of_ocaml.Js in
+    match value with
+    | M.JNull -> Js.Unsafe.inject Js.null
+    | M.JBool value -> Js.Unsafe.inject (Js.bool value)
+    | M.JNumber token -> Js.Unsafe.fun_call number [| Js.Unsafe.inject (Js.string token) |]
+    | M.JString value -> Js.Unsafe.inject (Js.string value)
+    | M.JArray values ->
+      Js.Unsafe.inject (Js.array (Array.of_list (List.map (to_js number) values)))
+    | M.JObject fields ->
+      (* fromEntries creates own data properties, including "__proto__". *)
+      let entry (key, value) = Js.array [| Js.Unsafe.inject (Js.string key); to_js number value |] in
+      Js.Unsafe.fun_call (Js.Unsafe.pure_js_expr "Object.fromEntries")
+        [| Js.Unsafe.inject (Js.array (Array.of_list (List.map entry fields))) |]
 
   (* An immutable JSON object can retain its decoded form at the same depth.
      Bind the cache to one input family and one numeric interpretation. *)

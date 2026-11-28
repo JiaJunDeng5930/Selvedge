@@ -1,16 +1,5 @@
 
-let rec to_js number = function
-  | Model.JNull -> Js.Unsafe.inject Js.null
-  | Model.JBool value -> Js.Unsafe.inject (Js.bool value)
-  | Model.JNumber token -> Js.Unsafe.fun_call number [| Js.Unsafe.inject (Js.string token) |]
-  | Model.JString value -> Js.Unsafe.inject (Js.string value)
-  | Model.JArray values -> Js.Unsafe.inject (Js.array (Array.of_list (List.map (to_js number) values)))
-  | Model.JObject fields ->
-      (* fromEntries creates own data properties, including "__proto__". *)
-      let entries = List.map (fun (key, value) ->
-        Js.array [| Js.Unsafe.inject (Js.string key); to_js number value |]) fields in
-      Js.Unsafe.fun_call (Js.Unsafe.pure_js_expr "Object.fromEntries")
-        [| Js.Unsafe.inject (Js.array (Array.of_list entries)) |]
+let to_js = Json.to_js
 
 let native_array nodes = Js.Unsafe.inject (Js.array (Array.of_list nodes))
 
