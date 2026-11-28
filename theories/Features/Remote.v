@@ -4,7 +4,7 @@ From Selvedge.Foundation Require Import Json JsonObjects.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import TextJson Utf8 RemoteIdentity.
 From Selvedge.Kernel Require Import Domain State Numbers Codec Scheduler Commands.
-From Selvedge.Kernel Require CommandDeclarations CreationFacts.
+From Selvedge.Kernel Require CreationFacts.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Features Require Import Domain State.
 From Selvedge.Features Require Observation.
@@ -128,7 +128,7 @@ Definition authorize required request state :=
  C.bind (check required (controller request) (epoch request) state) (fun _=>admit_receipt request state).
 Definition observation_command command :=
  match required_rights command with
- | Some _ => CommandDeclarations.read_only (Schema.command_name (G.declared_command command))
+ | Some _ => G.read_only command
  | None => false end.
 Definition with_command_rights {A} command (decide : F.rights -> C.result A) := match required_rights command with
  | None=>C.refuse "remote_command_forbidden" "Remote access cannot invoke this local management command"

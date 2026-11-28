@@ -66,14 +66,10 @@ Proof.
  destruct (G.admit stop_first_wire) as [admitted|] eqn:PreparedAdmitted; [|discriminate].
  change (Some (G.admitted_value admitted) = Some (G.Cmd_stop stop_first_payload)) in Decoded.
  injection Decoded as Projected. rewrite Projected.
- cbn [G.declared_command]. rewrite Observations.
+ cbn [G.declared_command]. rewrite Observations, String.eqb_refl.
  cbn [Remote.with_command_rights Remote.required_rights]. rewrite Checked.
- cbn [Packet.execute_domain Packet.query CommandHandlers.query option_map
-   CommandHandlers.interpret CommandHandlers.task_origin Selvedge.Kernel.Commands.origin_allowed
-   G.handle_stop Selvedge.Generated.Commands.dispatch CommandHandlers.handlers].
- cbn [CommandHandlers.execute CommandHandlers.interpret CommandHandlers.task_origin option_map
-   Selvedge.Kernel.Commands.origin_allowed G.handle_stop
-   Selvedge.Generated.Commands.dispatch CommandHandlers.handlers].
+ change (Packet.execute_domain (G.Cmd_stop stop_first_payload) None value)
+   with (Selvedge.Kernel.CommandExecution.handle_stop stop_first_payload None value).
  assert (Found : find_task 0 value = Some task) by (rewrite find_task_as_list, Tasks; reflexivity).
  unfold Selvedge.Kernel.CommandExecution.handle_stop.
  change (G.stop_task_id stop_first_payload) with 0.

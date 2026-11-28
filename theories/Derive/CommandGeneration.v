@@ -84,13 +84,17 @@ Definition command_chunks (commands : list command_spec) : list String.string :=
   map (fun item => line (concat ["| Cmd_"; command_name (snd item);
     " _ => List.nth "; show_nat (fst item); " Selvedge.Kernel.Commands.command_specs (Command """" [])"])) (indexed 0 commands) ++
   [line "end.";
+   line "Definition read_only (value : command) : bool :=";
+   line " Selvedge.Kernel.CommandDeclarations.read_only (command_name (declared_command value)).";
    line "Definition encode {admitted} (value : command_value admitted) : json := match value with"] ++
   map (fun item => line (concat ["| Cmd_"; command_name (snd item); " payload => CommandPayload.encode (List.nth "; show_nat (fst item); " Selvedge.Kernel.Commands.command_specs (Command """" [])) payload"])) (indexed 0 commands) ++
   [line "end.";
-   line "Record handler_table (A : Type) := Handlers {"] ++
-  map (fun command => line (concat [" handle_"; command_name command; " : "; command_name command; "_payload -> A;"])) commands ++
+   line "Record handler_table (A : bool -> Type) := Handlers {"] ++
+  map (fun command => line (concat [" handle_"; command_name command; " : "; command_name command;
+    "_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only """; command_name command; """);"])) commands ++
   [line "}."; line "Arguments Handlers {A}."] ++
   map (fun command => line (concat ["Arguments handle_"; command_name command; " {A}."])) commands ++
-  [line "Definition dispatch {A : Type} (handlers : handler_table A) (value : command) : A := match value with"] ++
+  [line "Definition dispatch {A : bool -> Type} (handlers : handler_table A) (value : command) : A (read_only value) :=";
+   line " match value as selected return A (read_only selected) with"] ++
   map (fun command => line (concat ["| Cmd_"; command_name command; " payload => handle_"; command_name command; " handlers payload"])) commands ++
   [line "end."].

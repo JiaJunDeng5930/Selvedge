@@ -1571,6 +1571,10 @@ Definition declared_command {admitted} (value : command_value admitted) : comman
 
 end.
 
+Definition read_only (value : command) : bool :=
+
+ Selvedge.Kernel.CommandDeclarations.read_only (command_name (declared_command value)).
+
 Definition encode {admitted} (value : command_value admitted) : json := match value with
 
 | Cmd_configure_task_execution payload => CommandPayload.encode (List.nth 0 Selvedge.Kernel.Commands.command_specs (Command "" [])) payload
@@ -1741,173 +1745,173 @@ Definition encode {admitted} (value : command_value admitted) : json := match va
 
 end.
 
-Record handler_table (A : Type) := Handlers {
+Record handler_table (A : bool -> Type) := Handlers {
 
- handle_configure_task_execution : configure_task_execution_payload -> A;
+ handle_configure_task_execution : configure_task_execution_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "configure_task_execution");
 
- handle_create : create_payload -> A;
+ handle_create : create_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create");
 
- handle_create_idle : create_idle_payload -> A;
+ handle_create_idle : create_idle_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_idle");
 
- handle_send : send_payload -> A;
+ handle_send : send_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "send");
 
- handle_steer : steer_payload -> A;
+ handle_steer : steer_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "steer");
 
- handle_cancel_operation : cancel_operation_payload -> A;
+ handle_cancel_operation : cancel_operation_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "cancel_operation");
 
- handle_freeze : freeze_payload -> A;
+ handle_freeze : freeze_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "freeze");
 
- handle_unfreeze : unfreeze_payload -> A;
+ handle_unfreeze : unfreeze_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "unfreeze");
 
- handle_stop : stop_payload -> A;
+ handle_stop : stop_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "stop");
 
- handle_interrupt : interrupt_payload -> A;
+ handle_interrupt : interrupt_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "interrupt");
 
- handle_archive : archive_payload -> A;
+ handle_archive : archive_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "archive");
 
- handle_fork : fork_payload -> A;
+ handle_fork : fork_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "fork");
 
- handle_monitor_task : monitor_task_payload -> A;
+ handle_monitor_task : monitor_task_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "monitor_task");
 
- handle_unmonitor_task : unmonitor_task_payload -> A;
+ handle_unmonitor_task : unmonitor_task_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "unmonitor_task");
 
- handle_open_side_conversation : open_side_conversation_payload -> A;
+ handle_open_side_conversation : open_side_conversation_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "open_side_conversation");
 
- handle_return_side_conversation : return_side_conversation_payload -> A;
+ handle_return_side_conversation : return_side_conversation_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "return_side_conversation");
 
- handle_compact : compact_payload -> A;
+ handle_compact : compact_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "compact");
 
- handle_read : read_payload -> A;
+ handle_read : read_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read");
 
- handle_search_history : search_history_payload -> A;
+ handle_search_history : search_history_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "search_history");
 
- handle_list : list_payload -> A;
+ handle_list : list_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list");
 
- handle_describe : describe_payload -> A;
+ handle_describe : describe_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "describe");
 
- handle_create_project : create_project_payload -> A;
+ handle_create_project : create_project_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_project");
 
- handle_update_project : update_project_payload -> A;
+ handle_update_project : update_project_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "update_project");
 
- handle_delete_project : delete_project_payload -> A;
+ handle_delete_project : delete_project_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "delete_project");
 
- handle_list_projects : list_projects_payload -> A;
+ handle_list_projects : list_projects_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list_projects");
 
- handle_read_project : read_project_payload -> A;
+ handle_read_project : read_project_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_project");
 
- handle_review_approval : review_approval_payload -> A;
+ handle_review_approval : review_approval_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "review_approval");
 
- handle_record_speech_transcript : record_speech_transcript_payload -> A;
+ handle_record_speech_transcript : record_speech_transcript_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "record_speech_transcript");
 
- handle_accept_speech_delegation : accept_speech_delegation_payload -> A;
+ handle_accept_speech_delegation : accept_speech_delegation_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "accept_speech_delegation");
 
- handle_create_card : create_card_payload -> A;
+ handle_create_card : create_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_card");
 
- handle_update_card : update_card_payload -> A;
+ handle_update_card : update_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "update_card");
 
- handle_move_card : move_card_payload -> A;
+ handle_move_card : move_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "move_card");
 
- handle_archive_card : archive_card_payload -> A;
+ handle_archive_card : archive_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "archive_card");
 
- handle_restore_card : restore_card_payload -> A;
+ handle_restore_card : restore_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "restore_card");
 
- handle_delete_card : delete_card_payload -> A;
+ handle_delete_card : delete_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "delete_card");
 
- handle_run_card : run_card_payload -> A;
+ handle_run_card : run_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "run_card");
 
- handle_link_card : link_card_payload -> A;
+ handle_link_card : link_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "link_card");
 
- handle_regenerate_card_title : regenerate_card_title_payload -> A;
+ handle_regenerate_card_title : regenerate_card_title_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "regenerate_card_title");
 
- handle_pin_card : pin_card_payload -> A;
+ handle_pin_card : pin_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "pin_card");
 
- handle_board_settings : board_settings_payload -> A;
+ handle_board_settings : board_settings_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "board_settings");
 
- handle_list_cards : list_cards_payload -> A;
+ handle_list_cards : list_cards_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list_cards");
 
- handle_read_card : read_card_payload -> A;
+ handle_read_card : read_card_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_card");
 
- handle_configure_chatgpt_connections : configure_chatgpt_connections_payload -> A;
+ handle_configure_chatgpt_connections : configure_chatgpt_connections_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "configure_chatgpt_connections");
 
- handle_chatgpt_exec : chatgpt_exec_payload -> A;
+ handle_chatgpt_exec : chatgpt_exec_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_exec");
 
- handle_chatgpt_cancel : chatgpt_cancel_payload -> A;
+ handle_chatgpt_cancel : chatgpt_cancel_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_cancel");
 
- handle_chatgpt_forget : chatgpt_forget_payload -> A;
+ handle_chatgpt_forget : chatgpt_forget_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_forget");
 
- handle_chatgpt_projects : chatgpt_projects_payload -> A;
+ handle_chatgpt_projects : chatgpt_projects_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_projects");
 
- handle_chatgpt_project : chatgpt_project_payload -> A;
+ handle_chatgpt_project : chatgpt_project_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_project");
 
- handle_chatgpt_operation : chatgpt_operation_payload -> A;
+ handle_chatgpt_operation : chatgpt_operation_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_operation");
 
- handle_chatgpt_operations : chatgpt_operations_payload -> A;
+ handle_chatgpt_operations : chatgpt_operations_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "chatgpt_operations");
 
- handle_remote_enable : remote_enable_payload -> A;
+ handle_remote_enable : remote_enable_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "remote_enable");
 
- handle_remote_disable : remote_disable_payload -> A;
+ handle_remote_disable : remote_disable_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "remote_disable");
 
- handle_remote_grant : remote_grant_payload -> A;
+ handle_remote_grant : remote_grant_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "remote_grant");
 
- handle_remote_revoke : remote_revoke_payload -> A;
+ handle_remote_revoke : remote_revoke_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "remote_revoke");
 
- handle_remote_status : remote_status_payload -> A;
+ handle_remote_status : remote_status_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "remote_status");
 
- handle_create_task_graph : create_task_graph_payload -> A;
+ handle_create_task_graph : create_task_graph_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_task_graph");
 
- handle_update_task_graph : update_task_graph_payload -> A;
+ handle_update_task_graph : update_task_graph_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "update_task_graph");
 
- handle_delete_task_graph : delete_task_graph_payload -> A;
+ handle_delete_task_graph : delete_task_graph_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "delete_task_graph");
 
- handle_list_task_graphs : list_task_graphs_payload -> A;
+ handle_list_task_graphs : list_task_graphs_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list_task_graphs");
 
- handle_read_task_graph : read_task_graph_payload -> A;
+ handle_read_task_graph : read_task_graph_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_task_graph");
 
- handle_read_title_settings : read_title_settings_payload -> A;
+ handle_read_title_settings : read_title_settings_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_title_settings");
 
- handle_configure_title_settings : configure_title_settings_payload -> A;
+ handle_configure_title_settings : configure_title_settings_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "configure_title_settings");
 
- handle_create_work : create_work_payload -> A;
+ handle_create_work : create_work_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_work");
 
- handle_rename_work : rename_work_payload -> A;
+ handle_rename_work : rename_work_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "rename_work");
 
- handle_create_work_task : create_work_task_payload -> A;
+ handle_create_work_task : create_work_task_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_work_task");
 
- handle_list_works : list_works_payload -> A;
+ handle_list_works : list_works_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list_works");
 
- handle_read_work : read_work_payload -> A;
+ handle_read_work : read_work_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_work");
 
- handle_read_work_ui : read_work_ui_payload -> A;
+ handle_read_work_ui : read_work_ui_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_work_ui");
 
- handle_apply_work_ui_patch : apply_work_ui_patch_payload -> A;
+ handle_apply_work_ui_patch : apply_work_ui_patch_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "apply_work_ui_patch");
 
- handle_create_worktree_task : create_worktree_task_payload -> A;
+ handle_create_worktree_task : create_worktree_task_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_worktree_task");
 
- handle_create_workspace_task : create_workspace_task_payload -> A;
+ handle_create_workspace_task : create_workspace_task_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_workspace_task");
 
- handle_list_worktrees : list_worktrees_payload -> A;
+ handle_list_worktrees : list_worktrees_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list_worktrees");
 
- handle_read_worktree : read_worktree_payload -> A;
+ handle_read_worktree : read_worktree_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_worktree");
 
- handle_retry_worktree_archive : retry_worktree_archive_payload -> A;
+ handle_retry_worktree_archive : retry_worktree_archive_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "retry_worktree_archive");
 
- handle_resolve_workspace : resolve_workspace_payload -> A;
+ handle_resolve_workspace : resolve_workspace_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "resolve_workspace");
 
- handle_create_workflow : create_workflow_payload -> A;
+ handle_create_workflow : create_workflow_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "create_workflow");
 
- handle_update_workflow : update_workflow_payload -> A;
+ handle_update_workflow : update_workflow_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "update_workflow");
 
- handle_start_workflow : start_workflow_payload -> A;
+ handle_start_workflow : start_workflow_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "start_workflow");
 
- handle_list_workflows : list_workflows_payload -> A;
+ handle_list_workflows : list_workflows_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "list_workflows");
 
- handle_read_workflow_instance : read_workflow_instance_payload -> A;
+ handle_read_workflow_instance : read_workflow_instance_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "read_workflow_instance");
 
- handle_choose_workflow_connection : choose_workflow_connection_payload -> A;
+ handle_choose_workflow_connection : choose_workflow_connection_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "choose_workflow_connection");
 
- handle_configure_ticket_workflow : configure_ticket_workflow_payload -> A;
+ handle_configure_ticket_workflow : configure_ticket_workflow_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "configure_ticket_workflow");
 
- handle_start_ticket_workflow : start_ticket_workflow_payload -> A;
+ handle_start_ticket_workflow : start_ticket_workflow_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "start_ticket_workflow");
 
 }.
 
@@ -2079,7 +2083,9 @@ Arguments handle_configure_ticket_workflow {A}.
 
 Arguments handle_start_ticket_workflow {A}.
 
-Definition dispatch {A : Type} (handlers : handler_table A) (value : command) : A := match value with
+Definition dispatch {A : bool -> Type} (handlers : handler_table A) (value : command) : A (read_only value) :=
+
+ match value as selected return A (read_only selected) with
 
 | Cmd_configure_task_execution payload => handle_configure_task_execution handlers payload
 
