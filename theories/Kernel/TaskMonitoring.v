@@ -61,29 +61,23 @@ Definition delivery_changes (outputs : list message) (task : task) :=
  WakeDemand (resume_for_input task ++ [TaskChange.AppendHistory outputs]).
 Definition deliver (outputs : list message) (observer : N) (value : world) :=
  TaskResult.commit_result observer (delivery_changes outputs) value.
-Definition monitored_message (source : N) (item : message) :=
- match assistant_output item with
- | Some (origin, text) =>
-   match origin_assistant_phase origin with
-   | Some _ => if N.eqb source (origin_producer origin) && negb (String.eqb text "")
-               then Some (MonitoredOutput origin text) else None
-   | None => None end
+Definition monitored_message (output : output_origin * string) :=
+ let '(origin,text) := output in
+ match origin_assistant_phase origin with
+ | Some _ => Some (MonitoredOutput origin text)
  | None => None end.
-Definition after_model_output (before : world) (source : N) : DecisionComposition.step :=
+Definition after_model_output (source : N) (authored : list (output_origin * string)) : DecisionComposition.step :=
  fun value _ =>
- match task_observers source (subscriptions_in value), find_task source value with
- | first :: rest, Some task =>
-   let previous := match find_task source before with
-    | Some task => List.length (task_history task)
-    | None => 0%nat end in
-   let outputs := fold_right (fun item kept =>
-    match monitored_message source item with
+ match task_observers source (subscriptions_in value) with
+ | first :: rest =>
+   let outputs := fold_right (fun output kept =>
+    match monitored_message output with
     | Some output => output :: kept
-    | None => kept end) [] (skipn previous (task_history task)) in
+    | None => kept end) [] authored in
    match outputs with
    | [] => DecisionComposition.unchanged value
    | _ => DecisionComposition.unchanged
      (fold_left (fun next observer => deliver outputs observer next) (first :: rest) value)
    end
- | _, _ => DecisionComposition.unchanged value
+ | [] => DecisionComposition.unchanged value
  end.

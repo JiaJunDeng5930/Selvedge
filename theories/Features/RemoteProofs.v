@@ -187,14 +187,14 @@ Proof.
 Qed.
 
 (** Disabled native grants cannot reach the command interpreter. *)
-Theorem disabled_remote_cannot_execute : forall execute prepared configuration request command value,
+Theorem disabled_remote_cannot_execute : forall execute select prepared observations request command value,
  F.remote_enabled (Remote.registry value) = false ->
- let '(_,_,result) := Remote.execute_remote execute prepared configuration request command value in
+ let '(_,_,result) := Remote.execute_remote execute select prepared observations request command value in
  decision_world result = value /\ decision_effects result = [].
 Proof.
- intros execute prepared configuration request command value disabled.
- unfold Remote.execute_remote, Remote.execute_remote_with.
- destruct (Remote.configuration_allowed command configuration); [|split;reflexivity].
+ intros execute select prepared observations request command value disabled.
+ unfold Remote.execute_remote.
+ destruct (Remote.observations_allowed command observations); [|split;reflexivity].
  unfold Remote.command_authority, Remote.with_command_rights.
  destruct (Remote.required_rights command); [|split;reflexivity].
  unfold Remote.check_grant. rewrite disabled. split;reflexivity.
@@ -203,20 +203,20 @@ Qed.
 (** Preparation can introduce permission-requiring settings. A fresh request
     cannot execute or return a successful observation under those missing rights. *)
 Theorem prepared_remote_permissions_are_required :
- forall execute prepared configuration request original value admitted required issued,
+ forall execute select prepared observations request original value admitted required issued,
  G.admit prepared = Some admitted ->
  Remote.required_rights (G.admitted_value admitted) = Some required ->
  Remote.find_grant (Remote.controller request) (Remote.registry value) = Some issued ->
  Remote.rights_allow required (F.grant_rights issued) = false ->
  find (Remote.key_matches request) (F.remote_receipts (Remote.registry value)) = None ->
- let '(_,_,result) := Remote.execute_remote execute prepared configuration request original value in
+ let '(_,_,result) := Remote.execute_remote execute select prepared observations request original value in
  field "ok" (decision_reply result) = Some (JBool false) /\
  decision_world result = value /\ decision_effects result = [].
 Proof.
- intros execute prepared configuration request original value admitted required issued
+ intros execute select prepared observations request original value admitted required issued
    Prepared Rights Granted Forbidden Fresh.
- unfold Remote.execute_remote, Remote.execute_remote_with.
- destruct (Remote.configuration_allowed original configuration); [|repeat split;reflexivity].
+ unfold Remote.execute_remote.
+ destruct (Remote.observations_allowed original observations); [|repeat split;reflexivity].
  destruct (Remote.command_authority original request (Remote.registry value))
    as [[granted [reply|]]|[code reason]] eqn:Authority.
  - exfalso. unfold Remote.command_authority, Remote.with_command_rights in Authority.
@@ -231,7 +231,7 @@ Proof.
      [discriminate|].
    destruct (N.of_nat (List.length (F.remote_receipts (Remote.registry value))) <? 1024); discriminate.
  - rewrite Prepared; cbn beta iota zeta.
-   destruct (Remote.configuration_allowed (G.admitted_value admitted) configuration); [|repeat split;reflexivity].
+   destruct (Remote.observations_allowed (G.admitted_value admitted) observations); [|repeat split;reflexivity].
    destruct (String.eqb (command_name (G.declared_command original))
      (command_name (G.declared_command (G.admitted_value admitted)))); [|repeat split;reflexivity].
    unfold Remote.with_command_rights. rewrite Rights.
@@ -268,21 +268,21 @@ Theorem delegated_remote_administration_is_denied : forall payload caller,
 Proof. intros payload caller. do 2 eexists. intros value. reflexivity. Qed.
 
 (** Even an effectful supplied executor cannot mutate the world or schedule work through a remote query. *)
-Theorem remote_query_is_read_only : forall execute prepared configuration request command value,
+Theorem remote_query_is_read_only : forall execute select prepared observations request command value,
  Remote.observation_command command=true ->
- let '(_,schedule,result):=Remote.execute_remote execute prepared configuration request command value in
+ let '(_,schedule,result):=Remote.execute_remote execute select prepared observations request command value in
  schedule=false /\ decision_world result=value /\ decision_effects result=[].
 Proof.
- intros execute prepared configuration request command value readonly.
- unfold Remote.execute_remote, Remote.execute_remote_with. rewrite readonly.
+ intros execute select prepared observations request command value readonly.
+ unfold Remote.execute_remote. rewrite readonly.
  cbn beta iota zeta delta [negb].
- destruct (Remote.configuration_allowed command configuration); [|repeat split;reflexivity].
+ destruct (Remote.observations_allowed command observations); [|repeat split;reflexivity].
  destruct (Remote.command_authority command request (Remote.registry value)) as [[granted [reply|]]|[code reason]];
    try (repeat split;reflexivity).
  destruct (G.admit prepared) as [admitted|]; [|repeat split;reflexivity].
  set (prepared_command := G.admitted_value admitted).
  cbn beta iota zeta.
- destruct (Remote.configuration_allowed prepared_command configuration); [|repeat split;reflexivity].
+ destruct (Remote.observations_allowed prepared_command observations); [|repeat split;reflexivity].
  destruct (String.eqb (command_name (G.declared_command command)) (command_name (G.declared_command prepared_command)));
    [|repeat split;reflexivity].
  destruct (Remote.with_command_rights prepared_command
@@ -378,10 +378,10 @@ Proof.
  now rewrite equivalent_is_reflexive.
 Qed.
 
-(** The public service probes before observing files or preparing configuration.
+(** The public service probes before observing files.
     The decoded envelope and command therefore bind a replay to the retained
     intent, while the grant generation still supplies its current authority. *)
-Theorem remote_replay_has_no_effect : forall execute admitted required request before candidate issued,
+Theorem remote_replay_has_no_effect : forall execute select admitted required request before candidate issued,
  G.admit (Remote.intent request) = Some admitted ->
  Remote.required_rights (G.admitted_value admitted) = Some required ->
  F.may_read required = false ->
@@ -397,10 +397,10 @@ Theorem remote_replay_has_no_effect : forall execute admitted required request b
    (success (JObject [("replayed",JBool true);("reply",decision_reply candidate)])) = true /\
  (match field "result" reply with Some result => field "reply" result | None => None end) =
    Some (decision_reply candidate) /\
- Remote.complete_request execute false request Schema.FNil after =
+ Remote.complete_request execute select false request Schema.FNil after =
  (false,false,Decision after reply []).
 Proof.
- intros execute admitted required request before candidate issued
+ intros execute select admitted required request before candidate issued
    Admitted Rights Mutation Enabled Valid Granted Epoch Allowed Bounded after.
  exists (success (JObject [("replayed",JBool true);("reply",decision_reply candidate)])).
  split; [apply equivalent_is_reflexive|].

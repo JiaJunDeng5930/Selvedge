@@ -33,7 +33,7 @@ Theorem current_control_grant_executes_actual_remote_stop : forall task phase op
  (N.of_nat (List.length (F.remote_receipts (Remote.registry value))) <? 1024) = true ->
  exists reply,
  bool_field "ok" reply = Some true /\
- Remote.execute_remote Packet.execute_domain stop_first_wire JNull request
+ Remote.execute_remote Packet.execute_domain Packet.remote_creation stop_first_wire None request
    (G.Cmd_stop stop_first_payload) value =
  (true,true,Decision
    (Remote.store
@@ -57,19 +57,17 @@ Proof.
    rewrite Permissions. cbn [C.bind Remote.control_rights F.may_read].
    unfold Remote.admit_receipt, RemoteProofs.request_valid in *.
    rewrite Valid, Fresh, Space. reflexivity. }
- assert (Configuration : Remote.configuration_allowed
-   (G.Cmd_stop stop_first_payload) JNull = true) by reflexivity.
- unfold Remote.execute_remote, Remote.execute_remote_with. rewrite Configuration, Authorize.
+ assert (Observations : Remote.observations_allowed
+   (G.Cmd_stop stop_first_payload) None = true) by reflexivity.
+ unfold Remote.execute_remote. rewrite Observations, Authorize.
  cbn [stop_first_wire Remote.observation_command Remote.required_rights].
  assert (Decoded : G.decode stop_first_wire = Some (G.Cmd_stop stop_first_payload)) by reflexivity.
  unfold G.decode in Decoded.
  destruct (G.admit stop_first_wire) as [admitted|] eqn:PreparedAdmitted; [|discriminate].
  change (Some (G.admitted_value admitted) = Some (G.Cmd_stop stop_first_payload)) in Decoded.
  injection Decoded as Projected. rewrite Projected.
- cbn [G.declared_command]. rewrite Configuration.
+ cbn [G.declared_command]. rewrite Observations.
  cbn [Remote.with_command_rights Remote.required_rights]. rewrite Checked.
- assert (Prepared : Remote.prepared_world JNull value = Some value) by reflexivity.
- rewrite Prepared.
  cbn [Packet.execute_domain Packet.query CommandHandlers.query option_map
    CommandHandlers.interpret CommandHandlers.task_origin Selvedge.Kernel.Commands.origin_allowed
    G.handle_stop Selvedge.Generated.Commands.dispatch CommandHandlers.handlers].

@@ -27,7 +27,8 @@ Ltac derive_callback_view program expression id before :=
  derive_task_lookup_view program selected id before reduce_callback_plan.
 
 Definition model_completed_expression (id ticket : N) (outcome : model_outcome) (value : world) := ltac:(
- let body := eval unfold Callbacks.model_completed in (Callbacks.model_completed id ticket outcome value) in
+ let body := eval unfold Callbacks.model_completed, Callbacks.model_completed_using in
+   (Callbacks.model_completed id ticket outcome value) in
  derive_callback_view constr:(Callbacks.model_completed id ticket outcome value) body id value).
 
 Lemma settle_model_expression : forall task,

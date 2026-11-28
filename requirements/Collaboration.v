@@ -46,7 +46,7 @@ From Selvedge.Features Require TaskGraphProofs.
 Export TaskGraphProofs(expansion_has_declared_meaning,
   pending_deliveries_obey_registry_order,
   actual_delivery_reaches_idle_task,
-  unchanged_history_has_no_new_outputs,
+  empty_model_batch_dispatches_no_graph_output,
   observed_provider_text_retains_its_requested_mode_and_is_routed).
 
 (** ** A workflow definition is callable at any of its entrance nodes

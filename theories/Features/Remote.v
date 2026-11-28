@@ -3,8 +3,8 @@ From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json JsonObjects.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import TextJson Utf8 RemoteIdentity.
-From Selvedge.Kernel Require Import Domain State Numbers Codec Configuration Scheduler Commands.
-From Selvedge.Kernel Require CommandDeclarations.
+From Selvedge.Kernel Require Import Domain State Numbers Codec Scheduler Commands.
+From Selvedge.Kernel Require CommandDeclarations CreationFacts.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Features Require Import Domain State.
 From Selvedge.Features Require Observation.
@@ -161,24 +161,21 @@ Definition record_result request before result :=
  else reject "remote_reply_limit" "The command reply exceeds remote receipt retention limits; no command or effect was committed" before.
 Definition root_task_command (command : G.command) :=
  KCommands.root_task_creation (G.encode command).
-Definition configuration_allowed (original : G.command) configuration :=
- is_null configuration || root_task_command original.
-Definition prepared_world configuration value : option world := match configuration with
- | JNull=>Some value
- | _=>option_map (fun environment=>with_environment environment value) (Configuration.parse_environment configuration) end.
+Definition observations_allowed (original : G.command) (observations : option json) :=
+ match observations with None => true | Some _ => root_task_command original end.
 Definition schedules (command : G.command) result := bool_default "ok" (decision_reply result) false &&
  match command with Selvedge.Generated.Commands.Cmd_create_idle _=>false | _=>true end.
-Definition execute_remote_with (execute:Scheduler.executor)
+Definition execute_remote (execute:Scheduler.executor)
  (select : json -> G.command -> world -> option decision)
- prepared configuration request original value : bool*bool*decision :=
+ prepared observations request original value : bool*bool*decision :=
  let query:=observation_command original in
  let denied code reason:=(negb query,false,reject code reason value) in
  (* Check even for queries, whose execution deliberately skips prepared worlds. *)
- if configuration_allowed original configuration then match command_authority original request (registry value) with
+ if observations_allowed original observations then match command_authority original request (registry value) with
  | C.Rejected reason=>denied (C.refusal_code reason) (C.refusal_message reason)
  | C.Accepted (_,Some reply)=>(negb query,false,Decision value reply [])
  | C.Accepted (granted,None)=>match Selvedge.Generated.Commands.admit prepared with
-     | Some admitted=>let command:=Selvedge.Generated.Commands.admitted_value admitted in if configuration_allowed command configuration then
+     | Some admitted=>let command:=Selvedge.Generated.Commands.admitted_value admitted in if observations_allowed command observations then
        (* DEFENSE: A native prepared command can name another operation; only the original operation may execute. *)
        if String.eqb (command_name (Selvedge.Generated.Commands.declared_command original)) (command_name (Selvedge.Generated.Commands.declared_command command)) then
        (* Preparation can add configuration rights. The device and epoch
@@ -187,8 +184,11 @@ Definition execute_remote_with (execute:Scheduler.executor)
          (fun rights=>prepared_rights rights granted) with
        | C.Rejected reason=>denied (C.refusal_code reason) (C.refusal_message reason)
        | C.Accepted _=>if query then let result:=execute command None value in
-         (false,false,Decision value (decision_reply result) []) else match select configuration command value with
-         | None=>denied "invalid_input" "The prepared remote environment is malformed"
+         (false,false,Decision value (decision_reply result) []) else
+         match (match observations with
+                | None => Some (execute command None value)
+                | Some facts => select facts command value end) with
+         | None=>denied "invalid_input" "The remote creation observations are malformed"
          | Some result=>let result:=record_result request value result in (true,schedules command result,result)
          end end
        else denied "remote_intent_mismatch" "The prepared remote command must retain the original operation"
@@ -196,13 +196,10 @@ Definition execute_remote_with (execute:Scheduler.executor)
        else denied "invalid_input" "Remote environment observations are limited to task creation"
      | None=>denied "invalid_input" "The prepared remote command is malformed" end
  end else denied "invalid_input" "Remote environment observations are limited to task creation".
-Definition execute_remote (execute:Scheduler.executor) :=
- execute_remote_with execute (fun configuration command value =>
-   option_map (execute command None) (prepared_world configuration value)).
 Definition request_coordinates :=
  [Field "controller_id" KText;Field "grant_epoch" KNatural;Field "request_id" KText;Field "intent" KJson].
 Definition preparation_fields (prepared : bool) :=
- if prepared then [Field "command" KJson;Field "configuration" KJson] else [].
+ if prepared then CreationFacts.submission_fields else [].
 Definition request_schema (prepared : bool) := List.app request_coordinates (preparation_fields prepared).
 Definition request_with_fields (extra : schema) (values : Schema.fields (request_coordinates ++ extra)%list) :=
  let controller := Schema.head values in let values := Schema.tail values in
@@ -210,34 +207,22 @@ Definition request_with_fields (extra : schema) (values : Schema.fields (request
  let id := Schema.head values in let values := Schema.tail values in
  (Request (ControllerId controller) (GrantEpoch epoch) (RequestId id) (Schema.head values),Schema.tail values).
 Definition request_from_values prepared := request_with_fields (preparation_fields prepared).
-Definition complete_request (execute : Scheduler.executor) (prepared : bool) (request : request)
+Definition complete_request (execute : Scheduler.executor) select (prepared : bool) (request : request)
  (observations : Schema.fields (preparation_fields prepared)) value : bool * bool * decision :=
  match Selvedge.Generated.Commands.admit (intent request) with
  | None => (false,false,reject "invalid_input" "Malformed original remote command" value)
  | Some admitted => let command := Selvedge.Generated.Commands.admitted_value admitted in
    (if prepared as observed return Schema.fields (preparation_fields observed) -> bool * bool * decision
-    then fun fields => execute_remote execute (Schema.head fields) (Schema.head (Schema.tail fields)) request command value
+    then fun fields => execute_remote execute select (Schema.head fields) (Schema.head (Schema.tail fields)) request command value
     else fun _ => (false,false,probe_reply (authorize_command command request (registry value)) value)) observations
  end.
-Definition request_handler execute prepared fields :=
+Definition request_handler execute select prepared fields :=
  let '(request,observations) := request_from_values prepared fields in
- Some (complete_request execute prepared request observations).
-Definition creation_fields := [Field "command" KJson; Field "creation_facts" KJson].
-Definition creation_input (execute : Scheduler.executor)
- (select : json -> G.command -> world -> option decision) :=
- InputRoute.object "remote_root_command" (request_coordinates ++ creation_fields)%list
-   (fun fields =>
-     let '(request, observed) := request_with_fields creation_fields fields in
-     Some (fun value =>
-       match G.admit (intent request) with
-       | Some admitted => execute_remote_with execute select (Schema.head observed)
-           (Schema.head (Schema.tail observed)) request (G.admitted_value admitted) value
-       | None => (false,false,reject "invalid_input" "Malformed original remote command" value)
-       end)).
-Definition completion_inputs (execute : Scheduler.executor) := [
+ Some (complete_request execute select prepared request observations).
+Definition completion_inputs (execute : Scheduler.executor) select := [
  InputRoute.object "remote_check" [Field "controller_id" KText;Field "grant_epoch" KNatural]
    (fun fields => Some (fun value => (false,false,
      C.resolve value (fun _=>accept JNull value [])
        (check read_rights (Schema.head fields) (Schema.head (Schema.tail fields)) (registry value)))));
- InputRoute.object "remote_probe" (request_schema false) (request_handler execute false);
- InputRoute.object "remote_command" (request_schema true) (request_handler execute true)].
+ InputRoute.object "remote_probe" (request_schema false) (request_handler execute select false);
+ InputRoute.object "remote_command" (request_schema true) (request_handler execute select true)].

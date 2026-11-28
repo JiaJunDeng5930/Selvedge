@@ -4,16 +4,19 @@ From Selvedge.Kernel Require Runnable.
 From Selvedge.Programming Require Import TaskChange TaskResult.
 Import ListNotations.
 
-Theorem monitoring_preserves_actual_assistant_output source item delivered :
- monitored_message source item = Some delivered ->
+Theorem monitoring_preserves_actual_assistant_output source item output delivered :
+ authored_output source item = Some output ->
+ monitored_message output = Some delivered ->
  exists origin text phase, delivered = MonitoredOutput origin text /\
  assistant_output item = Some (origin,text) /\ origin_assistant_phase origin = Some phase /\
  origin_producer origin = source.
 Proof.
- unfold monitored_message.
+ unfold authored_output.
  destruct (assistant_output item) as [[origin text]|] eqn:Output; [|discriminate].
- destruct (origin_assistant_phase origin) as [phase|] eqn:Phase; [|discriminate].
  destruct (N.eqb source (origin_producer origin) && negb (String.eqb text ""%string)) eqn:Owned; [|discriminate].
+ intros Authored; inversion Authored; subst output.
+ unfold monitored_message.
+ destruct (origin_assistant_phase origin) as [phase|] eqn:Phase; [|discriminate].
  intro Delivered; inversion Delivered; subst.
  apply andb_true_iff in Owned as [Source _]. apply N.eqb_eq in Source.
  exists origin, text, phase. repeat split; auto.

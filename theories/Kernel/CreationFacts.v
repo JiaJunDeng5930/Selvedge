@@ -12,6 +12,7 @@ Record t := Facts {
  observed_global_instructions : option ContextTypes.snapshot
 }.
 Definition fields := [Field "project" KJson; Field "global" (KOptional KJson)].
+Definition submission_fields := [Field "command" KJson; OmittableField "creation_facts" KJson].
 Definition of_fields (value : Schema.fields fields) : option t :=
  match Guidance.parse (head value) with
  | None => None

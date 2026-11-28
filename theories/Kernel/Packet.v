@@ -133,7 +133,7 @@ Definition core_transition (source : Inputs.input) (value : world) :=
  | ConfigureCatalog environment policy => snd (configure_catalog environment policy value)
  | ContextCompleted id ticket observations diagnostic => Selvedge.Features.Runtime.after_context_transition value (Some (id,ticket))
    (Callbacks.context_completed id ticket observations diagnostic value)
- | ModelCompleted id ticket outcome => Selvedge.Features.Runtime.after_model_transition value id (Callbacks.model_completed id ticket outcome value)
+ | ModelCompleted id ticket outcome => Selvedge.Features.Runtime.after_model_transition value id ticket outcome
  | ReasoningCompleted id ticket outcome => Selvedge.Features.Runtime.after_transition value (Callbacks.reasoning_completed id ticket outcome value)
  | ToolCompleted id ticket result error => Selvedge.Features.Runtime.after_transition value (Callbacks.tool_completed id ticket result error value)
  | HookCompleted id ticket outcome => Selvedge.Features.Runtime.after_transition value (HookCallbacks.hook_completed id ticket outcome value)
@@ -146,8 +146,8 @@ Definition input_route := (Inputs.input + (world -> bool * bool * decision))%typ
 Definition input_routes := DeclarationRegistry.declare (@InputRoute.identity input_route)
  (List.map (InputRoute.map (@inl Inputs.input (world -> bool * bool * decision))) InputDecoder.inputs ++
   List.map (InputRoute.map (@inr Inputs.input (world -> bool * bool * decision)))
-    (Queries.audio_history_input :: Worktree.owner_input :: Remote.creation_input execute_domain remote_creation :: Compaction.policy_input ::
-       Selvedge.Features.Runtime.completion_inputs execute_domain)).
+    (Queries.audio_history_input :: Worktree.owner_input :: Compaction.policy_input ::
+       Selvedge.Features.Runtime.completion_inputs execute_domain remote_creation)).
 Definition decode := InputRoute.decode input_routes.
 Definition core_input (decoded : option input_route) := match decoded with
  | Some (inl input) => Some input | _ => None end.

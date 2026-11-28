@@ -101,7 +101,7 @@ Proof.
  unfold task_activity; rewrite Pending, N.eqb_refl.
  cbn beta iota; fold (TaskChange.apply (Callbacks.model_result_changes id ticket allowed mode (ModelSuccess batch) task) task).
  eexists; split; [reflexivity|].
- unfold Callbacks.model_result_changes; rewrite Admitted.
+ unfold Callbacks.model_result_changes, Callbacks.model_result; rewrite Admitted.
  remember (Callbacks.item_calls (Codec.model_items batch)) as calls.
  set (messages := Callbacks.item_messages id ticket mode (Callbacks.phase_for_calls calls) (Codec.model_items batch)).
  destruct calls as [|invocation remaining].

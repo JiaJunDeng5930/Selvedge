@@ -842,17 +842,15 @@ export class Service extends EventEmitter {
     if (this.#closing) throw new Error('Service is stopping');
     if (boundary('http.command_read_only', { command: envelope.intent, remote: true })) {
       const result = await this.journal.execute({ kind: 'remote_command', ...envelope,
-        command: envelope.intent, configuration: null });
+        command: envelope.intent });
       return { sequence: result.sequence, reply: result.reply };
     }
     const probe = await this.journal.execute({ kind: 'remote_probe', ...envelope });
     // DEFENSE: The remote owner can revoke a grant or a client can send invalid receipt coordinates; do no filesystem work for a rejected intent.
     if (!probe.reply.ok) return { sequence: probe.sequence, reply: probe.reply };
     if (probe.reply.result?.replayed) return { sequence: probe.sequence, reply: probe.reply.result.reply };
-    const { command, rootFacts } = await this.#prepareSubmission(envelope.intent);
-    const result = await this.journal.execute(rootFacts
-      ? { kind: 'remote_root_command', ...envelope, command, creation_facts: rootFacts }
-      : { kind: 'remote_command', ...envelope, command, configuration: null });
+    const submission = await this.#prepareSubmission(envelope.intent);
+    const result = await this.journal.execute({ kind: 'remote_command', ...envelope, ...submission });
     return { sequence: result.sequence, reply: result.reply };
   }
 
@@ -982,14 +980,14 @@ export class Service extends EventEmitter {
     // DEFENSE: Shutdown or a fatal operation can occur while command filesystem observations are awaited.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
-    return { command: observed, rootFacts };
+    return rootFacts === undefined
+      ? { command: observed }
+      : { command: observed, creation_facts: rootFacts };
   }
 
   async #submitCommand(intent, browserRequest) {
-    const { command, rootFacts } = await this.#prepareSubmission(intent);
-    return this.journal.execute(rootFacts
-      ? { kind: 'root_command', command, creation_facts: rootFacts }
-      : { kind: 'command', command }, undefined, browserRequest);
+    const submission = await this.#prepareSubmission(intent);
+    return this.journal.execute({ kind: 'command', ...submission }, undefined, browserRequest);
   }
 
   refreshAccounts() {

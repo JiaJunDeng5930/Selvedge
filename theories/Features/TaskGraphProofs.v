@@ -11,12 +11,12 @@ From Selvedge.Features Require Import Domain State TaskGraph TaskGraphSemantics 
 Import ListNotations.
 Module F:=Selvedge.Features.Domain.
 Module K:=Selvedge.Kernel.State.
-(** Installing a graph never dispatches the pre-existing history again. *)
-Theorem unchanged_history_has_no_new_outputs : forall value id task,
- K.find_task id value = Some task -> TaskGraph.new_outputs value id task = [].
+(** The reaction consumes only the output batch from the model receiver. *)
+Theorem empty_model_batch_dispatches_no_graph_output : forall value id effects,
+ TaskGraph.after_model_output id [] value effects = DecisionComposition.unchanged value.
 Proof.
- intros value id task found. unfold TaskGraph.new_outputs. rewrite found.
- rewrite skipn_all. reflexivity.
+ intros. unfold TaskGraph.after_model_output.
+ destruct (existsb TaskGraph.has_delivery_rules (TaskGraph.registry value)); reflexivity.
 Qed.
 
 (** A rule only reacts to the Task identified by its declared source. *)
@@ -169,18 +169,13 @@ Qed.
 
 (** A newly appended nonempty assistant reply is observable by the real reaction
     hook without imposing another admission condition on the old history. *)
-Theorem fresh_reply_is_observed : forall before source task origin text,
- K.find_task source before=Some task ->
+Theorem fresh_reply_is_observed : forall source origin text,
  origin_producer origin=source -> String.eqb text ""=false ->
- TaskGraph.new_outputs before source (append_history [AssistantMessage origin text] task)=[text].
+ Conversation.final_output [] (Conversation.authored_outputs source [AssistantMessage origin text]) = [text].
 Proof.
- intros before source task origin text found producer nonempty.
- unfold TaskGraph.new_outputs. rewrite found.
- assert (history : task_history (append_history [AssistantMessage origin text] task)=
-   task_history task++[AssistantMessage origin text]) by (destruct task; reflexivity).
- rewrite history.
- rewrite skipn_app,skipn_all,Nat.sub_diag. cbn.
- rewrite producer,nonempty,N.eqb_refl. reflexivity.
+ intros source origin text producer nonempty.
+ cbn [Conversation.authored_outputs List.fold_right Conversation.authored_output Conversation.assistant_output].
+ now rewrite producer, nonempty, N.eqb_refl.
 Qed.
 
 Definition observed_provider_reply (text : string) : json := JObject [
@@ -200,48 +195,41 @@ Proof. split; reflexivity. Qed.
 
 Theorem nonassistant_provider_context_is_not_a_graph_output : forall origin content,
  Conversation.provider_assistant_message content=false ->
- TaskGraph.assistant_output (ModelContext origin content)=None.
-Proof. intros; cbn [TaskGraph.assistant_output Conversation.assistant_output]; now rewrite H. Qed.
+ Conversation.assistant_output (ModelContext origin content)=None.
+Proof. intros; cbn [Conversation.assistant_output]; now rewrite H. Qed.
 
-Theorem fresh_provider_reply_is_observed : forall before source task origin text,
- K.find_task source before=Some task ->
+Theorem fresh_provider_reply_is_observed : forall source origin text,
  origin_producer origin=source -> String.eqb text ""=false ->
- TaskGraph.new_outputs before source
-   (append_history [ModelContext origin (observed_provider_reply text)] task)=[text].
+ Conversation.final_output []
+   (Conversation.authored_outputs source [ModelContext origin (observed_provider_reply text)]) = [text].
 Proof.
- intros before source task origin text found producer nonempty.
- unfold TaskGraph.new_outputs. rewrite found.
- assert (history : task_history (append_history [ModelContext origin (observed_provider_reply text)] task)=
-   task_history task++[ModelContext origin (observed_provider_reply text)]) by (destruct task; reflexivity).
- rewrite history.
- rewrite skipn_app,skipn_all,Nat.sub_diag. cbn.
- unfold TaskGraph.assistant_output, Conversation.assistant_output.
- cbn [Conversation.provider_assistant_message Conversation.provider_text].
- rewrite producer,N.eqb_refl,string_append_empty,nonempty. reflexivity.
+ intros source origin text producer nonempty.
+ change (Conversation.final_output []
+   (match Conversation.authored_output source (ModelContext origin (observed_provider_reply text)) with
+    | Some output => [output] | None => [] end) = [text]).
+ assert (Read : Conversation.assistant_output (ModelContext origin (observed_provider_reply text)) =
+   Some (origin,text)).
+ { change (Some (origin,String.append text "") = Some (origin,text)).
+   now rewrite string_append_empty. }
+ unfold Conversation.authored_output.
+ now rewrite Read, producer, N.eqb_refl, nonempty.
 Qed.
 
-Theorem fresh_empty_provider_reply_is_ignored : forall before source task origin,
- K.find_task source before=Some task ->
- TaskGraph.new_outputs before source
-   (append_history [ModelContext origin provider_reply_with_empty_output_text] task)=[].
+Theorem fresh_empty_provider_reply_is_ignored : forall source origin,
+ Conversation.final_output []
+   (Conversation.authored_outputs source [ModelContext origin provider_reply_with_empty_output_text]) = [].
 Proof.
- intros before source task origin Found.
- unfold TaskGraph.new_outputs. rewrite Found.
- assert (History : task_history (append_history [ModelContext origin provider_reply_with_empty_output_text] task)=
-   task_history task++[ModelContext origin provider_reply_with_empty_output_text]) by (destruct task; reflexivity).
- rewrite History,skipn_app,skipn_all,Nat.sub_diag. cbn.
+ intros source origin. cbn.
  destruct (N.eqb source (origin_producer origin)); reflexivity.
 Qed.
 
 Theorem observed_provider_text_retains_its_requested_mode_and_is_routed :
- forall before source task ticket part text,
- K.find_task source before=Some task -> String.eqb text ""=false ->
- TaskGraph.new_outputs before source
-   (append_history
+ forall source ticket part text, String.eqb text ""=false ->
+ Conversation.final_output [] (Conversation.authored_outputs source
      (Callbacks.item_messages source ticket InteractiveOutput FinalAnswer
-       [ContextItem part (observed_provider_reply text)]) task)=[text].
+       [ContextItem part (observed_provider_reply text)])) = [text].
 Proof.
- intros before source task ticket part text Found Nonempty.
+ intros source ticket part text Nonempty.
  assert (Message : Callbacks.item_messages source ticket InteractiveOutput FinalAnswer
    [ContextItem part (observed_provider_reply text)] =
    [ModelContext (OutputOrigin source ticket part InteractiveOutput (Some FinalAnswer)) (observed_provider_reply text)]).
