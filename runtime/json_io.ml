@@ -89,18 +89,29 @@ module Make (M : Model) = struct
   let of_js_exn value ~number_text =
     of_js_at_exn M.selvedge_input_nesting value ~number_text ~object_cache:(fun _ _ read -> read ())
 
+  let utf8_decoder =
+    let module Js = Js_of_ocaml.Js in
+    Js.Unsafe.new_obj (Js.Unsafe.get Js.Unsafe.global "TextDecoder")
+      [| Js.Unsafe.inject (Js.string "utf-8");
+         Js.Unsafe.inject (Js.Unsafe.obj [| "ignoreBOM", Js.Unsafe.inject Js._true |]) |]
+
+  let utf8_to_js value =
+    let module Js = Js_of_ocaml.Js in
+    let bytes = Js_of_ocaml.Typed_array.Bytes.to_uint8Array (Bytes.unsafe_of_string value) in
+    Js.Unsafe.meth_call utf8_decoder "decode" [| Js.Unsafe.inject bytes |]
+
   let rec to_js number value =
     let module Js = Js_of_ocaml.Js in
     match value with
     | M.JNull -> Js.Unsafe.inject Js.null
     | M.JBool value -> Js.Unsafe.inject (Js.bool value)
     | M.JNumber token -> Js.Unsafe.fun_call number [| Js.Unsafe.inject (Js.string token) |]
-    | M.JString value -> Js.Unsafe.inject (Js.string value)
+    | M.JString value -> utf8_to_js value
     | M.JArray values ->
       Js.Unsafe.inject (Js.array (Array.of_list (List.map (to_js number) values)))
     | M.JObject fields ->
       (* fromEntries creates own data properties, including "__proto__". *)
-      let entry (key, value) = Js.array [| Js.Unsafe.inject (Js.string key); to_js number value |] in
+      let entry (key, value) = Js.array [| utf8_to_js key; to_js number value |] in
       Js.Unsafe.fun_call (Js.Unsafe.pure_js_expr "Object.fromEntries")
         [| Js.Unsafe.inject (Js.array (Array.of_list (List.map entry fields))) |]
 
