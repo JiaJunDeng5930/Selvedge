@@ -3,9 +3,11 @@ From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require OperationPublication.
 From Stdlib Require Import String List Bool NArith PeanoNat.
 From Selvedge.Kernel Require TaskRegistry TaskRegistryProofs.
-From Selvedge.Programming Require DecisionComposition TaskResult Focus.
+From Selvedge.Programming Require DecisionComposition.
+From Selvedge.Kernel Require TaskResult.
+From Selvedge.Programming Require Focus.
 From Selvedge.Kernel Require Import Numbers Domain State Tasks SideContext Scheduler.
-From Selvedge.Programming Require Import TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskChangeProofs.
 From Selvedge.Kernel Require Import TicketedRequest ScopedRequestProofs.
 From Selvedge.Kernel Require Import SchedulerChangesProofs TaskChangesProofs.
 Import ListNotations.
@@ -112,7 +114,7 @@ Definition published (value : operation) :=
  Operation (operation_id value) (operation_call value) PublishedOperation (operation_stage value).
 Definition first_publication_receipt (value : operation) :=
  match operation_result_route value with
- | ProviderCall => [FunctionOutput (call_id (operation_call value)) (OperationPublication.notice value) false]
+ | ProviderCall => [OperationPublication.notice value]
  | PublishedOperation => []
  end.
 Lemma collect_publication_preserves_order_and_association : forall values,

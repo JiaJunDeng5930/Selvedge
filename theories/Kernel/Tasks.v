@@ -1,6 +1,6 @@
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Programming Require CommandResult.
-From Selvedge.Programming Require Import TaskScope TaskChange.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
 From Selvedge.Features Require Import WorkspaceBinding State.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Stdlib Require Import String List Bool NArith.
@@ -422,7 +422,7 @@ Inductive fork_settings_origin := ParentSettings | EnvironmentSettings.
 Definition fork_settings_base origin (parent:task) (value:world) := match origin with
  | ParentSettings => task_current_settings parent
  | EnvironmentSettings =>
-   let defaults := creation_defaults (world_environment value) in
+   let defaults := WorkspaceBinding.bind_local (creation_defaults (world_environment value)) value in
    if match WorkspaceBinding.resolve (task_current_settings parent) value with
      | Some tree => WorkspaceBackend.cloud (Selvedge.Features.Domain.worktree_backend tree) | None => false end then
      let fixed := task_current_settings parent in
@@ -459,7 +459,7 @@ Definition fork_message_call_ids (message : Domain.message) : list string :=
  | FunctionCall invocation | OperationResult _ invocation _ _
  | HookReceipt _ invocation _ _ | ApprovalReceipt _ _ invocation _
  | ToolReceipt _ _ invocation _ _ | ForkReceipt _ invocation _ => [call_id invocation]
- | FunctionOutput identity _ _ => [identity]
+ | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ | InheritedCall _ identity _ _ => [identity]
  | _ => [] end.
 Definition fork_call_ids (task : Domain.task) : list string :=
  flat_map fork_message_call_ids (task_history task) ++

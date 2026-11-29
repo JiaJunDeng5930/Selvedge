@@ -1,5 +1,6 @@
 From Selvedge.Programming Require RequestTypes.
-From Selvedge.Programming Require CommandResult TaskScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Programming Require Callback Variant.
 From Selvedge.Programming Require InputRoute.
 From Stdlib Require Import String Ascii List Bool NArith.
@@ -52,10 +53,8 @@ Definition channel : FeatureRequest.feature_channel FeatureRequestAdmission.reso
 Definition plan {before} (request : FeatureRequestAdmission.resolved_title before) :=
  FeatureRequest.FeaturePlan channel request.
 Definition issue {before} (request : FeatureRequestAdmission.resolved_title before) : CommandResult.change :=
- let issued := FeatureRequest.feature_issue_change (plan request) in
- CommandResult.Change JNull
-   (mark_title_started (TaskScope.owner (FeatureRequestAdmission.title_reference request)) (CommandResult.change_world issued))
-   (CommandResult.change_effects issued).
+ let owner := TaskScope.owner (FeatureRequestAdmission.title_reference request) in
+ FeatureRequest.issue_change_with (with_title_features owner) (plan request).
 Definition reception features id := Completion.direct
  (Receiver.field world_features (Receiver.path (storage features id))).
 Definition completed_name (ok : bool) (text : string)

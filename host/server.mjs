@@ -13,7 +13,7 @@ import { writeAtomic } from './files.mjs';
 import { saveBoardAttachment, readBoardAttachment } from './board-files.mjs';
 import { connectionCredentials, connectionAuthorized, connectionCommand } from './chatgpt-plugin.mjs';
 import { configurationFilename, readServiceConfiguration, changeServiceConfiguration } from './config.mjs';
-import { browserHistoryTasksHeader, browserOutlineHeader, browserSequenceHeader } from './public/program-updates.mjs';
+import { browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, browserSequenceHeader } from './public/program-updates.mjs';
 
 function browserHistories(request) {
   if (request.headers[browserOutlineHeader] !== 'true') return undefined;
@@ -477,18 +477,19 @@ export async function startServer(options) {
           return;
         },
         browser_command: async (command) => {
-          if ((command.op === 'start_workflow' || command.op === 'start_ticket_workflow') &&
-              /^[0-9a-f]{32}$/.test(command.browser_launch_id)) {
+          const requestId = request.headers[browserRequestHeader];
+          // DEFENSE: Only an admitted browser marker can correlate this response.
+          const browserRequest = typeof requestId === 'string' && /^[0-9a-f]{32}$/.test(requestId) ? requestId : undefined;
+          const launching = command.op === 'start_workflow' || command.op === 'start_ticket_workflow';
+          const submitted = launching ? { ...command, browser_launch_id: browserRequest } : command;
+          if (launching && browserRequest !== undefined) {
             // The authenticated HTTP envelope arrived. Only the later
             // committed instance can confirm the workflow actually started.
-            const notice = { type: 'workflow_request_received', launch_id: command.browser_launch_id,
+            const notice = { type: 'workflow_request_received', launch_id: browserRequest,
               namespace: service.journal.namespace };
             broadcastNotice(notice);
           }
-          const requestId = request.headers['x-selvedge-browser-request-id'];
-          // DEFENSE: The optional client marker belongs only to a single direct response.
-          const browserRequest = typeof requestId === 'string' && /^[0-9a-f]{32}$/.test(requestId) ? requestId : undefined;
-          const result = await service.browserCommand(command, browserRequest, browserSequence(request), browserHistories(request));
+          const result = await service.browserCommand(submitted, browserRequest, browserSequence(request), browserHistories(request));
           browserJson(request, response, httpReplyStatus(boundary('http.reply_status', { reply: result.reply })), result);
           return;
         },

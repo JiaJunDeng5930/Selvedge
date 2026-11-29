@@ -1,9 +1,9 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskResult TaskScope.
+From Selvedge.Kernel Require TaskResult TaskScope.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Numbers Domain Codec State.
-From Selvedge.Programming Require Import TaskChange.
+From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import Conversation Tasks History ReasoningView ReasoningProtocol Context ContextUpdates ReasoningPlan.
 From Selvedge.Kernel Require Import TicketedRequest.
 Import ListNotations.
@@ -59,14 +59,14 @@ Definition sampling (model : profile) (requested : profile) :=
   ("request_effort",JString (match profile_policy requested with
   | AdaptivePolicy policy => match reasoning_transport_mode policy with ConfigurationUpdates => reasoning_baseline policy | RequestEffort => effective end
   | FixedReasoning => effective end))].
-Definition evaluator_history (task : task) := ReasoningView.history (task_history task).
+Definition evaluator_history := ReasoningView.history.
 
 (* Evaluators see the same committed project snapshot as the requested turn.
    Looking up a mutable Project here would change an already captured request. *)
-Definition evaluator_project_context (task : task) :=
- match workspace_primary (settings_workspace (task_current_settings task)) with
+Definition evaluator_project_context (settings : task_settings) (history : list message) :=
+ match workspace_primary (settings_workspace settings) with
  | None => JNull
  | Some root => match ContextUpdates.find_source Context.project_guidance [("workspace",root)]
-     (ContextUpdates.bindings (task_history task)) with
+     (ContextUpdates.bindings history) with
    | Some snapshot => Context.snapshot_json snapshot | None => JNull end
  end.

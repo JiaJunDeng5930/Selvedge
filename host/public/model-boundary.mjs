@@ -1,5 +1,6 @@
-import { call, callStructured } from './generated/host-model.mjs';
-import { JsonNumber, parseJson, stringifyJson } from './json-tokens.mjs';
+import { callStructured, createDispatch, createRpc, createAudioSession, createAudioTransport,
+  createRemoteTransport, createRemoteConnector, createRemotePairing, createLocalResource, createCloudResource } from './generated/host-model.mjs';
+import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
 export function unwrapResult(envelope) {
   if (envelope.ok) return envelope.value;
@@ -10,25 +11,45 @@ export function unwrapResult(envelope) {
   throw error;
 }
 
-// Canonicalize through the shared JSON codec before constructing the same domain JSON type.
 export function numberText(value) {
   if (value instanceof JsonNumber) return value.source;
-  if (typeof value === 'number') return JSON.stringify(value);
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'number') {
+    // DEFENSE: Native observations can be non-finite, which has no domain JSON representation.
+    if (!Number.isFinite(value)) throw new TypeError('Non-finite JSON number');
+    return Object.is(value, -0) ? '-0' : String(value);
+  }
   return undefined;
 }
 const cachedOperations = new Set(['config.configuration_head', 'config.context_transport']);
 const lastResults = new Map();
 
 export function invoke(entry, operation, source) {
+  if (entry !== callStructured || !cachedOperations.has(operation))
+    return unwrapResult(entry(operation, source, numberText, numberFromJsonToken));
   const input = stringifyJson(source);
-  const cacheable = entry === call && cachedOperations.has(operation);
-  const previous = cacheable ? lastResults.get(operation) : undefined;
+  const previous = lastResults.get(operation);
   // Only complete immutable input/output text is retained; callers receive a fresh parsed value.
-  const output = previous && previous.input === input ? previous.output
-    : entry === call ? callStructured(operation, parseJson(input), numberText)
-    : entry(operation, input);
-  const value = unwrapResult(parseJson(output));
-  if (cacheable && (!previous || previous.input !== input)) lastResults.set(operation, { input, output });
+  if (previous?.input === input) return unwrapResult(parseJson(previous.output));
+  const envelope = entry(operation, source, numberText, numberFromJsonToken);
+  const value = unwrapResult(envelope);
+  lastResults.set(operation, { input, output: stringifyJson(envelope) });
   return value;
 }
-export const boundary = (operation, source) => invoke(call, operation, source);
+export const boundary = (operation, source) => invoke(callStructured, operation, source);
+
+function openController(create, ...input) {
+  const { step, activation } = create(numberText, numberFromJsonToken, ...input);
+  return { call: (operation, source = null) => unwrapResult(step(operation, source)), activation };
+}
+
+export const dispatchController = () => openController(createDispatch).call;
+export const rpcController = () => openController(createRpc).call;
+export const audioSession = input => openController(createAudioSession, input).call;
+export const audioTransport = input => openController(createAudioTransport, input);
+
+export const remoteTransport = () => openController(createRemoteTransport).call;
+export const remoteConnector = () => openController(createRemoteConnector).call;
+export const remotePairing = () => openController(createRemotePairing).call;
+export const localResource = input => openController(createLocalResource, input);
+export const cloudResource = input => openController(createCloudResource, input);

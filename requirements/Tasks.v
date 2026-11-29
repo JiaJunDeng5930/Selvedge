@@ -5,7 +5,7 @@
     ancestry; changing its current execution settings is a separate, explicit
     operation. *)
 
-From Selvedge.Programming Require TaskChangeProofs.
+From Selvedge.Kernel Require TaskChangeProofs.
 From Selvedge.Kernel Require HistoryProofs WorkspaceProofs ExecutionSettingsProofs.
 Export TaskChangeProofs(append_only_changes_retain_history,
   field_changes_keep_the_immutable_task_identity,
@@ -99,12 +99,14 @@ Export PacketSettlementProofs(every_owned_terminal_callback_commits_at_the_publi
     before subsequent scheduling yields. The actual input and complete output
     budgets remain delivery premises. *)
 
-From Selvedge.Programming Require DecisionCompositionProofs.
-From Selvedge.Kernel Require NotificationsProofs.
+From Selvedge.Programming Require DecisionCompositionProofs CommitPacket.
+From Selvedge.Kernel Require NotificationsProofs WorkspaceUses.
 Export DecisionCompositionProofs(transformation_retains_reply,
   maintenance_retains_reply_and_effects).
-Export NotificationsProofs(notification_envelopes_preserve_all_business_effects,
+Export NotificationsProofs(publication_notices_preserve_all_business_effects,
   oversized_notification_batch_leaves_the_complete_base_envelope).
+Export CommitPacket(journal_publication_keeps_the_selected_world).
+Export WorkspaceUses(a_task_with_an_ancestor_is_selected).
 
 (** ** Composition cannot rewrite another operation's answer
 
@@ -115,11 +117,12 @@ Export NotificationsProofs(notification_envelopes_preserve_all_business_effects,
     Scheduling and final delivery may still withdraw cancelled or unsendable
     requests; they therefore use the broader transformation interface.
 
-    Optional plugin notifications are derived from the admitted final decision.
-    Their size limit cannot discard the business reply or its effects:
-    [notification_envelopes_preserve_all_business_effects] and
-    [oversized_notification_batch_leaves_the_complete_base_envelope] constrain
-    the encoder used by the packet. Notifications observe an operation; they
+    An admitted commit selects Task changes and their dependent records once for
+    storage, browser publication and plugin notifications. The browser can
+    publish a changed fork capacity independently of the plugin summary. The
+    optional plugin batch cannot discard the business reply or its effects.
+    [publication_notices_preserve_all_business_effects] constrains the
+    encoder used by the packet. Notifications observe an operation; they
     are not a substitute for its reliable committed continuation. *)
 
 From Selvedge.Kernel Require CommandDeclarationsProofs CommandOriginProofs.
@@ -247,7 +250,7 @@ Export SchedulerProofs(continuation_tracks_available_work,
   a_full_task_refuses_native_result_work_before_execution).
 
 From Selvedge.Kernel Require TaskMonitoringProofs.
-Export TaskMonitoringProofs(monitoring_preserves_actual_assistant_output,
+Export TaskMonitoringProofs(monitoring_preserves_actual_assistant_output, output_batch_references_the_original_offsets,
   a_wait_cannot_suspend_with_unseen_input, a_wait_without_input_has_no_main_action,
   monitored_input_resumes_a_suspended_call).
 
@@ -281,7 +284,9 @@ Export TaskMonitoringProofs(monitoring_preserves_actual_assistant_output,
     publishing edit installs that result route and appends the matching notice
     together. A subsequent inference keeps the route without emitting another
     notice. Approval, execution, cancellation and result processing retain the
-    selected route. *)
+    selected route. The notice closes the provider call without settling the
+    operation. History readers can identify this distinction even when the
+    live operation is no longer in their observation. *)
 Export SchedulerProofs(publishing_operations_routes_results_and_emits_each_first_notice).
 Export HistoryProofs(an_unannounced_interruption_closes_the_provider_call,
   an_announced_interruption_retains_operation_identity).

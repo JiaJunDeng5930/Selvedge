@@ -12,6 +12,7 @@ export class Kernel {
   #pending;
   #failure;
   #closing = false;
+  #committed = false;
 
   constructor() {
     this.#worker = new Worker(new URL('./kernel-worker.mjs', import.meta.url));
@@ -19,7 +20,7 @@ export class Kernel {
       // DEFENSE: A response can arrive after timeout or journal failure retired this Worker.
       if (this.#failure) return;
       const pending = this.#pending;
-      // DEFENSE: An extracted transition can throw after touching its Worker world; retire that world.
+      // DEFENSE: An extracted transition can throw instead of producing a complete candidate.
       if (Object.hasOwn(message, 'error')) { this.#fail(new Error(message.error)); return; }
       this.#pending = undefined;
       clearTimeout(pending.timer);
@@ -46,7 +47,7 @@ export class Kernel {
           };
           pending.resolve({ value, storage, programUpdate: update });
         }
-      // DEFENSE: An invalid Worker result cannot establish the state of its already executed transition.
+      // DEFENSE: An invalid Worker result cannot be used to commit a candidate.
       } catch (error) { pending.reject(error); this.#fail(error); }
     });
     this.#worker.on('error', error => this.#fail(error));
@@ -86,6 +87,8 @@ export class Kernel {
     return this.#submit(encodeInput(candidate, this.maximum), 'assess');
   }
 
+  acknowledgeCommit() { this.#committed = true; }
+
   #submit(input, operation = 'packet') {
     return new Promise((resolve, reject) => {
       // DEFENSE: The Worker can exit while idle, before the next journal request observes its failure.
@@ -94,7 +97,8 @@ export class Kernel {
       const timer = setTimeout(() => this.#fail(new Error('Kernel transition timed out')), 30_000);
       // Journal owns request serialization through the complete SQLite transaction.
       this.#pending = { resolve, reject, timer };
-      this.#worker.postMessage({ input, operation });
+      this.#worker.postMessage({ input, operation, committed: this.#committed });
+      this.#committed = false;
     });
   }
 

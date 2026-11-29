@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskChange.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require TaskChange.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import RequestReceiver.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json JsonObjects OptionList.
@@ -57,9 +57,7 @@ Definition call_action (current : task) : option action :=
  | ReadyForHooks invocation pending remaining => prepare invocation pending remaining
  | _ => None end else None.
 Definition resources_available (current : task) (before : world) :=
- let settings := task_current_settings current in
- WorkspaceBinding.resource_ready (settings_workspace settings) (settings_resource settings) before &&
- WorkspaceBinding.settings_execution_ready settings before.
+ WorkspaceBinding.settings_execution_ready (task_current_settings current) before.
 (* Scheduled inference captures WantsModel. A direct observation retries the
    existing read; maintenance uses its purpose-bound receiver below. *)
 Definition can_observe (publish : bool) (current : task) (before : world) :=
@@ -103,7 +101,7 @@ Definition build {before} (value : plan before) (ticket : N) : list TaskChange.e
    let captured := TaskChange.apply prepared current in
    let continuation := context_follow_up (task_activity current) in
    (prepared ++ [TaskChange.ChangePhase (ObservingContext ticket (List.length (task_history captured)) continuation)],
-    [ObserveContext owner ticket captured])
+    [ObserveContext owner ticket (ModelRequest.Source.read captured)])
  | InferTask => match ModelRequest.choose owner current with
    | Some choice =>
      let sent := ModelRequest.issue owner choice ticket (world_environment before) in
@@ -112,7 +110,7 @@ Definition build {before} (value : plan before) (ticket : N) : list TaskChange.e
        [TaskChange.ChangeModelCursor (List.length (task_history (ModelRequest.base choice)));
         TaskChange.ChangePhase (ModelRequest.request_activity sent)], [RequestModel sent])
    | None => ([TaskChange.ChangePhase (EvaluatingReasoning ticket (List.length (task_history current)))],
-     [RequestReasoning owner ticket current]) end
+     [RequestReasoning owner ticket (ModelRequest.Source.read current)]) end
  | AuthorizeCall plugin tool invocation pending remaining =>
    ([TaskChange.ChangePhase (CheckingHook ticket plugin invocation pending remaining)],
     [CheckTool owner ticket plugin tool invocation])

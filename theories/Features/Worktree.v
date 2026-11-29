@@ -1,5 +1,5 @@
 From Selvedge.Kernel Require TaskWake TaskMonitoring.
-From Selvedge.Programming Require TaskBirth TaskResult.
+From Selvedge.Kernel Require TaskBirth TaskResult.
 From Selvedge.Programming Require Callback.
 From Selvedge.Programming Require InputRoute.
 From Selvedge.Kernel Require CallbackDeclarations.
@@ -9,7 +9,8 @@ From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import Utf8.
 From Selvedge.Programming Require Receiver Completion.
 From Selvedge.Kernel Require Import Numbers Domain State Codec Workspace Tasks CommandExecution.
-From Selvedge.Programming Require CommandResult DecisionComposition TaskScope.
+From Selvedge.Programming Require CommandResult DecisionComposition.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Features Require Import Domain State Observation Work WorkspaceBinding.
 Import ListNotations.
@@ -217,21 +218,22 @@ Definition born_effects {before} (birth : born_start before) :=
  | Some backend => let space := settings_workspace (task_current_settings (TaskBirth.birth_task (born_task birth))) in
    [CreateWorktree (born_identity birth) (primary space) space backend]
  end.
+Definition announce_shared_workspace task :=
+ match workspace_environment (settings_workspace (task_current_settings task)) with
+ | None => task
+ | Some id => append_history [EnvironmentNotice
+   ("Workspace operations run on the shared Selvedge environment " ++ id ++
+    ". Model inference runs on the task's Selvedge instance. MCP tools use their configured servers.")] task
+ end.
 Definition interpret_planned_birth {before : world} (plan : planned_start before) (current : world) :=
  let start := planned_task plan in
  let fresh := next_task current in
  let task := Tasks.start_task start in
  let '(prepared,resource) := match planned_resource plan with
- | UseWorkspace =>
-   (match workspace_environment (settings_workspace (task_current_settings task)) with
-    | None => task
-    | Some id => append_history [EnvironmentNotice
-      ("Workspace operations run on the shared Selvedge environment " ++ id ++
-       ". Model inference runs on the task's Selvedge instance. MCP tools use their configured servers.")] task
-    end,None)
+ | UseWorkspace => (announce_shared_workspace task,None)
  | ReuseBinding _ tree _ =>
    (if WorkspaceBackend.cloud (Selvedge.Features.Domain.worktree_backend tree) then
-     append_history [EnvironmentNotice environment_notice] task else task,None)
+     append_history [EnvironmentNotice environment_notice] task else announce_shared_workspace task,None)
  | ProvisionLocal => (resource_task fresh WorkspaceBackend.Local task,Some WorkspaceBackend.Local)
  | ProvisionCloud => (resource_task fresh WorkspaceBackend.TencentCvm task,Some WorkspaceBackend.TencentCvm) end in
  BornStart (TaskBirth.birth_prepared prepared current) resource.

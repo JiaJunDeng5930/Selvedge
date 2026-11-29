@@ -119,6 +119,17 @@ Fixpoint encode_fields {description} (values : fields description) : list (strin
       | None => encode_fields values end
   end.
 Definition encode (description : schema) (values : fields description) : json := JObject (encode_fields values).
+
+Fixpoint lookup_field {description} (name : string) (values : fields description) : option json :=
+ match values with
+ | FNil => None
+ | @FCons field rest value tail =>
+   if String.eqb name (field_name field) then
+     match encode_field field value with
+     | Some found => Some found
+     | None => lookup_field name tail end
+   else lookup_field name tail
+ end.
 Fixpoint unique_names (names : list string) : bool :=
   match names with
   | [] => true

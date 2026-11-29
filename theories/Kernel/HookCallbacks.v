@@ -1,11 +1,11 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Numbers Domain Codec State.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import RequestReceiver.
-From Selvedge.Programming Require Import TaskChange.
+From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import Tasks Inputs Callbacks Scheduler HookRules.
 Import ListNotations.
 Open Scope string_scope.

@@ -1,16 +1,7 @@
-import { remoteControl } from './control-model.mjs';
-import {
-  decodeRemoteTransportState, decodeRemoteTransportTransition, decodeRemoteTransportAction,
-  decodeRemoteConnectorSessionState, decodeRemoteConnectorSessionTransition, decodeRemoteConnectorSessionAction,
-  type RemoteTransportState, type RemoteTransportObservation,
-  type RemoteConnectorSessionState, type RemoteConnectorSessionObservation, type RemoteConnectorSessionAction, type JsonValue,
+import { decodeRemoteTransportAction, type RemoteConnectorSessionAction, type JsonValue,
 } from '../host/generated/model-schema.ts';
 
-export interface TransportSettings {
-  retry_base: number; retry_max: number; heartbeat: number; heartbeat_timeout: number;
-}
 export interface TransportIO {
-  install(state: RemoteTransportState): void;
   connect(generation: number): void;
   sendHello(): void;
   retry(generation: number, deadline: number): void;
@@ -19,16 +10,8 @@ export interface TransportIO {
   retire(): void;
   authenticationFailed(): void;
 }
-export const initialTransport = (): RemoteTransportState => decodeRemoteTransportState(remoteControl('transport_initial', {}));
-export const transportRunning = (state: RemoteTransportState): boolean => remoteControl('transport_running', { state });
-
-/** Install every transition before invoking primitives that can synchronously
- * deliver a socket callback. Timers report observations; they never choose policy. */
-export function observeTransport(state: RemoteTransportState, observation: RemoteTransportObservation,
-  settings: TransportSettings, io: TransportIO): void {
-  const result = decodeRemoteTransportTransition(remoteControl('transport', { state, observation, settings }));
-  io.install(decodeRemoteTransportState(result.state));
-  for (const raw of result.actions) {
+export function interpretTransport(actions: unknown[], io: TransportIO): void {
+  for (const raw of actions) {
     const action = decodeRemoteTransportAction(raw);
     switch (action.kind) {
       case 'connect': io.connect(action.generation); continue;
@@ -48,22 +31,6 @@ type FrameAction = Extract<SessionAction, {kind: 'ignore' | 'disconnect' | 'read
 type CaptureAction = Extract<SessionAction, {kind: 'ignore' | 'snapshot' | 'unsubscribed'}>;
 type DeliveryAction = Extract<SessionAction, {kind: 'ignore' | 'deliver'}>;
 type QueueAction = Extract<SessionAction, {kind: 'ignore' | 'disconnect' | 'enqueue'}>;
-type SessionTransition<Action = SessionAction> = {state: RemoteConnectorSessionState; action: Action};
-export const initialConnectorSession = (): RemoteConnectorSessionState => decodeRemoteConnectorSessionState(remoteControl('connector_initial', {}));
-export function observeConnectorSession(state: RemoteConnectorSessionState,
-  event: Extract<RemoteConnectorSessionObservation, {kind: 'frame'}>): SessionTransition<FrameAction>;
-export function observeConnectorSession(state: RemoteConnectorSessionState,
-  event: Extract<RemoteConnectorSessionObservation, {kind: 'capture'}>): SessionTransition<CaptureAction>;
-export function observeConnectorSession(state: RemoteConnectorSessionState,
-  event: Extract<RemoteConnectorSessionObservation, {kind: 'deliver'}>): SessionTransition<DeliveryAction>;
-export function observeConnectorSession(state: RemoteConnectorSessionState,
-  event: Extract<RemoteConnectorSessionObservation, {kind: 'enqueue'}>): SessionTransition<QueueAction>;
-export function observeConnectorSession(state: RemoteConnectorSessionState, event: RemoteConnectorSessionObservation): SessionTransition;
-export function observeConnectorSession(state: RemoteConnectorSessionState, event: RemoteConnectorSessionObservation):
-  SessionTransition {
-  const result = decodeRemoteConnectorSessionTransition(remoteControl('connector', { state, event }));
-  return { state: decodeRemoteConnectorSessionState(result.state), action: decodeRemoteConnectorSessionAction(result.action) };
-}
 export interface ConnectorFrameIO {
   disconnect(): void; ready(): void;
   opened(value: Extract<SessionAction, {kind: 'controller_open'}>): void;

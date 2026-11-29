@@ -1,6 +1,6 @@
 From Stdlib Require Import List Bool NArith.
 From Selvedge.Kernel Require Import Domain State Numbers.
-From Selvedge.Programming Require TaskChange.
+From Selvedge.Kernel Require TaskChange.
 From Selvedge.Features Require CompactionTypes Domain State.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.

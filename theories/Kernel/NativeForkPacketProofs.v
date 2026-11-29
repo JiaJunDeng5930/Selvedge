@@ -1,5 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require CommandResult TaskScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State Inputs InputDecoder Packet NativeForkCommit NativeForkCommitProofs.

@@ -112,25 +112,19 @@ Definition audio_transport_emit := variant "type" "emit" [Field "event" KJson] [
 Definition audio_transport_close := variant "type" "close" [] [].
 Definition audio_transport_actions := [audio_transport_connect;audio_transport_retry;audio_transport_ready;audio_transport_emit;audio_transport_close].
 Definition audio_actions := [audio_emit;audio_journal;audio_context;audio_contexts;audio_read;audio_stop;audio_release;audio_timer;audio_connect_timer;audio_reject].
-(** Remote transport state and observations are closed over their phase. *)
+(** The host observes the public transport status and reports observations. *)
 Definition remote_generation := Field "generation" KNatural.
-Definition remote_state tag fields `{DistinctNames ("phase" :: "generation" :: map field_name fields)} :=
+Definition remote_status tag fields `{DistinctNames ("phase" :: "generation" :: map field_name fields)} :=
  variant "phase" tag (remote_generation::fields)
  ("generation"::map field_name fields).
-Definition remote_stopped := remote_state "stopped" [].
-Definition remote_connecting := remote_state "connecting" [Field "attempt" KNatural].
-Definition remote_negotiating := remote_state "negotiating" [Field "attempt" KNatural].
-Definition remote_online := remote_state "online" [Field "last_pong" KNatural].
-Definition remote_retrying := remote_state "retrying" [Field "attempt" KNatural;Field "deadline" KNatural].
-Definition remote_auth_failed := remote_state "auth_failed" [].
-Definition remote_state_decoders : list (Variant.decoder RT.state) := [
- Variant.Decoder remote_stopped (fun values => Some (RT.Stopped (head values)));
- Variant.Decoder remote_connecting (fun values => Some (RT.Connecting (head values) (head (tail values))));
- Variant.Decoder remote_negotiating (fun values => Some (RT.Negotiating (head values) (head (tail values))));
- Variant.Decoder remote_online (fun values => Some (RT.Online (head values) (head (tail values))));
- Variant.Decoder remote_retrying (fun values => Some (RT.Retrying (head values) (head (tail values)) (head (tail (tail values)))));
- Variant.Decoder remote_auth_failed (fun values => Some (RT.AuthenticationFailed (head values)))].
-Definition remote_transport_states := map Variant.decoder_declaration remote_state_decoders.
+Definition remote_stopped := remote_status "stopped" [].
+Definition remote_connecting := remote_status "connecting" [].
+Definition remote_negotiating := remote_status "negotiating" [].
+Definition remote_online := remote_status "online" [].
+Definition remote_retrying := remote_status "retrying" [Field "deadline" KNatural].
+Definition remote_auth_failed := remote_status "auth_failed" [].
+Definition remote_transport_statuses := [remote_stopped;remote_connecting;remote_negotiating;
+ remote_online;remote_retrying;remote_auth_failed].
 Definition remote_action tag fields `{DistinctNames ("kind" :: map field_name fields)} :=
  variant "kind" tag fields (map field_name fields).
 Definition remote_connect := remote_action "connect" [remote_generation].
@@ -160,13 +154,12 @@ Definition remote_observation_decoders : list (Variant.decoder RT.observation) :
  Variant.Decoder (remote_action "retry" remote_timed) (fun v => Some (RT.Retry (head v) (head (tail v))))].
 Definition remote_transport_observations := map Variant.decoder_declaration remote_observation_decoders.
 Definition remote_connector_actions := map RC.abi_variant RC.action_declarations.
-Definition remote_connector_states := map (fun value => RC.abi_variant (DeclarationFields.decoder_branch value)) RC.state_decoders.
 Definition remote_connector_observations := map (fun value => RC.abi_variant (DeclarationFields.decoder_branch value)) RC.event_decoders.
 Definition workspace_selection_body := [Field "value" KJson;Field "project_id" (KOptional KNatural)].
 Definition command_workspace_selection := variant "kind" "command" workspace_selection_body [].
 Definition task_workspace_selection := variant "kind" "task" workspace_selection_body [].
 Definition node_workspace_selection := variant "kind" "node" (workspace_selection_body ++ [Field "index" KNatural]) [].
-Definition unions := [Variant.declare_union "RemoteConnectorSessionAction" remote_connector_actions;Variant.declare_union "RemoteConnectorSessionState" remote_connector_states;Variant.declare_union "RemoteConnectorSessionObservation" remote_connector_observations;Variant.declare_union "CloudReadinessAction" cloud_readiness_actions;Variant.declare_union "RemoteTransportState" remote_transport_states;Variant.declare_union "RemoteTransportAction" remote_transport_actions;
+Definition unions := [Variant.declare_union "RemoteConnectorSessionAction" remote_connector_actions;Variant.declare_union "RemoteConnectorSessionObservation" remote_connector_observations;Variant.declare_union "CloudReadinessAction" cloud_readiness_actions;Variant.declare_union "RemoteTransportStatus" remote_transport_statuses;Variant.declare_union "RemoteTransportAction" remote_transport_actions;
  Variant.declare_union "RemoteTransportObservation" remote_transport_observations;
  Variant.declare_union "HttpPlan" http_plans;Variant.declare_union "BrowserObservationPlan" browser_plans;
   Variant.declare_union "WorkspaceSelectionPlan" [command_workspace_selection;task_workspace_selection;node_workspace_selection];
@@ -177,15 +170,11 @@ Definition http_permissions_fields := Selvedge.Features.Domain.rights_fields.
 Definition http_remote_revoke_fields := [Field "controller_id" KText].
 Definition http_browser_command_fields := [Field "command" KJson].
 Definition records : list (string * schema) := [
- ("RemoteConnectorSessionTransition",[Field "state" KJson;Field "action" KJson]);
  ("LocalResourceTransition",LocalResources.transition_fields);
  ("CloudResourceTransition",CloudResources.transition_fields);
- ("RemoteTransportTransition",[Field "state" KJson;Field "actions" (KArray KJson)]);
  ("WorkspaceCommandPlan",workspace_command_fields);
  ("BrowserPath",[Field "path" KJson;Field "canonicalize" KBool]);
- ("DispatchTransition",[Field "state" KJson;Field "effects" (KArray KJson)]);
  ("AudioTransportBegin",[Field "token" KNatural;Field "effect" KJson]);
- ("AudioTransition",[Field "state" KJson;Field "actions" (KArray KJson)]);
  ("HttpRemoteApprovalBody",http_remote_approval_fields);
  ("HttpRemotePermissions",http_permissions_fields);
  ("HttpRemoteRevokeBody",http_remote_revoke_fields)].

@@ -3,7 +3,7 @@ import { interpretAudioTransport } from './model-api.ts';
 import { Impit } from 'impit';
 import WebSocket from 'ws';
 import { createAudioAccount } from './chatgpt-account.mjs';
-import { boundary } from './public/model-boundary.mjs';
+import { audioTransport, boundary } from './public/model-boundary.mjs';
 import { readText } from './network.mjs';
 
 const contract = () => boundary('audio.contract', {});
@@ -98,21 +98,19 @@ export function createChatGPTAudio({ home, config, fetchImpl = fetch, transcript
       headers: { 'content-type': 'application/json', ...sessionHeaders } }, selected, lifetime);
     const answer = boundary('audio.session_response', { status: response.status,
       sdp: await readText(response.body, limits.response_max_bytes), call_id: callIdentity(response.headers.get('location')) });
-    const activation = boundary('control.audio.transport_initial', { id, task_id, generation });
+    const transport = audioTransport({ id, task_id, generation });
     let finish;
     const record = { socket: null, retryTimer: null,
-      state: activation.state, finished: new Promise(resolve => { finish = resolve; }) };
+      finished: new Promise(resolve => { finish = resolve; }) };
     Object.defineProperties(record, {
-      closed: { get: () => record.state.phase !== 'live' },
+      closed: { get: () => !transport.call('live') },
     });
     sessions.set(id, record);
     // Every physical arrival installs its model state before any asynchronous
     // primitive starts. Only the extracted FIFO chooses the next emission.
     const observe = observation => {
-      const result = boundary('control.audio.transport_step', { state: record.state, observation });
-      record.state = result.state;
-      drive(result.actions);
-      if (record.state.phase === 'closed') finish();
+      drive(transport.call('observe', observation));
+      if (transport.call('closed')) finish();
     };
     const cleanup = () => {
       signal?.removeEventListener('abort', abort);
@@ -169,7 +167,7 @@ export function createChatGPTAudio({ home, config, fetchImpl = fetch, transcript
         message: `ChatGPT voice control connection failed${event.message ? `: ${event.message}` : ''}` }));
       socket.addEventListener('close', event => observe({ kind: 'close', attempt, code: event.code }));
     }
-    drive(activation.actions);
+    drive(transport.activation);
     if (lifetime.aborted) {
       startupAbort(); await record.finished; throw lifetime.reason;
     }

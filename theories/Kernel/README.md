@@ -5,15 +5,17 @@ The host keeps the world opaque. It applies the selected record writes in SQLite
 and loads committed task and shared records into the kernel at startup. Constructors own the state properties
 needed by those operations.
 
-The reusable task and decision construction interfaces live in
-[Programming](../Programming/README.md). This directory owns the task vocabulary,
-admission policies and operations that compose those interfaces.
+The reusable selection and update constructions live in
+[Programming](../Programming/README.md). The task model and its operations
+live here with their proofs.
 
-`Programming.TaskChange` restricts ordinary edits to lifecycle, queued input,
-the model cursor and appended history. `Programming.TaskResult` composes those
-edits with the wake behavior defined in `TaskWake`. The construction's shared
-proofs cover arbitrary supplied edits; `TaskWakeProofs` covers the fixed
-lifecycle and context-demand policy.
+[TaskScope](TaskScope.v) keeps the lookup of the selected Task in its source
+world. [TaskBirth](TaskBirth.v) installs a prepared Task at the source world's
+fresh identity and preserves existing Tasks. [TaskChange](TaskChange.v)
+restricts ordinary edits to lifecycle, queued input, the model cursor and
+appended history. [TaskResult](TaskResult.v) installs those edits together
+with their context demand. [TaskWake](TaskWake.v) owns lifecycle promotion
+and the context demand policy.
 
 `OperationEvent` selects the receipt and continuation for each concrete hook,
 approval or tool outcome. `TicketedRequest` owns task-request admission,

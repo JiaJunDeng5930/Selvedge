@@ -165,9 +165,8 @@ Definition reservation_matches (owner : LocalResources.reservation) (value files
   path_valid (JString owner.(reservation_repository)).
 Definition worktree_receipt_format := "selvedge-local-workspace-3".
 Definition worktree_receipt_fields := ["format";"task_id";"source_root";"root";"workspace";"status";"local_phase";"reservation"].
-Definition worktree_receipt_encode (source : json) :=
-  let state := get source "state" in
-  success (JObject (map (fun key => (key,if String.eqb key "format" then JString worktree_receipt_format else get state key)) worktree_receipt_fields)).
+Definition worktree_receipt_json (state : json) :=
+  JObject (map (fun key => (key,if String.eqb key "format" then JString worktree_receipt_format else get state key)) worktree_receipt_fields).
 Definition worktree_receipt (source : json) :=
   let value := get source "value" in let workspace := get value "workspace" in let root := get value "root" in
   let files := get source "files" in

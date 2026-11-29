@@ -1,12 +1,12 @@
 From Selvedge.Features Require Workflow WorkflowTypes CompactionTypes.
 From Stdlib Require Import String List NArith.
 From Selvedge.Foundation Require Import Json.
-From Selvedge.Foundation Require IndexedRegistry.
+From Selvedge.Foundation Require IndexedRegistry ScopedRegistry DependencyIndex.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context State Tasks ContextUpdates Observation Workspace.
-From Selvedge.Kernel Require ContextTypes FeatureRequestAdmission WorkspaceUses TaskRegistry.
-From Selvedge.Kernel Require Conversation.
+From Selvedge.Kernel Require ContextTypes FeatureRequestAdmission WorkspaceUses TaskRegistry ProjectRegistry.
+From Selvedge.Kernel Require Conversation HistoryReferences.
 From Selvedge.Features Require BoardFacts CompactionCodec Observation.
-From Selvedge.Programming Require CardScope.
+From Selvedge.Features Require CardScope.
 
 Module Features := Selvedge.Features.Observation.
 
@@ -45,14 +45,15 @@ Definition experience_settings_json (value : task_settings) :=
 Definition task_label_fields id value features := [
  ("work_id", optional_number (task_owner id value features));
  ("title", JString (Features.task_title id value features))].
-Definition named_title_changes same_tree same_value before after :=
+Definition title_changes before after :=
  let titles value := Selvedge.Features.Domain.feature_titles (world_features value) in
- option_map (fun changes => map (IndexedRegistry.difference_id _) (filter (fun change =>
+ IndexedRegistry.diff_trie shared_value shared_value (titles before) (titles after) 0 1 [].
+Definition named_title_ids (changes : list (IndexedRegistry.difference Selvedge.Features.Domain.title_state)) :=
+ map (IndexedRegistry.difference_id _) (filter (fun change =>
    let previous := match IndexedRegistry.difference_before _ change with
      | Some status => Features.named_title status | None => None end in
    match previous, Features.named_title (IndexedRegistry.difference_after _ change) with
-   | None, None => false | Some old, Some current => negb (String.eqb old current) | _, _ => true end) changes))
-  (IndexedRegistry.diff_trie same_tree same_value (titles before) (titles after) 0 1 []).
+   | None, None => false | Some old, Some current => negb (String.eqb old current) | _, _ => true end) changes).
 Definition task_summary_with_cursor (include_cursor : bool) (id : N) (value : task) (features : Selvedge.Features.Domain.state) := JObject ([
  ("id", number id); ("parent", optional_number (hd_error (task_lineage value)));
  ("side_parent", optional_number (task_side_parent value));
@@ -78,10 +79,10 @@ Definition task_summary := task_summary_with_cursor true.
 Definition observe_history (facts : list ContextTypes.snapshot * bool) (event : message) :=
  let '(bindings,failed):=facts in
  (ContextUpdates.update_bindings bindings event, BoardFacts.observe_failure failed event).
-Definition history_json id history := JArray (map (conversation_message_json id) history).
+Definition history_json value id history := JArray (map (HistoryReferences.conversation_message value id) history).
 Definition task_snapshot_with_payload (include_history include_tools include_context include_history_facts : bool)
- (id : N) (value : task) (features : Selvedge.Features.Domain.state) :=
- match task_summary_with_cursor include_history_facts id value features with
+ (id : N) (value : task) (before : world) :=
+ match task_summary_with_cursor include_history_facts id value (world_features before) with
  | JObject fields =>
  let history:=task_history value in
  let busy:=task_busy value in
@@ -104,7 +105,7 @@ Definition task_snapshot_with_payload (include_history include_tools include_con
  [("model_pending", match task_activity value with AskingModel ticket callable mode =>
   JObject [("operation_id",number ticket);("ticket",number ticket);("mode",JString (output_mode_name mode));("callable",JArray (map JString callable))]
  | _ => JNull end)] ++
- if include_history then [("history", history_json id history)] else [])
+ if include_history then [("history", history_json before id history)] else [])
  | value => value end.
 Definition task_snapshot := task_snapshot_with_payload true true true true.
 Definition project_task_count (id : N) (tasks : list task) :=
@@ -137,14 +138,90 @@ Definition fork_observation (include_capacity:bool) (id:N)(task:task)(value:worl
   |None=>JNull|Some(descendants,limit)=>JObject[("descendants",number descendants);("limit",number limit)]end)
   (id::task_lineage task)))] else []).
 Definition task_snapshot_fields_in_world include_history include_tools include_context include_history_facts include_capacity id task value :=
- match task_snapshot_with_payload include_history include_tools include_context include_history_facts id task (world_features value) with
+ match task_snapshot_with_payload include_history include_tools include_context include_history_facts id task value with
  |JObject fields=>JObject(fields++[("fork",fork_observation include_capacity id task value)])|result=>result end.
 Definition task_snapshot_in_world := task_snapshot_fields_in_world true true true true true.
-Definition task_publication := task_snapshot_fields_in_world false.
+Definition task_publication (previous : option task) (appended : option (list message))
+ (fork_affected : unit -> bool) id (current : task) (value : world) :=
+ let born := match previous with None => true | Some _ => false end in
+ let context := if born then true else
+   match appended with
+   | Some messages => ContextUpdates.history_changes_bindings messages | None => false end in
+ let history_facts := match previous,appended with
+   | None,_ | _,Some _ => true
+   | Some earlier,None => xorb (task_busy earlier) (task_busy current) end in
+ task_snapshot_fields_in_world false born context history_facts
+  (if born then true else fork_affected tt) id current value.
 
 Definition task_publication_references (include_capacity:bool) id task value :=
  JObject (task_label_fields id task (world_features value) ++
    if include_capacity then [("fork", fork_observation true id task value)] else []).
+Record task_reference_change := TaskReferenceChange {
+ reference_id : N;
+ reference_task : task;
+ reference_summary_changed : bool;
+ reference_capacity_changed : bool
+}.
+
+Record task_impact := TaskImpact {
+ changed_task_rows : list (IndexedRegistry.difference task);
+ changed_title_rows : list (IndexedRegistry.difference Selvedge.Features.Domain.title_state);
+ changed_task_references : list task_reference_change;
+ changed_fork_ancestors : IndexedRegistry.Slots.t unit
+}.
+Definition identity_set ids :=
+ fold_left (fun set id => IndexedRegistry.Slots.add (IndexedRegistry.key id) tt set)
+  ids (IndexedRegistry.Slots.empty unit).
+Definition identities (ids : list N) :=
+ let keys := map fst (IndexedRegistry.Slots.elements (identity_set ids)) in
+ map (fun address => N.pred (N.pos address)) (ScopedRegistry.Ordered.sort keys).
+
+Definition affected (set : IndexedRegistry.Slots.t unit) id :=
+ match IndexedRegistry.Slots.find (IndexedRegistry.key id) set with Some _ => true | None => false end.
+Definition capacity_affected (ancestors : IndexedRegistry.Slots.t unit) id (current : task) :=
+ affected ancestors id || existsb (affected ancestors) (task_lineage current).
+Definition fork_affected (impact : task_impact) := capacity_affected (changed_fork_ancestors impact).
+Definition changed_row_id := IndexedRegistry.difference_id task.
+Definition born_ancestors (change : IndexedRegistry.difference task) :=
+ match IndexedRegistry.difference_before task change with
+ | Some _ => [] | None => task_lineage (IndexedRegistry.difference_after task change) end.
+Definition lineage_dependents before id :=
+ id :: WorkspaceUses.ancestor_tasks id (TaskRegistry.workspace_uses (world_task_registry before)).
+Fixpoint task_owner_changes (before after : list (N * N)) :=
+ if shared_value before after then [] else
+ match after with [] => map fst before | (id,_)::rest => id :: task_owner_changes before rest end.
+Definition task_references_in before after ancestors changed candidates :=
+ flat_map (fun id =>
+   if affected changed id then [] else
+   match find_task id before with
+   | None => []
+   | Some current =>
+     let summary := negb (Json.equal
+       (JObject (task_label_fields id current (world_features before)))
+       (JObject (task_label_fields id current (world_features after)))) in
+     let capacity := capacity_affected ancestors id current in
+     if summary || capacity then [TaskReferenceChange id current summary capacity] else []
+   end) candidates.
+Definition commit_task_impact (same_task : task -> task -> bool) (before after : world) : option task_impact :=
+ match IndexedRegistry.changes shared_value same_task (task_rows before) (task_rows after),
+       title_changes before after with
+ | Some rows, Some titles =>
+   let owners value := Selvedge.Features.Domain.feature_task_owners (world_features value) in
+   let forks := flat_map born_ancestors rows in
+   let ancestors := identity_set forks in
+   let dependencies := task_owner_changes (owners before) (owners after) ++ forks in
+   let candidates := identities (named_title_ids titles ++ flat_map (lineage_dependents before) (identities dependencies)) in
+   let references := task_references_in before after ancestors
+     (identity_set (map changed_row_id rows)) candidates in
+   Some (TaskImpact rows titles references ancestors)
+ | _, _ => None
+ end.
+Definition summary_tasks (impact : task_impact) :=
+ TaskRegistry.Ordered.sort
+  (map (fun change => (changed_row_id change,IndexedRegistry.difference_after task change)) (changed_task_rows impact) ++
+   map (fun change => (reference_id change,reference_task change))
+     (filter reference_summary_changed (changed_task_references impact))).
+
 (* Keep image bytes on the shared display catalog. Task contracts and provider
    requests carry the ordinary tool metadata. *)
 Definition display_tool_json tool :=
@@ -193,40 +270,70 @@ Definition workflow_instance_at id value :=
  match Workflow.lookup_instance id value with Some instance => Workflow.instance_json value id instance | None => JNull end.
 Definition project_publication_fields (value : world) := [
  ("projects", JArray (projects_json (world_projects value) (world_tasks value)))].
-Definition live_publication_projections : list (string * (world -> json)) := [
- ("sequence", fun value => number (world_sequence value));
- ("compaction", fun value => Selvedge.Features.CompactionCodec.state_json
-   (fun id => find_task id value) (Selvedge.Features.Domain.feature_compaction (world_features value)));
- ("title_settings", fun value => Selvedge.Features.Observation.title_settings_json
-   (Selvedge.Features.Domain.feature_title_settings (world_features value)));
- ("works", fun value => JArray (indexed Features.work_json 0 (Selvedge.Features.Domain.feature_works (world_features value))));
- ("graphs", fun value => JArray (Features.present_values graph_snapshot (Selvedge.Features.Domain.feature_graphs (world_features value))));
- ("board", Selvedge.Features.Observation.board_json_in_world);
- ("card_save_facts", card_save_facts);
- ("workflows", Workflow.definitions_json);
- ("workflow_instances", Workflow.instances_json);
- ("ticket_workflows", Workflow.ticket_bindings_json);
- ("worktrees", fun value => JArray (map Features.worktree_json (Selvedge.Features.Domain.feature_worktrees (world_features value))));
- ("remote", fun value => Features.remote_json (Selvedge.Features.Domain.feature_remote (world_features value)))].
+Module F := Selvedge.Features.Domain.
+Record publication_change := PublicationChange {
+ publication_before : world;
+ publication_after : world;
+ board_metadata_changed : bool;
+ catalog_changed : bool;
+ compaction_tasks_changed : unit -> bool
+}.
+Record publication_field := PublicationField {
+ publication_name : string;
+ publication_read : world -> json;
+ publication_affected : publication_change -> bool
+}.
+Definition feature_changed {A} (select : F.state -> A) (change : publication_change) :=
+ negb (shared_value (select (world_features (publication_before change)))
+   (select (world_features (publication_after change)))).
+Definition feature_field {A} name (select : F.state -> A) (encode : A -> json) :=
+ PublicationField name (fun value => encode (select (world_features value))) (feature_changed select).
 
-Definition project_field value (projection : string * (world -> json)) :=
- (fst projection, snd projection value).
+Definition live_publication_projections : list publication_field := [
+ PublicationField "sequence" (fun value => number (world_sequence value)) (fun _ => true);
+ PublicationField "compaction" (fun value => Selvedge.Features.CompactionCodec.state_json
+   (fun id => find_task id value) (F.feature_compaction (world_features value)))
+   (fun change => if feature_changed F.feature_compaction change then true else compaction_tasks_changed change tt);
+ feature_field "title_settings" F.feature_title_settings Selvedge.Features.Observation.title_settings_json;
+ feature_field "works" F.feature_works (fun works => JArray (indexed Features.work_json 0 works));
+ feature_field "graphs" F.feature_graphs (fun graphs => JArray (Features.present_values graph_snapshot graphs));
+ PublicationField "board" Selvedge.Features.Observation.board_json_in_world board_metadata_changed;
+ PublicationField "card_save_facts" card_save_facts
+   (fun change => board_metadata_changed change || catalog_changed change);
+ PublicationField "workflows" Workflow.definitions_json (feature_changed F.feature_workflows);
+ PublicationField "workflow_instances" Workflow.instances_json (fun _ => false);
+ PublicationField "ticket_workflows" Workflow.ticket_bindings_json
+   (fun change => feature_changed F.feature_ticket_instances change || feature_changed F.feature_ticket_workflows change);
+ feature_field "worktrees" F.feature_worktrees (fun trees => JArray (map Features.worktree_json trees));
+ feature_field "remote" F.feature_remote Features.remote_json].
 
-Definition compaction_task_dependencies value :=
- map fst (Selvedge.Features.CompactionTypes.maintenance_entries
-  (Selvedge.Features.Domain.feature_compaction (world_features value))).
+Definition project_field value (projection : publication_field) :=
+ (publication_name projection, publication_read projection value).
+Definition select_publication (keep : publication_field -> bool) value :=
+ map (project_field value) (filter keep live_publication_projections).
+
+Definition compaction_task_index := reuse_observation
+ (fun entries : list (N * CompactionTypes.entry) => identity_set (map fst entries)).
+Definition compaction_tasks_affected value impact :=
+ match changed_task_rows impact with
+ | [] => false
+ | rows =>
+   let observed := compaction_task_index (CompactionTypes.maintenance_entries
+     (F.feature_compaction (world_features value))) in
+   existsb (fun row => affected observed (changed_row_id row)) rows
+ end.
 
 Definition live_publication_fields (selected : string -> bool) (value : world) :=
- map (project_field value) (filter (fun projection => selected (fst projection)) live_publication_projections).
+ select_publication (fun projection => selected (publication_name projection)) value.
 
 Theorem live_publication_fields_select_exactly selected value :
  live_publication_fields selected value =
  filter (fun field => selected (fst field)) (live_publication_fields (fun _ => true) value).
 Proof.
- unfold live_publication_fields.
+ unfold live_publication_fields, select_publication.
  generalize live_publication_projections as projections.
- induction projections as [|[key project] rest IH]; cbn [filter map fst]; [reflexivity|].
- unfold project_field at 2. cbn [fst snd].
+ induction projections as [|[key project affected] rest IH]; cbn [filter map publication_name]; [reflexivity|].
+ unfold project_field at 2. cbn [fst publication_name publication_read].
  destruct (selected key); cbn [map]; now rewrite IH.
 Qed.
 
@@ -234,9 +341,81 @@ Definition shared_publication_fields selected (catalog_changed projects_changed 
  live_publication_fields selected value
  ++ (if catalog_changed then catalog_publication_fields value else [])
  ++ (if projects_changed then project_publication_fields value else []).
-Definition shared_publication selected catalog_changed projects_changed value :=
- JObject (shared_publication_fields selected catalog_changed projects_changed value).
+Definition shared_publication_patch before after board catalog compaction :=
+ let change := PublicationChange before after board catalog compaction in
+ JObject (select_publication (fun projection => publication_affected projection change) after ++
+   (if catalog then catalog_publication_fields after else [])).
 Definition publication_project task := settings_project (task_current_settings task).
+Definition add_optional {A} (optional : option A) (rest : list A) :=
+ match optional with Some value => value::rest | None => rest end.
+Definition project_affected_by_task (row : IndexedRegistry.difference task) :=
+ let prior := match IndexedRegistry.difference_before _ row with
+   | Some task => publication_project task | None => None end in
+ let current := publication_project (IndexedRegistry.difference_after _ row) in
+ if Workspace.same_resource prior current then [] else add_optional prior (add_optional current []).
+Definition task_card_dependents current row := BoardFacts.linked_card_ids (changed_row_id row) current.
+Definition active_task_changed (row : IndexedRegistry.difference task) :=
+ match IndexedRegistry.difference_before _ row with
+ | Some previous => xorb (task_busy previous) (task_busy (IndexedRegistry.difference_after _ row))
+ | None => true end.
+Definition linked_profile_changes before after card_edits task_edits :=
+ let edited_cards := flat_map (fun edit =>
+   add_optional (BoardFacts.linked_card_profile (IndexedRegistry.difference_after _ edit))
+   (add_optional (match IndexedRegistry.difference_before _ edit with
+     | Some card => BoardFacts.linked_card_profile card | None => None end) [])) card_edits in
+ let activity := flat_map (fun row => flat_map (fun card =>
+   add_optional (match IndexedRegistry.lookup card (BoardFacts.rows after) with
+     | Some candidate => BoardFacts.linked_card_profile candidate | None => None end) [])
+   (task_card_dependents after row)) (filter active_task_changed task_edits) in
+ let profiles := fold_left (fun set name => IndexedRegistry.Slots.add (DependencyIndex.text_address name) name set)
+   (edited_cards ++ activity) (IndexedRegistry.Slots.empty string) in
+ filter (fun name =>
+   let owner := F.ProfileOwner name in
+   xorb (BoardFacts.has_active_card owner before) (BoardFacts.has_active_card owner after))
+   (map snd (IndexedRegistry.Slots.elements profiles)).
+
+Definition board_metadata_affected before after :=
+ let board value := BoardFacts.registry value in
+ let old := board before in let current := board after in
+ negb (Bool.eqb (F.board_automatic old) (F.board_automatic current) &&
+   String.eqb (F.board_draft_profile old) (F.board_draft_profile current) &&
+   shared_value (F.board_order old) (F.board_order current)).
+Definition instance_rows value := ScopedRegistry.rows (F.feature_instances (world_features value)).
+Definition instance_affected_card (edit : IndexedRegistry.difference Workflow.execution) :=
+ WorkflowTypes.instance_card (IndexedRegistry.difference_after _ edit).
+Record commit_impact := CommitImpact {
+ task_changes : task_impact;
+ project_changes : list (IndexedRegistry.difference project);
+ card_changes : list (IndexedRegistry.difference (option F.card));
+ instance_changes : list (IndexedRegistry.difference Workflow.execution);
+ publish_projects : list N;
+ publish_cards : list N;
+ publish_instances : list N;
+ publish_shared : unit -> json
+}.
+Definition commit_publication (same_task : task -> task -> bool) (before after : world) : option commit_impact :=
+ let changes := fun A => @IndexedRegistry.changes A shared_value shared_value in
+ match commit_task_impact same_task before after,
+       changes _ (ProjectRegistry.rows (world_project_registry before)) (ProjectRegistry.rows (world_project_registry after)),
+       changes _ (BoardFacts.rows before) (BoardFacts.rows after),
+       changes _ (instance_rows before) (instance_rows after) with
+ | Some tasks, Some projects, Some cards, Some instances =>
+   let changed := changed_task_rows tasks in
+   let board_changed := board_metadata_affected before after in
+   let catalog_changed := negb (shared_value (world_environment before) (world_environment after)) in
+   let affected_cards := if board_changed then [] else identities
+     (map (IndexedRegistry.difference_id _) cards ++ flat_map (fun edit => add_optional (instance_affected_card edit) []) instances ++
+      flat_map (task_card_dependents after) changed ++
+      flat_map (fun name => BoardFacts.unlinked_card_ids name after) (linked_profile_changes before after cards changed)) in
+   Some (CommitImpact tasks projects cards instances
+     (identities (map (IndexedRegistry.difference_id _) projects ++ flat_map project_affected_by_task changed))
+     affected_cards
+     (identities (map (IndexedRegistry.difference_id _) instances ++
+        flat_map (fun row => Workflow.task_instances (changed_row_id row) after) changed))
+     (fun _ => shared_publication_patch before after board_changed catalog_changed
+       (fun _ => compaction_tasks_affected after tasks)))
+ | _,_,_,_ => None
+ end.
 Definition world_json (value : world) :=
  JObject (("tasks", JArray (indexed (fun id task => task_snapshot_in_world id task value) 0 (world_tasks value)))
    :: shared_publication_fields (fun _ => true) true true value).

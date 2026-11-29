@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Kernel, isKernelInputRejection } from './kernel.mjs';
 import { integer } from './codec.mjs';
 import { durableDirectory } from './control-records.mjs';
-import { applyProgramUpdates, indexProgramCollections, indexProgramTasks } from './public/program-updates.mjs';
+import { applyProgramUpdates, indexProgram } from './public/program-updates.mjs';
 
 const retainedProgramUpdates = 16;
 
@@ -169,7 +169,7 @@ export class Journal extends EventEmitter {
         const { program, storage } = await journal.#kernel.loadState(null);
         journal.namespace = randomBytes(16).toString('hex');
         journal.sequence = 0;
-        journal.program = indexProgramCollections(indexProgramTasks(program));
+        journal.program = indexProgram(program);
         journal.#database.exec(schema);
         journal.#database.prepare('INSERT INTO state VALUES (1, ?, ?, 0)').run(journal.namespace, storage.schema);
         writeStateSections(journal.#database, storage.shared);
@@ -183,7 +183,7 @@ export class Journal extends EventEmitter {
         // Read the final committed records after ownership transfers.
         const { program } = await journal.#kernel.loadState(state);
         Object.assign(journal, { namespace: state.namespace, sequence: state.sequence,
-          program: indexProgramCollections(indexProgramTasks(program)) });
+          program: indexProgram(program) });
       }
       await chmod(filename, 0o600);
       journal.#database.exec('COMMIT; PRAGMA journal_mode=WAL');
@@ -208,7 +208,7 @@ export class Journal extends EventEmitter {
     const result = this.#tail.then(async () => {
       // DEFENSE: A browser can cancel a stale observation before its turn in the journal.
       signal?.throwIfAborted();
-      // DEFENSE: A failed prior commit leaves no authoritative world for a read-only assessment.
+      // DEFENSE: A failed SQLite commit can leave the durable state unknown until reopen.
       if (this.#failure) throw this.#failure;
       const request = this.#kernel.assess(candidate);
       try { return (await request).value; }
@@ -224,7 +224,7 @@ export class Journal extends EventEmitter {
     // DEFENSE: Requests already in flight at shutdown can still reach the journal.
     if (this.#closing) return Promise.reject(rejected(new Error('Journal is closed'), 'rejected'));
     const result = this.#tail.then(async () => {
-      // DEFENSE: A prior SQLite/Worker failure leaves the in-memory world ahead of durable storage; never execute another input.
+      // DEFENSE: After a SQLite/Worker failure the service must reopen before resuming external work.
       if (this.#failure) throw this.#failure;
       const observedAt = Date.now();
       let response;
@@ -241,7 +241,6 @@ export class Journal extends EventEmitter {
         if (isKernelInputRejection(error)) {
           rejected(error, 'rejected');
         } else this.#poison(error);
-        // No journal write has started, including when the Worker failed after advancing its private world.
         throw error;
       }
       if (!response.value.durable) {
@@ -310,6 +309,7 @@ export class Journal extends EventEmitter {
         this.#poison(error, committing ? 'unknown' : 'rejected');
         throw error;
       }
+      this.#kernel.acknowledgeCommit();
       this.program = program;
       this.sequence = sequence;
       this.#programUpdates.push(response.programUpdate);

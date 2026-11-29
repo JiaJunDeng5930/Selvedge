@@ -166,7 +166,7 @@ Proof.
  rewrite NoProject, Parsed, NoObservation, Explicit.
  unfold WorkspaceBinding.select_bound_workspace; rewrite Reference, Owned, Intersects, Inside.
  unfold WorkspaceBinding.normalize_settings, WorkspaceBinding.resolve;
- cbn beta iota zeta delta [option_map settings_resource].
+ cbn beta iota zeta delta [option_map settings_resource WorkspaceBinding.set_resource].
  rewrite Owned, Cloud; eexists; repeat split; reflexivity.
 Qed.
 

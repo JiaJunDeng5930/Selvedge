@@ -198,7 +198,8 @@ producers use those event names as strings. The host sends an `event` request:
 ```
 
 Payloads above are abbreviated. Ordinary completion payloads also identify the
-original requested call and the authorized effective call when available. A child
+original requested call and the authorized effective call recorded before that
+completion. A child
 fork return has `origin: "fork_return"`; it is not a second dispatch of its
 parent's command. Birth markers prevent inherited history from being emitted as
 new occurrences. Running-operation announcements are not final completions; a

@@ -27,6 +27,7 @@ Definition history_item item : outcome (list json) :=
   | Some HistoryRole.Delegation => Accepted []
   | Some HistoryRole.Data => history_data item
   | Some HistoryRole.Monitored => history_data item
+  | Some HistoryRole.Inherited => history_data item
   | Some HistoryRole.Context =>
     match str item "type" with
     | "environment_notice" => Accepted [message "developer" (get item "content")]

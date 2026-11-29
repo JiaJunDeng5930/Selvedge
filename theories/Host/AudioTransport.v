@@ -28,22 +28,6 @@ Definition primitive_packet effect := match effect with
   | Emit event => Variant.pack ModelResultDeclarations.audio_transport_emit [!event!]
   | Close => Variant.pack ModelResultDeclarations.audio_transport_close [!!] end.
 Definition primitive_json effect := Variant.encode_packet (primitive_packet effect).
-Definition primitive_of source := let kind := str source "type" in
-  if String.eqb kind "connect" then Connect (num source "attempt")
-  else if String.eqb kind "retry" then Retry (num source "attempt") (num source "delay")
-  else if String.eqb kind "ready" then Ready
-  else if String.eqb kind "close" then Close else Emit (get source "event").
-Definition state_json s := JObject [("connection",AudioConnection.state_json (connection s));
-  ("stream",AudioState.stream_json (stream s));("phase",JString (match phase s with Live=>"live" | Draining=>"draining" | Retired=>"retired" | Closed=>"closed" end));
-  ("waiting",JArray (map primitive_json (waiting s)));("active",match active s with None=>JNull | Some (token,effect)=>JObject [("token",number token);("effect",primitive_json effect)] end);
-  ("serial",number (serial s))].
-Definition state_of source := TransportState (AudioConnection.state_of (get source "connection"))
-  (AudioState.stream_of (get source "stream"))
-  (if String.eqb (str source "phase") "closed" then Closed else if String.eqb (str source "phase") "retired" then Retired
-    else if String.eqb (str source "phase") "draining" then Draining else Live)
-  (map primitive_of (items (get source "waiting")))
-  (if equal (get source "active") JNull then None else Some (num (get source "active") "token",primitive_of (get (get source "active") "effect")))
-  (num source "serial").
 Definition initial source := TransportState AudioConnection.initial (AudioState.stream_initial source) Live [Connect 0] None 0.
 Definition begin (s : transport_state) : transport_state * list json :=
   match active s, waiting s with

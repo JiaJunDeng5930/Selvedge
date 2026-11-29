@@ -10,7 +10,7 @@ From Selvedge.Programming Require Import FeatureRequest.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Features Require Import Domain State Observation Titles Worktree BoardFacts.
 From Selvedge.Features Require Import BoardParameters BoardDrafting.
-From Selvedge.Programming Require CardScope.
+From Selvedge.Features Require CardScope.
 Module BD := BoardDrafting.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.

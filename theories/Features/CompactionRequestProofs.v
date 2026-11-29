@@ -1,11 +1,12 @@
 From Stdlib Require Import String List Bool NArith Lia.
-From Selvedge.Programming Require TaskScope.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Foundation Require Import Json Registry RegistryProofs.
 From Selvedge.Foundation Require Import ComparisonProofs JsonObjectsProofs.
 From Selvedge.Programming Require ArgumentDeclarationProofs Arguments.
 From Selvedge.Programming Require Import OptionObservationProofs ReceiverProofs.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import FeatureRequest TaskScopeProofs.
+From Selvedge.Programming Require Import FeatureRequest.
+From Selvedge.Kernel Require Import TaskScopeProofs.
 From Selvedge.Features Require Import CompactionRequest.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
@@ -120,7 +121,7 @@ Theorem maintenance_context_installs_its_exact_continuation :
  let issued := S.maintenance_observe request in
  find_task owner (decision_world issued) =
    Some (with_activity (ObservingContext ticket (List.length (task_history current)) continuation) current) /\
- decision_effects issued = [ObserveContext owner ticket current].
+ decision_effects issued = [ObserveContext owner ticket (ModelRequest.Source.read current)].
 Proof.
  intros before request; cbn zeta.
  unfold S.maintenance_observe. cbn [allocate_identity next_identity decision_world decision_effects accept].
@@ -139,7 +140,7 @@ Theorem maintenance_observation_uses_the_current_task : forall before
  S.maintenance_prefix_ready purpose (task_history (TaskScope.selected reference)) = true ->
  exists request, S.maintenance_context_selected reference purpose entry = Some request /\
    decision_effects (S.maintenance_observe request) =
-     [ObserveContext (TaskScope.owner reference) (world_next_ticket before) (TaskScope.selected reference)].
+     [ObserveContext (TaskScope.owner reference) (world_next_ticket before) (ModelRequest.Source.read (TaskScope.selected reference))].
 Proof.
  intros before reference purpose entry Allowed Closed.
  unfold S.maintenance_context_selected,S.boolean_admission.

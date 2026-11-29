@@ -50,7 +50,7 @@ Theorem matching_side_model_capture_uses_full_history : forall value request cur
  task_activity current = AskingModel (ModelRequest.ticket request) callable mode ->
  Dispatch.capture_request (RequestModel request) value =
  (put_task (ModelRequest.owner request) (with_model_cursor (List.length (task_history current)) current) value,
-  RequestModel (ModelRequest.with_history (task_history current) request)).
+  RequestModel (ModelRequest.capture_history current request)).
 Proof.
  intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl.
 Qed.
@@ -60,7 +60,7 @@ Theorem matching_side_reasoning_capture_uses_full_history : forall value id tick
  task_activity current = EvaluatingReasoning ticket source_length ->
  Dispatch.capture_request (RequestReasoning id ticket original) value =
  (put_task id (with_activity (EvaluatingReasoning ticket (List.length (task_history current))) current) value,
-  RequestReasoning id ticket (with_history (task_history current) original)).
+  RequestReasoning id ticket (ModelRequest.Source.refresh original current)).
 Proof.
  intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl.
 Qed.

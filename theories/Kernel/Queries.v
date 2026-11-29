@@ -6,6 +6,7 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Kernel Require Import Numbers Domain Codec Commands Context State Observation NativeTools Limits Search Pagination.
 From Selvedge.Generated Require Import Commands.
+From Selvedge.Kernel Require HistoryReferences.
 From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 Open Scope string_scope.
@@ -19,7 +20,7 @@ Definition read_task (id after : N) (size : Pagination.size Pagination.history_l
    if N.leb after length then
    State.success (JObject [("task", Publication.task_summary id task (world_features value));
     ("after", number after); ("cursor", number length); ("has_more", JBool (N.ltb (after+limit)%N length));
-    ("messages", JArray (map (public_message_json id) (firstn (N.to_nat limit) (skipn (N.to_nat after) (task_history task)))))])
+    ("messages", JArray (map (HistoryReferences.public_message value id) (firstn (N.to_nat limit) (skipn (N.to_nat after) (task_history task)))))])
    else State.failure "invalid_page" "History cursor exceeds the current history"
  end.
 
@@ -31,7 +32,7 @@ Definition read_audio_context (id : N) (value : world) :=
    let cursor := List.length history in
    let recent := skipn (cursor - N.to_nat Pagination.history_limit) history in
    State.success (JObject [("cursor",number (N.of_nat cursor));
-     ("messages",JArray (map (public_message_json id) recent))])
+     ("messages",JArray (map (HistoryReferences.public_message value id) recent))])
  end.
 
 Definition audio_history_input : InputRoute.t (world -> bool * bool * decision) :=
@@ -45,7 +46,7 @@ Theorem audio_history_reads_one_task id value task :
  let history := task_history task in
  let cursor := List.length history in
  read_audio_context id value = State.success (JObject [("cursor",number (N.of_nat cursor));
-   ("messages",JArray (map (public_message_json id)
+   ("messages",JArray (map (HistoryReferences.public_message value id)
      (skipn (cursor - N.to_nat Pagination.history_limit) history))) ]).
 Proof. intros found; unfold read_audio_context; now rewrite found. Qed.
 Definition describe := JObject [

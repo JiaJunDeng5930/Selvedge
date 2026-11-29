@@ -1,8 +1,8 @@
 From Stdlib Require Import List Bool NArith.
-From Selvedge.Programming Require TaskChange.
+From Selvedge.Kernel Require TaskChange.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Kernel Require Import Domain State TaskWake.
-From Selvedge.Programming Require Import TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskChangeProofs.
 Import ListNotations.
 
 Lemma promotion_retains_history : forall current,

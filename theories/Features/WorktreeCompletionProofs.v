@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskResult TaskScope.
+From Selvedge.Kernel Require TaskResult TaskScope.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.

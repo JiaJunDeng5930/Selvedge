@@ -6,7 +6,8 @@ From Selvedge.Kernel Require Import Numbers Domain State Codec Tasks CommandExec
 From Selvedge.Features Require Import WorkflowTypes TaskGraph TaskGraphDeclarations Work Worktree Board BoardFacts.
 From Selvedge.Features Require Domain Observation BoardClock.
 Module F := Selvedge.Features.Domain.
-From Selvedge.Programming Require CommandResult DecisionComposition CardScope.
+From Selvedge.Programming Require CommandResult DecisionComposition.
+From Selvedge.Features Require CardScope.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Generated Require Commands.
 Import ListNotations.
@@ -295,7 +296,7 @@ Definition service_path instance_id (p : path) : DecisionComposition.step := fun
  end.
 
 Definition notice := [TextPart "Choose an outgoing connection using choose_workflow_connection before giving the final answer. Then send the final answer again."].
-Definition settle_path before instance_id (p : path) : DecisionComposition.step := fun v _ =>
+Definition settle_path before (answers : option (N * list string)) instance_id (p : path) : DecisionComposition.step := fun v _ =>
  let unchanged := DecisionComposition.Update v [] in
  match lookup_instance instance_id v, path_value p with
  | Some i, Executing input task choice =>
@@ -303,8 +304,10 @@ Definition settle_path before instance_id (p : path) : DecisionComposition.step 
    let block detail := save (replace_path (path_id p) (Blocked input detail) i) in
    match find_task task before, find_task task v with
    | Some previous, Some current =>
-     let added := skipn (List.length (task_history previous)) (task_history current) in
-     match TaskGraph.new_outputs before task current with
+     let final := match answers with
+       | Some (owner,output) => if N.eqb owner task then output else []
+       | None => [] end in
+     match final with
      | first :: rest =>
        let answer := [TextPart (String.concat "
 " (first :: rest))] in
@@ -321,6 +324,7 @@ Definition settle_path before instance_id (p : path) : DecisionComposition.step 
          end
        end
      | [] =>
+       let added := skipn (List.length (task_history previous)) (task_history current) in
        if task_archived current || existsb (fun entry => match entry with FailureMessage _ => true | _ => false end) added
        then block "Task execution failed before it reached the next connection."
        else if existsb (fun entry => match entry with UserMessage _ => true | _ => false end) added
@@ -374,10 +378,10 @@ Definition changed_instances before v := DependencyIndex.changed_ids
  (ScopedRegistry.rows (instance_registry before)) (ScopedRegistry.rows (instance_registry v)).
 Definition depends_on tasks target :=
  match target with Some id => existsb (N.eqb id) tasks | None => false end.
-Definition settle before : DecisionComposition.step := fun v effects =>
+Definition settle before answers : DecisionComposition.step := fun v effects =>
  let tasks := changed_tasks before v in
  for_paths (flat_map (fun id => task_instances id v) tasks)
-   (fun _ p => depends_on tasks (awaited_task p)) (settle_path before) v effects.
+   (fun _ p => depends_on tasks (awaited_task p)) (settle_path before answers) v effects.
 Definition service before (continue : bool) : DecisionComposition.step := fun v effects =>
  let tasks := changed_tasks before v in
  let dependencies := dependencies_for v in
@@ -392,8 +396,8 @@ Definition synchronize before : DecisionComposition.step :=
  fold_left (fun current key => match lookup_instance key current with
    | Some i => sync_ticket key i current | None => current end)
    (changed_instances before v) v).
-Definition after_transition before continue :=
- DecisionComposition.and_then (settle before)
+Definition after_transition before answers continue :=
+ DecisionComposition.and_then (settle before answers)
   (DecisionComposition.and_then (service before continue) (synchronize before)).
 
 Definition launch_result id := JObject [("instance_id", number id)].

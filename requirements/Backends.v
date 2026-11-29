@@ -3,6 +3,9 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import ContextSelection.
 From Selvedge.Adapters Require Import Common ProviderCatalog BackendRequests Api.
 From Selvedge.Programming Require Import AdapterResult.
+From Selvedge.Adapters Require BackendHistory.
+Export BackendHistory(inherited_open_call_retains_its_provider_pair,
+  inherited_published_operation_is_history_data).
 
 (** * Requests retain their admitted account and durable response
 

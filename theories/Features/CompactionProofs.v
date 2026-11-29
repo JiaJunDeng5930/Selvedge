@@ -1,7 +1,8 @@
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith Lia.
-From Selvedge.Programming Require CommandResult DecisionComposition TaskResult TaskScope.
+From Selvedge.Programming Require CommandResult DecisionComposition.
+From Selvedge.Kernel Require TaskResult TaskScope.
 From Selvedge.Kernel Require TicketedRequest.
 From Selvedge.Foundation Require Import Json JsonObjectsProofs Registry RegistryProofs.
 From Selvedge.Programming Require Import OptionObservationProofs CompletionProofs.
@@ -10,7 +11,8 @@ From Selvedge.Generated Require Import Commands.
 From Selvedge.Kernel Require Import Numbers Domain Codec State LifecycleProofs.
 From Selvedge.Programming Require Import ProtocolProofs.
 From Selvedge.Kernel Require Import ContextSelection ContextSelectionProofs Tasks Reasoning Recovery CompactionPlan CompactionPlanProofs.
-From Selvedge.Programming Require Import FeatureRequestProofs TaskScopeProofs.
+From Selvedge.Programming Require Import FeatureRequestProofs.
+From Selvedge.Kernel Require Import TaskScopeProofs.
 From Selvedge.Kernel Require Import ScopedRequestProofs.
 From Selvedge.Features Require Import CompactionTypes CompactionCodec Compaction CompactionRequestProofs.
 Module R := CompactionRequest.
@@ -188,7 +190,7 @@ Theorem manual_compaction_captures_context_before_any_summary_request :
  A.job_pending (entry_job entry) = false ->
  CommandResult.change_effects (A.manual_change target) =
  (map K.MaintainContext (A.cancellations id entry) ++
-  [K.ObserveContext id (K.world_next_ticket value) current])%list.
+  [K.ObserveContext id (K.world_next_ticket value) (ModelRequest.Source.read current)])%list.
 Proof.
  intros value target entry; cbn zeta; intros ObserveAllowed Closed Entry Ready.
  destruct (maintenance_observation_uses_the_current_task value target
@@ -313,7 +315,7 @@ Theorem a_closed_manual_wait_starts_a_fresh_context_read :
  A.relevant input current before = true ->
  ContextSelection.closed_prefix (task_history current) = true ->
  exists result, A.synchronize id current before = Some result /\
- K.decision_effects result = [K.ObserveContext id (K.world_next_ticket before) current].
+ K.decision_effects result = [K.ObserveContext id (K.world_next_ticket before) (ModelRequest.Source.read current)].
 Proof.
  intros id current before input entry operations phase Found Lifecycle Phase Available Entry Job Unobserved Relevant Closed.
  destruct (selecting_an_existing_task_retains_its_key id before current Found)
@@ -598,7 +600,7 @@ Qed.
 Theorem captured_images_select_structured_summary :
  forall id task input purpose target scope tokens entry value observed image,
  In observed (captured_history input) -> In image (History.message_images observed) ->
- let messages := ContextSelection.history_json id (captured_history input) in
+ let messages := Selvedge.Kernel.HistoryReferences.model_history value id (captured_history input) in
  A.start id task input purpose target scope tokens entry value =
  A.dispatch_compact id task input purpose
    (Selvedge.Kernel.Compaction.CompactionState

@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require Import TaskResultProofs.
-From Selvedge.Programming Require TaskChange TaskChangeProofs TaskResult.
+From Selvedge.Kernel Require Import TaskResultProofs.
+From Selvedge.Kernel Require TaskChange TaskChangeProofs TaskResult.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Selvedge.Kernel Require Import TaskWakeProofs.

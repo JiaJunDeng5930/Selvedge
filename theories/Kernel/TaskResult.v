@@ -1,6 +1,6 @@
 From Stdlib Require Import List NArith.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskChange.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
 From Selvedge.Kernel Require TaskWake.
 Import ListNotations.
 Open Scope list_scope.

@@ -5,6 +5,10 @@ a task graph routes replies between Tasks; a board card represents planned work;
 a generated title names a card or conversation. Linking two concepts does not
 transfer their identity or give them a shared lifecycle.
 
+[CardScope](CardScope.v) selects a board card from the current world.
+[CardScopeProofs](CardScopeProofs.v) proves that edits using this selection
+refuse a stale revision before running the proposed change.
+
 ## Work ownership and shared source
 
 [Work.v](Work.v) resolves a Task's Work through its explicit association and

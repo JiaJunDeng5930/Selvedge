@@ -74,11 +74,11 @@ Proof.
  eapply canonical_selection_is_supported; exact Selected.
 Qed.
 
-Theorem captured_history_cannot_reselect_the_model : forall history request,
- supported_by_profile (ModelRequest.model (ModelRequest.selection request))
-   (task_current_profile (ModelRequest.context_task (ModelRequest.with_history history request))).
+Theorem captured_history_cannot_reselect_the_model : forall observed request,
+ let captured := ModelRequest.capture_history observed request in
+ supported_by_profile (ModelRequest.model (ModelRequest.selection captured))
+   (task_current_profile (ModelRequest.origin captured)).
 Proof.
- intros history [owner source choice ticket callable mode original scope reserve].
- change (supported_by_profile (ModelRequest.model choice) (task_current_profile (ModelRequest.base choice))).
- apply every_frozen_model_is_supported_by_its_frozen_profile.
+ intros observed [owner source [model remaining Selected] ticket callable mode original scope reserve].
+ eapply canonical_selection_is_supported; exact Selected.
 Qed.

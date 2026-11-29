@@ -1,8 +1,8 @@
 From Stdlib Require Import String List NArith Bool.
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Numbers Domain State.
-From Selvedge.Programming Require Import TaskChange.
+From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import Tasks.
 From Selvedge.Kernel Require Import OperationEvent.
 Import ListNotations.

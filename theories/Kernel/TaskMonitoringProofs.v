@@ -1,22 +1,54 @@
-From Stdlib Require Import String List Bool NArith.
-From Selvedge.Kernel Require Import Domain Conversation TaskMonitoring TaskWake.
+From Stdlib Require Import String List Bool NArith PeanoNat Lia.
+From Selvedge.Kernel Require Import Domain State Conversation TaskMonitoring TaskWake.
+From Selvedge.Kernel Require HistoryReferences.
 From Selvedge.Kernel Require Runnable.
-From Selvedge.Programming Require Import TaskChange TaskResult.
+From Selvedge.Kernel Require Import TaskChange TaskResult.
 Import ListNotations.
 
-Theorem monitoring_preserves_actual_assistant_output source item delivered :
- monitored_message source item = Some delivered ->
- exists origin text phase, delivered = MonitoredOutput origin text /\
+Theorem monitoring_preserves_actual_assistant_output value source task position item output delivered :
+ find_task source value = Some task ->
+ nth_error (task_history task) position = Some item ->
+ authored_output source item = Some output ->
+ monitored_message (OutputReference source position, output) = Some delivered ->
+ exists origin text phase, delivered = MonitoredOutput (OutputReference source position) /\
+ HistoryReferences.resolve value (OutputReference source position) = Some (origin,text) /\
  assistant_output item = Some (origin,text) /\ origin_assistant_phase origin = Some phase /\
  origin_producer origin = source.
 Proof.
- unfold monitored_message.
+ intros Found Located Authored.
+ assert (Resolved : HistoryReferences.resolve value (OutputReference source position) = Some output).
+ { unfold HistoryReferences.resolve. cbn. now rewrite Found, Located. }
+ unfold authored_output in Authored.
  destruct (assistant_output item) as [[origin text]|] eqn:Output; [|discriminate].
- destruct (origin_assistant_phase origin) as [phase|] eqn:Phase; [|discriminate].
  destruct (N.eqb source (origin_producer origin) && negb (String.eqb text ""%string)) eqn:Owned; [|discriminate].
+ inversion Authored; subst output.
+ unfold monitored_message.
+ destruct (origin_assistant_phase origin) as [phase|] eqn:Phase; [|discriminate].
  intro Delivered; inversion Delivered; subst.
  apply andb_true_iff in Owned as [Source _]. apply N.eqb_eq in Source.
  exists origin, text, phase. repeat split; auto.
+Qed.
+
+Theorem output_batch_references_the_original_offsets : forall source position items reference output,
+ In (reference,output) (authored_outputs source position items) ->
+ exists offset item,
+ reference = OutputReference source (position + offset) /\
+ nth_error items offset = Some item /\ authored_output source item = Some output.
+Proof.
+ intros source position items. revert position.
+ induction items as [|item rest IH]; intros position reference output Included; [inversion Included|].
+ cbn [authored_outputs] in Included.
+ destruct (authored_output source item) as [current|] eqn:Authored.
+ - destruct Included as [Here|Later].
+   + inversion Here; subst. exists 0%nat,item. rewrite Nat.add_0_r. repeat split; assumption || reflexivity.
+   + destruct (IH _ _ _ Later) as [offset [entry [Reference [At Body]]]].
+     exists (S offset),entry. split.
+     * rewrite Reference. f_equal. lia.
+     * now split.
+ - destruct (IH _ _ _ Included) as [offset [entry [Reference [At Body]]]].
+   exists (S offset),entry. split.
+   + rewrite Reference. f_equal. lia.
+   + now split.
 Qed.
 
 Theorem a_wait_cannot_suspend_with_unseen_input invocation remaining task :

@@ -6,7 +6,7 @@ import { shellQuote } from './cloud-environments.mjs';
 import { readControlRecord, writeControlRecord as saveReceipt, durableDirectory } from './control-records.mjs';
 import { canonicalWorkspace } from './sandbox.mjs';
 import { snapshotWorkspaceGuidance } from './project.mjs';
-import { boundary } from './public/model-boundary.mjs';
+import { boundary, localResource } from './public/model-boundary.mjs';
 import { runLocalResourceController } from './resource-runtime.ts';
 
 const execute = promisify(execFile);
@@ -128,13 +128,10 @@ function failure(effect, error, root) {
 
 const control = (operation, source) => boundary(`control.resource.${operation}`, source);
 
-async function runLocalResource(plan, files, operations) {
-  return runLocalResourceController(plan, (state, observation) => control('step', { state, observation }), {
+async function runLocalResource(input, files, operations) {
+  return runLocalResourceController(localResource(input), {
     ...operations,
-    async persist(state) {
-      const receipt = boundary('effect.worktree_receipt_encode', { state });
-      await saveReceipt(files.receipt, receipt);
-    },
+    persist: receipt => saveReceipt(files.receipt, receipt),
   });
 }
 
@@ -217,7 +214,7 @@ export async function createManagedWorktree(effect, { home, limits, signal, work
     const untracked = (await git(repository, ['ls-files', '--others', '--exclude-standard', '-z'], { signal })).split('\0').filter(Boolean);
     const receipt = { task_id: effect.task_id, source_root: effect.source_root, root,
       workspace: { roots: [root], primary_root: root } };
-    const result = await runLocalResource(control('local', { operation: 'create', receipt }), files, {
+    const result = await runLocalResource({ operation: 'create', receipt }, files, {
       ...localOwnership(files, () => { root = null; }),
       async local_reserve() {
         await mkdir(root, { mode: 0o700 });
@@ -269,7 +266,7 @@ export async function archiveManagedWorktree(effect, { home, signal, worktreeNam
     const files = await locations(home, effect.task_id, worktreeNamespace);
     boundary('effect.worktree_path', { operation: 'archive', files, root: effect.root });
     const receipt = await readReceipt(files, effect.task_id, effect.source_root);
-    const result = await runLocalResource(control('local', { operation: 'archive', receipt }), files, {
+    const result = await runLocalResource({ operation: 'archive', receipt }, files, {
       ...localOwnership(files),
       async local_archive(state) {
         let currentRoot = effect.root;
@@ -302,7 +299,7 @@ export async function reconcileManagedWorktree(entry, { home, limits, worktreeNa
     const files = await locations(home, entry.task_id, worktreeNamespace);
     root = creating ? files.active : entry.root;
     const receipt = await readReceipt(files, entry.task_id, entry.source_root);
-    const result = await runLocalResource(control('local', { operation: 'recover', receipt, creating }), files, {
+    const result = await runLocalResource({ operation: 'recover', receipt, creating }, files, {
       ...localOwnership(files),
       async local_observe(state) {
         let observedRoot = state.root;

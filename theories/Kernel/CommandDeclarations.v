@@ -9,6 +9,12 @@ Open Scope string_scope.
     declaration interpreter accepts the selected declarations explicitly. *)
 Definition declaration_for (name : string) := find (fun declaration =>
  String.eqb name (wire_name (declared_wire declaration))) Commands.command_declarations.
+
+Definition read_only name :=
+ match option_map declared_owner (declaration_for name) with
+ | Some (KernelQuery | WorkQuery | BoardQuery | TaskGraphQuery | WorktreeQuery |
+         RemoteQuery | ChatgptQuery | TitleQuery) => true
+ | _ => false end.
 Definition refine_argument (observed : bool) (name : string) (argument : argument_spec) :=
  match declaration_for name with
  | Some declaration => match find (fun field =>

@@ -8,15 +8,14 @@ Import ListNotations.
 Open Scope string_scope.
 Open Scope N_scope.
 
-Definition state_packet s := match s with
+Definition status_packet s := match s with
  | Stopped g => Variant.pack remote_stopped [!g!]
- | Connecting g tries => Variant.pack remote_connecting [!g;tries!]
- | Negotiating g tries => Variant.pack remote_negotiating [!g;tries!]
- | Online g last => Variant.pack remote_online [!g;last!]
- | Retrying g tries deadline => Variant.pack remote_retrying [!g;tries;deadline!]
+ | Connecting g _ => Variant.pack remote_connecting [!g!]
+ | Negotiating g _ => Variant.pack remote_negotiating [!g!]
+ | Online g _ => Variant.pack remote_online [!g!]
+ | Retrying g _ deadline => Variant.pack remote_retrying [!g;deadline!]
  | AuthenticationFailed g => Variant.pack remote_auth_failed [!g!] end.
-Definition state_json s := Variant.encode_packet (state_packet s).
-Definition state_of := Variant.decode_cases remote_state_decoders.
+Definition status_json s := Variant.encode_packet (status_packet s).
 Definition action_packet action := match action with
  | Connect n => Variant.pack remote_connect [!n!]
  | SendHello => Variant.pack remote_send_hello [!!]
@@ -29,15 +28,15 @@ Definition action_json action := Variant.encode_packet (action_packet action).
 Definition observation_of := Variant.decode_cases remote_observation_decoders.
 Definition settings_of source := Settings (num source "retry_base") (num source "retry_max")
  (num source "heartbeat") (num source "heartbeat_timeout").
-Definition call operation source :=
- if String.eqb operation "control.remote.transport_initial" then success (state_json initial)
- else match state_of (get source "state") with
- | None => type_error "Invalid remote transport state"
- | Some state =>
-   if String.eqb operation "control.remote.transport_running" then success (JBool (running state))
-   else if String.eqb operation "control.remote.transport" then
-     match observation_of (get source "observation") with None => type_error "Invalid remote transport observation"
-     | Some observation => let '(next,actions) := step (settings_of (get source "settings")) state observation in
-       success (JObject [("state",state_json next);("actions",JArray (map action_json actions))]) end
-   else type_error "Unknown remote transport operation"
- end.
+Definition transport_initial := (initial,JNull).
+Definition transport_step operation state source :=
+ if String.eqb operation "running" then (state,success (JBool (running state)))
+ else if String.eqb operation "status" then (state,success (status_json state))
+ else if String.eqb operation "observe" then
+   match observation_of (get source "observation") with
+   | None => (state,type_error "Invalid remote transport observation")
+   | Some observation =>
+     let '(next,actions) := step (settings_of (get source "settings")) state observation in
+     (next,success (JArray (map action_json actions)))
+   end
+ else (state,type_error "Unknown remote transport operation").

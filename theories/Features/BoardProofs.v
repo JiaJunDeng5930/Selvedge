@@ -1,7 +1,8 @@
 From Selvedge.Features Require BoardDrafting.
 From Selvedge.Programming Require DecisionComposition FeatureRequest.
 From Selvedge.Programming Require Callback.
-From Selvedge.Programming Require CommandResult CardScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Features Require CardScope.
 From Stdlib Require Import String List Bool NArith Lia.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Foundation Require Import RegistryProofs Json.
@@ -11,7 +12,7 @@ From Selvedge.Foundation Require Import Utf8.
 From Selvedge.Programming Require Import CompletionProofs.
 From Selvedge.Kernel Require Import Numbers Domain Codec State Tasks TaskChangesProofs FeatureAdmissionProofs.
 From Selvedge.Features Require Import Domain Board BoardParameters BoardRelations Worktree WorktreeProofs Titles TitleRuntime.
-From Selvedge.Programming Require Import CardScopeProofs.
+From Selvedge.Features Require Import CardScopeProofs.
 Import ListNotations.
 Open Scope list_scope.
 Module F:=Selvedge.Features.Domain.

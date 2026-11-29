@@ -53,7 +53,7 @@ Inductive observation := Retire | SetPairing (value : pairing) (now : N) | Curre
  | Snapshot (id : string) (subscribe : bool) | Unsubscribe (id : string) | Deliver (id : string) (notice : N)
  | Frame (value : frame).
 Inductive event := Install (generation : N) | Notice | Observe (generation : N) (value : observation).
-Inductive action := Ignore | PublishPairing | Enqueued | Disconnect | BecameReady
+Inductive action := Ignore | PublishPairing (value : pairing) | Enqueued | Disconnect | BecameReady
  | Opened (entry : connection) | Closed (id : RP.identifier)
  | Requested (id : RP.identifier) (request : RP.rpc_request) | PairRequested (request : RP.pairing_request) | ReceivedPong
  | CapturedSnapshot | Unsubscribed | DeliverNotice.
@@ -69,9 +69,9 @@ Definition step s event : state * action := match event with
    match value with
    | Retire => (Offline n None,Ignore)
    | SetPairing pairing_value now => (set_pairing s (Some pairing_value),
-     match s with Ready _ _ => if now <? expires pairing_value then PublishPairing else Ignore | _ => Ignore end)
+     match s with Ready _ _ => if now <? expires pairing_value then PublishPairing pairing_value else Ignore | _ => Ignore end)
    | CurrentPairing now => match pairing_of s with
-     Some pairing_value => if now <? expires pairing_value then (s,PublishPairing) else (set_pairing s None,Ignore)
+     Some pairing_value => if now <? expires pairing_value then (s,PublishPairing pairing_value) else (set_pairing s None,Ignore)
      | None => (s,Ignore) end
    | _ => match s with
      | Offline _ _ => (s,Ignore)
@@ -108,54 +108,10 @@ Definition step s event : state * action := match event with
        | Frame RP.RelayPong => (s,ReceivedPong)
        | _ => (s,Ignore) end end end end.
 Definition natural := D.Value KNatural.
-Definition optional_natural := D.nullable natural.
-Definition natural_arguments (value : option N) : D.denote optional_natural :=
- match value with Some value => inl value | None => inr (inl tt) end.
-Definition natural_from_arguments (value : D.denote optional_natural) := match value with
- | inl value => Some value | inr (inl _) => None | inr (inr impossible) => match impossible with end end.
-Definition optional_pairing := D.nullable RP.pairing_declaration.
-Definition pairing_arguments (value : option pairing) : D.denote optional_pairing := match value with
- | Some value => inl value | None => inr (inl tt) end.
-Definition pairing_from_arguments (value : D.denote optional_pairing) := match value with
- | inl value => Some value
- | inr (inl _) => None | inr (inr impossible) => match impossible with end end.
-Definition connection_fields := RP.authorized_fields [F.required "after" optional_natural].
-Definition connection_declaration := D.Object connection_fields.
-Definition connection_arguments entry : D.denote connection_declaration := F.construct connection_fields
- (RP.authorized_values [F.required "after" optional_natural] (connection_identity entry) (authority entry)
- [!natural_arguments (after_notice entry)!]).
-Definition connection_from_arguments (value : D.denote connection_declaration) :=
- let value := proj1_sig value in
- let '(authority,after) := F.split RP.authority_fields [F.required "after" optional_natural] (snd value) in
- Connection (fst value) (RP.authority_from_fields authority) (natural_from_arguments (fst after)).
-Definition queued_fields := [F.required "connection_id" (D.Value KText);F.required "bytes" natural].
-Definition queued_declaration := D.Object queued_fields.
-Definition queued_arguments value : D.denote queued_declaration := F.construct queued_fields
- [!owner value;bytes value!].
-Definition queued_from_arguments (value : D.denote queued_declaration) :=
- let '(id,(bytes,_)) := proj1_sig value in Queued id bytes.
 Definition generation_field := F.required "generation" natural.
 Definition notice_field := F.required "notice_sequence" natural.
-Definition state_fields := [generation_field;F.required "pairing" optional_pairing].
-Definition state_declaration name extra
- `{DistinctNames ("phase" :: F.names (state_fields ++ extra))} := F.declare "phase" (JString name) (state_fields ++ extra).
-Definition offline := state_declaration "offline" [].
-Definition negotiating := state_declaration "negotiating" [].
-Definition ready := state_declaration "ready" [notice_field;F.required "connections" (D.Array connection_declaration);
- F.required "pending" (D.Array queued_declaration)].
-Definition state_packet s := match s with
- | Offline n pairing_value => F.Packet offline [!n;pairing_arguments pairing_value!]
- | Negotiating n pairing_value => F.Packet negotiating [!n;pairing_arguments pairing_value!]
- | Ready n data => F.Packet ready [!n;pairing_arguments (pairing_code data);notice_sequence data;
-     map connection_arguments (connections data);map queued_arguments (pending data)!] end.
-Definition state_json s := F.encode_packet (state_packet s).
-Definition state_decoders : list (F.decoder state) := [
- F.Decoder offline (fun '(n,(pairing,_)) => Some (Offline n (pairing_from_arguments pairing)));
- F.Decoder negotiating (fun '(n,(pairing,_)) => Some (Negotiating n (pairing_from_arguments pairing)));
- F.Decoder ready (fun '(n,(pairing,(sequence,(connections,(pending,_))))) =>
-   Some (Ready n (Session (pairing_from_arguments pairing)
-     (map connection_from_arguments connections) (map queued_from_arguments pending) sequence)))].
-Definition state_of := F.decode_cases state_decoders.
+Definition queued_fields := [F.required "connection_id" (D.Value KText);F.required "bytes" natural].
+Definition ready_data s := match s with Ready _ data => Some data | _ => None end.
 Definition event_decoder name description (construct : F.values description -> option event)
  `{DistinctNames ("kind" :: F.names description)} : F.decoder event :=
  F.Decoder (F.declare "kind" (JString name) description) construct.
@@ -189,6 +145,7 @@ Definition opened_action := F.declare "kind" (JString "controller_open") RP.cont
 Definition closed_action := F.declare "kind" (JString "controller_close") RP.controller_close_fields.
 Definition request_action := F.declare "kind" (JString "request")
  (RP.routed_fields [F.required "request" RP.controller_request_declaration]).
+Definition pairing_action := F.declare "kind" (JString "pairing") [F.required "frame" RP.pairing_declaration].
 Definition pair_request_action := F.declare "kind" (JString "pair_request") [F.required "request" RP.pairing_request_declaration].
 Definition simple_packet name := F.Packet (simple_action name) tt.
 Definition action_packet value := match value with
@@ -197,24 +154,16 @@ Definition action_packet value := match value with
  | Requested id request => F.Packet request_action [!id;request!]
  | PairRequested request => F.Packet pair_request_action [!request!]
  | Ignore => simple_packet "ignore"
- | PublishPairing => simple_packet "pairing" | Enqueued => simple_packet "enqueue"
+ | PublishPairing pairing => F.Packet pairing_action [!pairing!] | Enqueued => simple_packet "enqueue"
  | Disconnect => simple_packet "disconnect" | BecameReady => simple_packet "ready" | ReceivedPong => simple_packet "pong"
  | CapturedSnapshot => simple_packet "snapshot"
  | Unsubscribed => simple_packet "unsubscribed" | DeliverNotice => simple_packet "deliver" end.
 Definition action_declarations := map (fun action => F.packet_branch (action_packet action))
- [Ignore;PublishPairing;Enqueued;Disconnect;
+ [Ignore;Enqueued;Disconnect;
   BecameReady;ReceivedPong;CapturedSnapshot;Unsubscribed;DeliverNotice] ++
- [opened_action;closed_action;request_action;pair_request_action].
+ [pairing_action;opened_action;closed_action;request_action;pair_request_action].
 Definition abi_variant declaration := Variant.from_branch declaration (F.names (F.payload_fields declaration)) None.
-Definition connector_step source observed := match state_of source,event_of observed with
- | Some state,Some event => let '(next,action) := step state event in
-   let state := state_packet next in let action := action_packet action in
-   let fields := [F.required "state" (F.branch_declaration (F.packet_branch state));
-     F.required "action" (F.branch_declaration (F.packet_branch action))] in
-   Some (D.encode (D.Object fields) (F.construct fields
-     [!F.branch_arguments (F.packet_branch state) (F.packet_values state);
-       F.branch_arguments (F.packet_branch action) (F.packet_values action)!]))
- | _,_ => None end.
+Definition action_json action := F.encode_packet (action_packet action).
 
 Definition pairing_request := RP.pairing_request.
 Definition request_id := RP.pairing_request_id.
@@ -231,19 +180,6 @@ Definition local_pairing_step current event := match event with
  | ConsumePairing now id => match live_pairing current now with
    AwaitingPairing deadline (Some request) => AwaitingPairing deadline
      (if String.eqb (request_id request) id then None else Some request) | other => other end end.
-Definition pairing_state_fields := [F.required "expires_at" natural;
- F.required "pending" (D.BoundedArray 0 1 RP.pairing_request_declaration)].
-Definition pairing_state_arguments current : F.values pairing_state_fields := match current with
- | PairingIdle => [!0;exist _ [] eq_refl!]
- | AwaitingPairing deadline pending => [!deadline;match pending with
-     | None => exist _ [] eq_refl
-     | Some value => exist _ [value] eq_refl end!] end.
-Definition pairing_state_json current := D.encode (D.Object pairing_state_fields)
- (F.construct pairing_state_fields (pairing_state_arguments current)).
-Definition pairing_state_of source := match F.decode pairing_state_fields source with
- | Some (deadline,(pending,_)) => if N.eqb deadline 0 then Some PairingIdle else
-     Some (AwaitingPairing deadline (hd_error (proj1_sig pending)))
- | None => None end.
 Definition pairing_event name fields (construct : F.values fields -> option pairing_observation)
  `{DistinctNames ("kind" :: F.names fields)} : F.decoder pairing_observation :=
  F.Decoder (F.declare "kind" (JString name) fields) construct.
@@ -255,8 +191,8 @@ Definition pairing_event_of := F.decode_cases [
    (fun '(now,(request,_)) => Some (ReceivePairing now request));
  pairing_event "consume" [F.required "now" natural;F.required "request_id" RP.identifier_declaration]
    (fun '(now,(request,_)) => Some (ConsumePairing now (RP.identifier_text request)))].
-Definition pairing_step source observed := match pairing_state_of source,pairing_event_of observed with
- | Some current,Some event => Some (pairing_state_json (local_pairing_step current event)) | _,_ => None end.
+Definition pending_pairing current : list pairing_request := match current with
+ | AwaitingPairing _ (Some request) => [request] | _ => [] end.
 
 Theorem stale_generation_is_ignored s n value : N.eqb (generation s) n = false ->
  step s (Observe n value) = (s,Ignore).

@@ -1,12 +1,12 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import JsonSchema.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context ContextUpdates State.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import RequestReceiver.
-From Selvedge.Programming Require Import TaskChange.
+From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import Tasks History Conversation NativeTools Reasoning Inputs Capabilities ApprovalProtocol.
 From Selvedge.Kernel Require Import OperationEvent.
 Import ListNotations.
@@ -42,29 +42,41 @@ Definition item_messages (owner ticket : N) (mode : output_mode)
 Definition settle_model_changes (task : task) :=
  let phase := if unseen_model_input task then WantsModel else Idle in
  TaskChange.ChangePhase phase :: TaskWake.promote_changes (with_activity phase task).
-Definition model_result_changes (owner ticket : N) (allowed : list string) (mode : output_mode)
+Definition model_result (owner ticket : N) (allowed : list string) (mode : output_mode)
  (outcome : model_outcome) (task : task) :=
- let settle messages := TaskChange.AppendHistory messages ::
-   settle_model_changes (append_history messages task) in
+ let fail text := ([FailureMessage text],[]) in
  match outcome with
- | ModelFailure text => settle [FailureMessage text]
- | ModelContextLimit => settle [FailureMessage "Model context limit reached; full task history retained"]
+ | ModelFailure text => fail text
+ | ModelContextLimit => fail "Model context limit reached; full task history retained"
  | ModelSuccess batch =>
    let items := Codec.model_items batch in
    if permitted_items items allowed task then
    let calls := item_calls items in
-   let messages := item_messages owner ticket mode (phase_for_calls calls) items in
-   TaskChange.AppendHistory messages ::
-   match calls with
-   | [] => settle_model_changes (append_history messages task)
-   | calls => [TaskChange.ChangePhase (PendingCalls calls)] end
-   else settle [FailureMessage "Invalid model reply: previously used call identity or unavailable tool"]
+   (item_messages owner ticket mode (phase_for_calls calls) items,calls)
+   else fail "Invalid model reply: previously used call identity or unavailable tool"
  end.
-Definition model_completed (id ticket : N) (outcome : model_outcome) (value : world) :=
- RequestReceiver.deliver id value (RequestReceiver.pending_phase RequestReceiver.ModelReceiver ticket)
+Definition apply_model_result (result : list message * list call) (task : task) :=
+ let '(messages,calls) := result in
+ TaskChange.AppendHistory messages ::
+ match calls with
+ | [] => settle_model_changes (append_history messages task)
+ | calls => [TaskChange.ChangePhase (PendingCalls calls)] end.
+Definition model_result_changes owner ticket allowed mode outcome task :=
+ apply_model_result (model_result owner ticket allowed mode outcome task) task.
+Definition model_completed_using {R : Type} (id ticket : N) (outcome : model_outcome) (value : world)
+ (receive : task -> decision -> (list message * list call) -> R) (refused : R) :=
+ RequestReceiver.deliver_or id value (RequestReceiver.pending_phase RequestReceiver.ModelReceiver ticket) refused
    (fun target payload => let '(allowed,mode) := payload in
-    acknowledged (TaskChange.interpret (TaskChange.Plan value target
-      (model_result_changes id ticket allowed mode outcome (TaskScope.selected target))))).
+    let task := TaskScope.selected target in
+    let result := model_result id ticket allowed mode outcome task in
+    receive task (acknowledged (TaskChange.interpret (TaskChange.Plan value target (apply_model_result result task))))
+      result).
+Definition model_completed id ticket outcome value :=
+ model_completed_using id ticket outcome value (fun _ result _ => result) (ignored value).
+Definition model_completion id ticket outcome value :=
+ model_completed_using id ticket outcome value
+   (fun source result batch => (result,(List.length (task_history source),batch)))
+   (ignored value,(0%nat,([],[]))).
 Definition context_diagnostic (diagnostic : string) (history : list message) :=
  (* DEFENSE: A persistently unreadable source is observed before every generation;
     repeat diagnostics must not keep changing history and invalidating leases. *)

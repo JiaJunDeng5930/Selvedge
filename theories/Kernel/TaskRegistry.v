@@ -18,10 +18,8 @@ Definition side_candidate (value : task) :=
 Definition notification_candidate (value : task) :=
  match contract_plugins (task_contract value) with [] => false | _ => true end.
 
-Definition title_candidate (issued : Slots.t unit) (id : N) (value : task) :=
- match Slots.find (key id) issued with
- | Some _ => false
- | None => negb (task_archived value) && Utf8.nonblank (first_request (task_history value)) end.
+Definition title_candidate (value : task) :=
+ negb (task_archived value) && Utf8.nonblank (first_request (task_history value)).
 
 Definition index_at (id : N) (source : Slots.t task) := Slots.find (key id) source.
 Definition eligible (accepts : task -> bool) (value : option task) :=
@@ -36,29 +34,29 @@ Record t := Registry {
  runnable : Slots.t task;
  side_conversations : Slots.t task;
  notification_recipients : Slots.t task;
- issued_titles : Slots.t unit;
  title_requests : Slots.t task;
  workspace_uses : WorkspaceUses.t;
  active_agrees : agrees active_candidate rows active;
  runnable_agrees : agrees Runnable.candidate rows runnable;
  side_conversations_agree : agrees side_candidate rows side_conversations;
  notification_recipients_agree : agrees notification_candidate rows notification_recipients;
- title_requests_agree : forall id, index_at id title_requests =
-   eligible (title_candidate issued_titles id) (IndexedRegistry.lookup id rows);
  workspace_uses_agree : WorkspaceUses.agrees rows workspace_uses
 }.
+
+Definition title_requests_agree (unissued : N -> bool) (table : t) :=
+ forall id, index_at id (title_requests table) =
+ eligible (fun task => unissued id && title_candidate task) (IndexedRegistry.lookup id (rows table)).
 
 Lemma empty_scope_agrees accepts : agrees accepts IndexedRegistry.empty (Slots.empty task).
 Proof. intros id. unfold index_at, IndexedRegistry.lookup. cbn [IndexedRegistry.empty IndexedRegistry.entries].
  now rewrite !Slots.gempty. Qed.
 
-Definition empty_with_issued_titles issued : t :=
+Definition empty : t :=
  Registry IndexedRegistry.empty (Slots.empty task) (Slots.empty task) (Slots.empty task) (Slots.empty task)
-  issued (Slots.empty task) WorkspaceUses.empty
+  (Slots.empty task) WorkspaceUses.empty
   (empty_scope_agrees active_candidate) (empty_scope_agrees Runnable.candidate)
   (empty_scope_agrees side_candidate)
-  (empty_scope_agrees notification_candidate) (fun id => empty_scope_agrees (title_candidate issued id) id) WorkspaceUses.empty_agrees.
-Definition empty := empty_with_issued_titles (Slots.empty unit).
+  (empty_scope_agrees notification_candidate) WorkspaceUses.empty_agrees.
 
 Definition index_task (accepts : task -> bool) id current (scope : Slots.t task) :=
  if accepts current then Slots.add (key id) current scope else
@@ -80,7 +78,7 @@ Proof.
  - destruct (Slots.find (key id) scope); [now apply Slots.gro|reflexivity].
 Qed.
 
-Definition replace_if_present (id : N) (current : task) (table : t) : t.
+Definition replace_if_present (unissued : bool) (id : N) (current : task) (table : t) : t.
 Proof.
  destruct (N.ltb_spec0 id (IndexedRegistry.next (rows table))) as [Present|]; [|exact table].
  refine (Registry (IndexedRegistry.put id current (rows table))
@@ -88,8 +86,8 @@ Proof.
   (index_task Runnable.candidate id current (runnable table))
   (index_task side_candidate id current (side_conversations table))
   (index_task notification_candidate id current (notification_recipients table))
-  (issued_titles table) (index_task (title_candidate (issued_titles table) id) id current (title_requests table))
-  (WorkspaceUses.replace_task id (IndexedRegistry.lookup id (rows table)) current (workspace_uses table)) _ _ _ _ _
+  (index_task (fun task => unissued && title_candidate task) id current (title_requests table))
+  (WorkspaceUses.replace_task id (IndexedRegistry.lookup id (rows table)) current (workspace_uses table)) _ _ _ _
   (WorkspaceUses.replace_agrees _ _ _ _ (workspace_uses_agree table) Present)).
  all: intros other; destruct (N.eq_dec id other) as [Same|Different].
  all: try (subst other; rewrite index_task_at, IndexedRegistryProofs.lookup_put_present by exact Present; reflexivity).
@@ -98,10 +96,9 @@ Proof.
  - apply runnable_agrees.
  - apply side_conversations_agree.
  - apply notification_recipients_agree.
- - apply title_requests_agree.
 Defined.
 
-Definition append (current : task) (table : t) : t.
+Definition append (unissued : bool) (current : task) (table : t) : t.
 Proof.
  pose (id := IndexedRegistry.next (rows table)).
  refine (Registry (IndexedRegistry.append current (rows table))
@@ -109,8 +106,8 @@ Proof.
   (index_task Runnable.candidate id current (runnable table))
   (index_task side_candidate id current (side_conversations table))
   (index_task notification_candidate id current (notification_recipients table))
-  (issued_titles table) (index_task (title_candidate (issued_titles table) id) id current (title_requests table))
-  (WorkspaceUses.update true id (WorkspaceUses.task_addresses current) (workspace_uses table)) _ _ _ _ _
+  (index_task (fun task => unissued && title_candidate task) id current (title_requests table))
+  (WorkspaceUses.update true id (WorkspaceUses.task_addresses current) (workspace_uses table)) _ _ _ _
   (WorkspaceUses.append_agrees _ _ _ (workspace_uses_agree table))).
  all: intros other; destruct (N.eq_dec id other) as [Same|Different].
  all: try (subst other; unfold id; rewrite index_task_at, IndexedRegistryProofs.lookup_append_new; reflexivity).
@@ -120,29 +117,20 @@ Proof.
  - apply runnable_agrees.
  - apply side_conversations_agree.
  - apply notification_recipients_agree.
- - apply title_requests_agree.
 Defined.
 
-Definition title_started (id : N) (table : t) : t.
-Proof.
- refine (Registry (rows table) (active table) (runnable table) (side_conversations table) (notification_recipients table)
-   (Slots.add (key id) tt (issued_titles table)) (Slots.remove (key id) (title_requests table)) (workspace_uses table)
+Definition with_title_requests (requests : Slots.t task) (table : t) : t :=
+ Registry (rows table) (active table) (runnable table) (side_conversations table) (notification_recipients table)
+   requests (workspace_uses table)
    (active_agrees table) (runnable_agrees table)
-   (side_conversations_agree table) (notification_recipients_agree table) _ (workspace_uses_agree table)).
- intro other. unfold index_at, title_candidate.
- destruct (N.eq_dec id other) as [Same|Different].
- - subst other. rewrite Slots.grs, Slots.gss. now destruct (IndexedRegistry.lookup id (rows table)).
- - assert (Address : key other <> key id).
-   { intro Same; apply Different; symmetry; now apply IndexedRegistry.key_injective. }
-   rewrite Slots.gro, Slots.gso by exact Address. apply title_requests_agree.
-Defined.
+   (side_conversations_agree table) (notification_recipients_agree table) (workspace_uses_agree table).
 
-Definition extend (tasks : list task) (table : t) :=
- fold_left (fun current task => append task current) tasks table.
-Definition from_list (tasks : list task) := extend tasks empty.
+Definition extend (unissued : N -> bool) (tasks : list task) (table : t) :=
+ fold_left (fun current task => append (unissued (IndexedRegistry.next (rows current))) task current) tasks table.
+Definition from_list (unissued : N -> bool) (tasks : list task) := extend unissued tasks empty.
 
-Lemma rows_replace id task table :
- rows (replace_if_present id task table) = IndexedRegistry.put id task (rows table).
+Lemma rows_replace unissued id task table :
+ rows (replace_if_present unissued id task table) = IndexedRegistry.put id task (rows table).
 Proof.
  unfold replace_if_present. destruct (N.ltb_spec0 id (IndexedRegistry.next (rows table))) as [|Absent].
  - reflexivity.
@@ -150,10 +138,10 @@ Proof.
      [contradiction|reflexivity].
 Qed.
 
-Lemma rows_extend tasks table : rows (extend tasks table) = IndexedRegistry.extend tasks (rows table).
+Lemma rows_extend unissued tasks table : rows (extend unissued tasks table) = IndexedRegistry.extend tasks (rows table).
 Proof.
  revert table. induction tasks as [|task rest IH]; intro table; [reflexivity|].
- change (rows (extend rest (append task table)) =
+ change (rows (extend unissued rest (append (unissued (IndexedRegistry.next (rows table))) task table)) =
    IndexedRegistry.extend rest (IndexedRegistry.append task (rows table))).
  now rewrite IH.
 Qed.

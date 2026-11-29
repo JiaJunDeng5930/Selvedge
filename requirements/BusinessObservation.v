@@ -141,10 +141,10 @@ Proof.
  now rewrite NumbersProofs.natural_print_parse.
 Qed.
 
-Theorem local_publication_encodes_the_history_suffix id task before appended :
+Theorem local_publication_encodes_the_history_suffix value id task before appended :
  Domain.task_history task = (before ++ appended)%list ->
- Packet.history_publication id (Packet.task_history_since (List.length before) task) =
- Publication.history_json id appended.
+ Packet.history_publication value id (Packet.task_history_since (List.length before) task) =
+ Publication.history_json value id appended.
 Proof.
  intro History. unfold Packet.task_history_since, Packet.history_publication.
  now rewrite History, skipn_app, skipn_all, Nat.sub_diag.

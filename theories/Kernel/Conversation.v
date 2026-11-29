@@ -33,6 +33,24 @@ Definition assistant_output (item : message) : option (output_origin * string) :
  | ModelContext origin content =>
    if provider_assistant_message content then Some (origin,provider_text content) else None
  | _ => None end.
+Definition authored_output (source : N) (item : message) : option (output_origin * string) :=
+ match assistant_output item with
+ | Some (origin,text) =>
+   if N.eqb source (origin_producer origin) && negb (String.eqb text "")
+   then Some (origin,text) else None
+ | None => None end.
+Fixpoint authored_outputs (source : N) (position : nat) (items : list message)
+ : list (output_reference * (output_origin * string)) :=
+ match items with
+ | [] => []
+ | item :: rest =>
+   let kept := authored_outputs source (S position) rest in
+   match authored_output source item with
+   | Some output => (OutputReference source position,output) :: kept
+   | None => kept end
+ end.
+Definition final_output (calls : list call) (outputs : list (output_reference * (output_origin * string))) :=
+ match calls with [] => map (fun output => snd (snd output)) outputs | _ => [] end.
 Definition content_part_text (value : json) :=
  match string_field "type" value with
  | Some "text" => text_default "text" value ""

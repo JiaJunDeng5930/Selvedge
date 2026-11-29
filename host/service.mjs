@@ -1,5 +1,5 @@
 import { cloneJson } from './codec.mjs';
-import { boundary } from './public/model-boundary.mjs';
+import { audioSession, boundary } from './public/model-boundary.mjs';
 import { requireAudioAdmission, interpretBrowserObservation, browseDirectoryLocation, interpretAudioControl } from './model-api.ts';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -22,7 +22,7 @@ import { observeContextSources, observeSkillCatalog } from './context-sources.mj
 import { requestApproval } from './approvals.mjs';
 import { requestTaskText } from './task-text.mjs';
 import { browserHistoryReply } from './history-preview.mjs';
-import { browserOutline, programTask, programWithTaskArray, selectUpdateHistory } from './public/program-updates.mjs';
+import { browserOutline, programTask, browserSnapshotProgram, selectUpdateHistory } from './public/program-updates.mjs';
 import { observeBoardCommand, observeMessageImages } from './board-files.mjs';
 import { requestModel, requestCompaction, observeModelRequest, cancelModelTask, ContextLimitError } from './providers.mjs';
 import { canonicalWorkspace } from './sandbox.mjs';
@@ -842,29 +842,15 @@ export class Service extends EventEmitter {
     if (this.#closing) throw new Error('Service is stopping');
     if (boundary('http.command_read_only', { command: envelope.intent, remote: true })) {
       const result = await this.journal.execute({ kind: 'remote_command', ...envelope,
-        command: envelope.intent, configuration: null });
+        command: envelope.intent });
       return { sequence: result.sequence, reply: result.reply };
     }
     const probe = await this.journal.execute({ kind: 'remote_probe', ...envelope });
     // DEFENSE: The remote owner can revoke a grant or a client can send invalid receipt coordinates; do no filesystem work for a rejected intent.
     if (!probe.reply.ok) return { sequence: probe.sequence, reply: probe.reply };
     if (probe.reply.result?.replayed) return { sequence: probe.sequence, reply: probe.reply.result.reply };
-    let command;
-    let rootFacts;
-    try {
-      const localGuidance = hasRootTaskCreation(envelope.intent) ? new Map() : undefined;
-      command = await observeBoardCommand(admitRawWorkspaceCommand(envelope.intent), this.home);
-      command = await observeMessageImages(command, this.home);
-      command = await this.#observeCommandWorkspace(command, localGuidance);
-      if (localGuidance) rootFacts = await this.#observeCreationFacts(localGuidance);
-    // DEFENSE: A remote command can name unreadable files or unavailable workspaces; distinguish observation failure from an already committed command.
-    } catch (cause) { throw new CommandNotSubmitted(cause); }
-    // DEFENSE: Shutdown or a journal failure can occur during the awaited filesystem observations.
-    if (this.#failure) throw this.#failure;
-    if (this.#closing) throw new Error('Service is stopping');
-    const result = await this.journal.execute(rootFacts
-      ? { kind: 'remote_root_command', ...envelope, command, creation_facts: rootFacts }
-      : { kind: 'remote_command', ...envelope, command, configuration: null });
+    const submission = await this.#prepareSubmission(envelope.intent);
+    const result = await this.journal.execute({ kind: 'remote_command', ...envelope, ...submission });
     return { sequence: result.sequence, reply: result.reply };
   }
 
@@ -901,16 +887,18 @@ export class Service extends EventEmitter {
       return projects.get(key);
     };
     const projectWorkspace = async project_id => (await readProject(project_id))?.workspace;
-    const workspaceEnvironment = async selection => {
+    const resolveWorkspace = async selection => {
       const result = await this.journal.execute({ kind: 'command', command: { op: 'resolve_workspace', ...selection } });
-      // DEFENSE: A selected cloud resource can be ambiguous, unavailable or archived before directory observation.
+      // DEFENSE: A selected resource can be ambiguous, unavailable or archived before directory observation.
       if (!result.reply.ok) throw new Error(result.reply.error.message);
-      const { resource, workspace_binding } = result.reply.result;
-      const selected = selection.workspace;
-      return { resource, workspace_binding, ...await this.#executionWorkspace(selected ?? {}, resource) };
+      return result.reply.result;
+    };
+    const workspaceEnvironment = async (selection, workspace) => {
+      const resolved = await resolveWorkspace(selection);
+      return { ...resolved, ...await this.#executionWorkspace(workspace, resolved.resource) };
     };
     let observed = await observeWorkspaceCommand(plan, this.limits, {
-      workspaceEnvironment, projectWorkspace, localGuidance,
+      resolveWorkspace, workspaceEnvironment, projectWorkspace, localGuidance,
     });
     if (projectEdit && observed.create_worktree !== false) {
       const previous = command.op === 'update_project' ? await readProject(command.project_id) : undefined;
@@ -927,8 +915,8 @@ export class Service extends EventEmitter {
       const samePrimary = previous?.create_worktree && primary === previous.workspace.primary_root &&
         workspace?.environment === previous.workspace.environment && sameBinding;
       if (enabled && primary && binding && !samePrimary) {
-        const selection = observed.workspace === undefined && !workspace.environment ? { project_id: command.project_id } : { workspace };
-        const { workspace_binding, environment } = await workspaceEnvironment(selection);
+        const selection = observed.workspace === undefined ? { project_id: command.project_id } : { workspace };
+        const { workspace_binding, environment } = await workspaceEnvironment(selection, workspace);
         const sameSelection = binding.task_id === null
           ? workspace_binding.task_id === null
           : workspace_binding.task_id !== null && naturalKey(binding.task_id) === naturalKey(workspace_binding.task_id);
@@ -982,21 +970,26 @@ export class Service extends EventEmitter {
     } catch (cause) { throw new CommandNotSubmitted(cause); }
   }
 
-  async #submitCommand(command, browserRequest) {
+  async #prepareSubmission(command) {
     const localGuidance = hasRootTaskCreation(command) ? new Map() : undefined;
     const observed = await this.#observeCommandInput(command, localGuidance);
-    let facts;
+    let rootFacts;
     if (localGuidance) {
-      try { facts = await this.#observeCreationFacts(localGuidance); }
+      try { rootFacts = await this.#observeCreationFacts(localGuidance); }
       // DEFENSE: Unreadable guidance prevents collecting the observations for a new root.
       catch (cause) { throw new CommandNotSubmitted(cause); }
     }
     // DEFENSE: Shutdown or a fatal operation can occur while command filesystem observations are awaited.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
-    return this.journal.execute(facts
-      ? { kind: 'root_command', command: observed, creation_facts: facts }
-      : { kind: 'command', command: observed }, undefined, browserRequest);
+    return rootFacts === undefined
+      ? { command: observed }
+      : { command: observed, creation_facts: rootFacts };
+  }
+
+  async #submitCommand(intent, browserRequest) {
+    const submission = await this.#prepareSubmission(intent);
+    return this.journal.execute({ kind: 'command', ...submission }, undefined, browserRequest);
   }
 
   refreshAccounts() {
@@ -1046,13 +1039,13 @@ export class Service extends EventEmitter {
     let session;
     const read = this.journal.execute({ kind: 'read_audio_context', task_id }, ({ reply }) => {
       // DEFENSE: Competing requests can read the same Task. Reserve the browser before the next read can finish.
-      const session_count = [...this.#audioSessions.values()].filter(session => session.control.owner === browser_id).length;
+      const session_count = [...this.#audioSessions.values()].filter(session => session.control('status').owner === browser_id).length;
       const plan = this.#audioAdmission('create', { browser_id, session_count, task_valid: reply.ok });
       const id = randomUUID();
       const generation = randomUUID();
       session = { id, task_id, generation, started: Date.now(), progress: Promise.resolve(),
         maximum: plan.session_max_ms, connectMaximum: plan.connect_timeout_ms,
-        control: boundary('control.audio.session_initial', { id, task_id, generation, browser_id, cursor: reply.result.cursor }) };
+        control: audioSession({ id, task_id, generation, browser_id, cursor: reply.result.cursor }) };
       this.#audioSessions.set(id, session);
     });
     const { reply: { result: page } } = await this.#trackSubmission(read);
@@ -1077,7 +1070,7 @@ export class Service extends EventEmitter {
 
   #ownedAudio(id, browser_id) {
     const session = this.#audioSessions.get(id);
-    const ownership = session ? boundary('control.audio.owner', { state: session.control }) : { owner: null, exists: false };
+    const ownership = session ? session.control('status') : { owner: null, exists: false };
     this.#audioAdmission('session', { browser_id, ...ownership, elapsed_ms: session ? Date.now() - session.started : 0 });
     return session;
   }
@@ -1087,7 +1080,7 @@ export class Service extends EventEmitter {
     this.#audioTimer(session, session.maximum - (Date.now() - session.started));
     const receive = event => { if (event.type === 'account_changed' || event.session_id === id) observer(event); };
     this.on('audio', receive);
-    observer({ type: session.control.phase, session_id: id, task_id: session.task_id });
+    observer({ type: session.control('status').phase, session_id: id, task_id: session.task_id });
     return () => this.off('audio', receive);
   }
 
@@ -1119,8 +1112,7 @@ export class Service extends EventEmitter {
   }
 
   async #applyAudio(session, observation) {
-    return interpretAudioControl(boundary('control.audio.session_step', { state: session.control, observation }), {
-      state: state => { session.control = state; },
+    return interpretAudioControl(session.control('observe', observation), {
       emit: event => { this.emit('audio', event); },
       journal: async (token, command) => {
         let result;
@@ -1183,7 +1175,7 @@ export class Service extends EventEmitter {
 
   #queueAudioProgress(task_id) {
     for (const session of this.#audioSessions.values()) {
-      if (!boundary('control.audio.task_matches', { state: session.control, task_id })) continue;
+      if (!session.control('task_matches', task_id)) continue;
       void this.#applyAudio(session, { kind: 'progress', generation: session.generation });
     }
   }
@@ -1211,7 +1203,7 @@ export class Service extends EventEmitter {
     const { namespace, sequence, program } = this.journal;
     const update = this.#browserUpdates(sequence, after, historyTasks);
     return { namespace, sequence, ...(update ?? {
-      program: this.#browserProgram(outline ? browserOutline(program) : programWithTaskArray(program)),
+      program: this.#browserProgram(outline ? browserOutline(program) : browserSnapshotProgram(program)),
     }) };
   }
 

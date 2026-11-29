@@ -8,7 +8,8 @@ Open Scope string_scope.
 Definition t := DependencyIndex.t N.
 Definition empty : t := IndexedRegistry.Slots.empty _.
 Definition resource_key owner := xO (IndexedRegistry.key owner).
-Definition project_key project := xI (xI (IndexedRegistry.key project)).
+Definition project_key project := xI (xI (xO (IndexedRegistry.key project))).
+Definition ancestor_key ancestor := xI (xI (xI (IndexedRegistry.key ancestor))).
 Definition directory_key machine root :=
  xI (xO (DependencyIndex.text_address ((match machine with None => "0" | Some name => "1" ++ name end) ++
    String (ascii_of_nat 0) root))).
@@ -33,12 +34,14 @@ Definition update := KeyedScope.reselect.
 Definition resource_users owner (current : t) := DependencyIndex.members (resource_key owner) current.
 Definition directory_users machine root (current : t) := DependencyIndex.members (directory_key machine root) current.
 Definition project_tasks project (current : t) := DependencyIndex.members (project_key project) current.
+Definition ancestor_tasks ancestor (current : t) := DependencyIndex.members (ancestor_key ancestor) current.
 Definition task_addresses (current : task) :=
  let resource_uses := if task_archived current then [] else
    let settings := contract_settings (task_contract current) in
    addresses (settings_workspace settings) (settings_resource settings) in
+ let dependencies := (resource_uses ++ map ancestor_key (task_lineage current))%list in
  match settings_project (task_current_settings current) with
- | Some project => project_key project :: resource_uses | None => resource_uses end.
+ | Some project => project_key project :: dependencies | None => dependencies end.
 Definition same_project (left right : task) :=
  match settings_project (task_current_settings left), settings_project (task_current_settings right) with
  | Some l, Some r => N.eqb l r | None, None => true | _, _ => false end.
@@ -46,7 +49,7 @@ Definition replace_task id previous current uses :=
  match previous with
  | Some old =>
    if same_project old current && Bool.eqb (task_archived old) (task_archived current) &&
-      shared_value (task_contract old) (task_contract current)
+      shared_value (task_lineage old) (task_lineage current) && shared_value (task_contract old) (task_contract current)
    then uses
    else update true id (task_addresses current) (update false id (task_addresses old) uses)
  | None => update true id (task_addresses current) uses
@@ -116,6 +119,22 @@ Proof.
  intros key id. unfold DependencyIndex.lookup, IndexedRegistry.lookup, empty.
  cbn [IndexedRegistry.empty IndexedRegistry.entries].
  now rewrite !IndexedRegistry.Slots.gempty.
+Qed.
+Theorem a_task_with_an_ancestor_is_selected rows uses id task ancestor :
+ agrees rows uses ->
+ IndexedRegistry.lookup id rows = Some task ->
+ In ancestor (task_lineage task) ->
+ In id (ancestor_tasks ancestor uses).
+Proof.
+ intros Agrees Found Ancestor. unfold ancestor_tasks.
+ apply DependencyIndex.lookup_in_members with (source:=id).
+ rewrite Agrees, Found.
+ assert (Present : existsb (Pos.eqb (ancestor_key ancestor)) (task_addresses task) = true).
+ { apply existsb_exists. exists (ancestor_key ancestor). split; [|apply Pos.eqb_refl].
+   unfold task_addresses.
+   destruct (settings_project (task_current_settings task)); [right|];
+   apply in_or_app; right; now apply in_map. }
+ now rewrite Present.
 Qed.
 Lemma append_agrees rows uses task : agrees rows uses ->
  agrees (IndexedRegistry.append task rows)

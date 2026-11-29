@@ -1,5 +1,7 @@
 import WebSocket from 'ws';
-import { initialTransport, observeTransport, transportRunning, initialConnectorSession, observeConnectorSession, interpretConnectorFrame, interpretConnectorCapture, interpretConnectorDelivery, enqueueRemoteOperation } from '../remote/transport-runner.ts';
+import { interpretTransport, interpretConnectorFrame, interpretConnectorCapture, interpretConnectorDelivery, enqueueRemoteOperation } from '../remote/transport-runner.ts';
+import { remoteConnector, remoteTransport } from './public/model-boundary.mjs';
+import { decodeRemoteConnectorSessionAction, decodeRemoteTransportStatus } from './generated/model-schema.ts';
 import { stringifyJson } from './public/json-tokens.mjs';
 import {
   REMOTE_PROTOCOL_VERSION, MAX_REMOTE_FRAME_BYTES,
@@ -17,16 +19,17 @@ export class RemoteConnector {
   #onPairRequest;
   #hostToken;
   #hostUrl;
-  #control = initialConnectorSession();
-  #transport = initialTransport();
-  get #running() { return transportRunning(this.#transport); }
-  get #generation() { return this.#transport.generation; }
+  #control = remoteConnector();
+  #transport = remoteTransport();
+  get #running() { return this.#transport('running'); }
+  get #generation() { return this.#transportStatus().generation; }
+  #transportStatus() { return decodeRemoteTransportStatus(this.#transport('status')); }
   #observe(kind, observation = {}) {
-    observeTransport(this.#transport, { kind, ...observation }, {
+    const actions = this.#transport('observe', { observation: { kind, ...observation }, settings: {
       retry_base: this.#settings.retryBaseMs, retry_max: this.#settings.retryMaxMs,
       heartbeat: this.#settings.heartbeatMs, heartbeat_timeout: this.#settings.heartbeatTimeoutMs,
-    }, {
-      install: state => { this.#transport = state; },
+    } });
+    interpretTransport(actions, {
       connect: generation => this.#connect(generation),
       sendHello: () => this.#send(this.#session, { type: 'hello', version: REMOTE_PROTOCOL_VERSION }),
       retry: (generation, deadline) => this.#scheduleRetry(generation, deadline),
@@ -44,9 +47,7 @@ export class RemoteConnector {
   }
   #sample() { return Math.floor(Math.random() * 1000); }
   #step(kind, observation = {}) {
-    const result = observeConnectorSession(this.#control, { kind, ...observation });
-    this.#control = result.state;
-    return result.action;
+    return decodeRemoteConnectorSessionAction(this.#control('observe', { kind, ...observation }));
   }
   #session;
   #retryTimer;
@@ -69,7 +70,7 @@ export class RemoteConnector {
   }
 
   status() {
-    const transport = this.#transport;
+    const transport = this.#transportStatus();
     return { state: transport.phase, connected: transport.phase === 'online',
       controller_count: this.#session?.connections.size ?? 0,
       ...(transport.phase === 'retrying'
@@ -91,20 +92,20 @@ export class RemoteConnector {
   pair(code, expiresAt) {
     const frame = { type: 'pairing', code, expires_at: expiresAt };
     const action = this.#step('pair', { generation: this.#generation, now: Date.now(), frame });
-    if (action.kind === 'pairing') this.#send(this.#session, frame);
+    if (action.kind === 'pairing') this.#send(this.#session, action.frame);
   }
 
   syncGrants() {
     // A single owner preserves native grant observation order across reconnects.
     const next = this.#grantTail.then(async () => {
       const session = this.#session;
-      if (!session || this.#control.phase !== 'ready') return;
+      if (!session || !this.#control('ready')) return;
       const grants = (await this.#getGrants()).map(({ controller_id, grant_epoch }) => ({ controller_id, grant_epoch }));
       // DEFENSE: Grant observation can complete after a reconnect or shutdown retired this socket.
       if (!this.#current(session)) return;
       const frame = { type: 'grants', grants };
       this.#step('grants', { generation: session.generation, grants });
-      const active = new Set(this.#control.connections.map(connection => connection.connection_id));
+      const active = new Set(this.#control('connections'));
       for (const id of session.connections.keys()) {
         // DEFENSE: A grant update may revoke or replace a controller already connected to this transport.
         if (!active.has(id)) this.#forgetConnection(session, id);
@@ -234,9 +235,8 @@ export class RemoteConnector {
     this.syncGrants().then(() => {
       // DEFENSE: Grant synchronization can finish after disconnection or replacement.
       if (!this.#current(session)) return;
-      if (this.#step('pairing_current', { generation: session.generation, now: Date.now() }).kind === 'pairing') {
-        if (!this.#send(session, this.#control.pairing)) return;
-      }
+      const pairing = this.#step('pairing_current', { generation: session.generation, now: Date.now() });
+      if (pairing.kind === 'pairing' && !this.#send(session, pairing.frame)) return;
       clearTimeout(session.timeout);
       this.#observe('negotiated', { generation: session.generation, now: Date.now() });
     // DEFENSE: The kernel or transport can fail while sending current grants; do not mark that socket online.
@@ -273,7 +273,7 @@ export class RemoteConnector {
     const snapshot = this.#service.browserSnapshot();
     return { namespace: snapshot.namespace, sequence: snapshot.sequence, program: snapshot.program,
       streams: this.#service.browserStreams(), tool_activity: this.#service.browserToolActivity(),
-      notice_sequence: this.#control.notice_sequence };
+      notice_sequence: this.#control('notice') };
   }
 
   async #request(session, id, connection, request) {
@@ -302,9 +302,9 @@ export class RemoteConnector {
 
   #notice(notice) {
     const session = this.#session;
-    if (!session || this.#control.phase !== 'ready') return;
+    if (!session || !this.#control('ready')) return;
     this.#step('notice');
-    const sequence = this.#control.notice_sequence;
+    const sequence = this.#control('notice');
     const event = { notice_sequence: sequence, notice: notice };
     const bytes = Buffer.byteLength(stringifyJson(event));
     for (const [id, connection] of session.connections) {

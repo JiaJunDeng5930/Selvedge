@@ -12,13 +12,6 @@ Inductive progress_phase := Reading | Delivering (more idle : bool).
 Record progress_operation := ProgressOperation {
   progress_token : N; issued_cursor : N; captured_delegations : list json; progress_stage : progress_phase
 }.
-Definition progress_json (p : progress_operation) := JObject [("token",number (progress_token p));
-  ("after",number (issued_cursor p));("delegations",JArray (captured_delegations p));
-  ("stage",JString (match progress_stage p with Reading => "reading" | _ => "delivering" end));
-  ("more",JBool (match progress_stage p with Delivering more _ => more | _ => false end));
-  ("idle",JBool (match progress_stage p with Delivering _ idle => idle | _ => false end))].
-Definition progress_of source := ProgressOperation (num source "token") (num source "after") (items (get source "delegations"))
-  (if String.eqb (str source "stage") "reading" then Reading else Delivering (boolean_field source "more") (boolean_field source "idle")).
 Record session_state := SessionState {
   session_id : json; task_id : json; owner : json; generation : json;
   phase : session_phase; cursor : N; sequence : N; journal_pending : list json; delegations : list json; progress_pending : option progress_operation; progress_dirty : bool
@@ -27,14 +20,6 @@ Inductive primitive := Publish (event : json) | CommitSpeech (token command : js
   | AppendContext (context : json) | DeliverContexts (token : N) (contexts : list json) | ReadProgress (token cursor : N) | StopTransport | Release | ArmLifetime | ArmConnect | Reject (message : string).
 Definition initial (source : json) := SessionState (get source "id") (get source "task_id") (get source "browser_id")
   (get source "generation") Connecting (num source "cursor") 0 [] [] None false.
-Definition state_json (s : session_state) := JObject [("id",session_id s);("task_id",task_id s);("owner",owner s);
-  ("generation",generation s);("phase",JString (match phase s with Connecting=>"connecting" | Ready=>"ready" | Stopping=>"stopping" | Closed=>"closed" end));
-  ("cursor",number (cursor s));("sequence",number (sequence s));("pending",JArray (journal_pending s));("delegations",JArray (delegations s));("progress",match progress_pending s with None => JNull | Some p => progress_json p end);("dirty",JBool (progress_dirty s))].
-Definition state_of (source : json) := SessionState (get source "id") (get source "task_id") (get source "owner") (get source "generation")
-  (if String.eqb (str source "phase") "closed" then Closed else if String.eqb (str source "phase") "stopping" then Stopping
-   else if String.eqb (str source "phase") "ready" then Ready else Connecting)
-  (num source "cursor") (num source "sequence") (items (get source "pending")) (items (get source "delegations"))
-  (if equal (get source "progress") JNull then None else Some (progress_of (get source "progress"))) (boolean_field source "dirty").
 Definition primitive_packet (s : session_state) (effect : primitive) := match effect with
  | Publish event => Variant.pack ModelResultDeclarations.audio_emit [!set (set event "session_id" (session_id s)) "task_id" (task_id s)!]
  | CommitSpeech token command => Variant.pack ModelResultDeclarations.audio_journal [!token;command!]

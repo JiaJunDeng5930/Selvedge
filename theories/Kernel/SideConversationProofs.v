@@ -1,11 +1,12 @@
 From Stdlib Require Import List String NArith.
-From Selvedge.Programming Require CommandResult TaskScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskScope.
 From Selvedge.Foundation Require Import Json JsonObjectsProofs.
 From Selvedge.Kernel Require Import Numbers Domain State.
-From Selvedge.Programming Require Import TaskScopeProofs.
+From Selvedge.Kernel Require Import TaskScopeProofs.
 From Selvedge.Kernel Require Import Tasks History Codec.
 From Selvedge.Kernel Require Import CommandExecution LifecycleProofs.
-From Selvedge.Programming Require TaskChangeProofs.
+From Selvedge.Kernel Require TaskChangeProofs.
 Import ListNotations.
 Open Scope string_scope.
 

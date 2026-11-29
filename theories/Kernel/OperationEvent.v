@@ -1,8 +1,8 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskChange.
+From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import History Inputs Capabilities ApprovalProtocol HookRules.
 Import ListNotations.
 Open Scope string_scope.

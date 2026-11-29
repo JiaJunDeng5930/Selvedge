@@ -1,13 +1,14 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State Observation ContextSelection ReasoningView.
+From Selvedge.Kernel Require HistoryReferences.
 Import ListNotations.
 Open Scope string_scope.
 Theorem selected_model_request_uses_the_measured_scope : forall value request,
  (0 <? ModelRequest.reserve request)%N = true ->
  field "history" (Observation.effect_json value (RequestModel request)) =
  Some (JArray (ContextSelection.target_messages
-   (ContextSelection.history_json (ModelRequest.owner request) (ModelRequest.history request))
+   (HistoryReferences.model_history value (ModelRequest.owner request) (ModelRequest.history request))
    (ModelRequest.scope request))).
 Proof.
  intros value request Positive.
@@ -17,7 +18,7 @@ Theorem unselected_model_request_uses_portable_context : forall value request,
  ModelRequest.reserve request = 0%N ->
  field "history" (Observation.effect_json value (RequestModel request)) =
  Some (JArray (ContextSelection.portable_messages
-   (ContextSelection.history_json (ModelRequest.owner request) (ModelRequest.history request)))).
+   (HistoryReferences.model_history value (ModelRequest.owner request) (ModelRequest.history request)))).
 Proof.
  intros value request Zero.
  unfold Observation.effect_json; cbn; rewrite Zero; cbn; rewrite map_id; reflexivity.

@@ -10,6 +10,12 @@ From Selvedge.Features Require State.
 From Selvedge.Programming Require Import RequestTypes.
 Import ListNotations.
 
+Module Feature := Selvedge.Features.Domain.
+
+Definition title_unissued (titles : IndexedRegistry.Slots.t Feature.title_state) (id : N) :=
+ match IndexedRegistry.Slots.find (IndexedRegistry.key id) titles with
+ | Some _ => false | None => true end.
+
 Record world := World {
  world_sequence : N;
  world_task_registry : TaskRegistry.t;
@@ -40,13 +46,7 @@ Definition with_sequence (replacement : N) (value : world) :=
 Definition with_task_registry (replacement : TaskRegistry.t) (value : world) :=
  set world_task_registry (fun _ => replacement) value.
 Definition with_tasks (replacement : list task) (value : world) :=
- with_task_registry (TaskRegistry.extend replacement
-   (TaskRegistry.empty_with_issued_titles (TaskRegistry.issued_titles (world_task_registry value)))) value.
-Definition mark_title_started id value :=
- with_task_registry (TaskRegistry.title_started id (world_task_registry value)) value.
-Definition restore_title_scope value :=
- IndexedRegistry.Slots.fold (fun address _ current => mark_title_started (N.pred (N.pos address)) current)
-  (Selvedge.Features.Domain.feature_titles (world_features value)) value.
+ with_task_registry (TaskRegistry.from_list (title_unissued (Feature.feature_titles (world_features value))) replacement) value.
 Definition with_ticket (replacement : N) (value : world) :=
  set world_next_ticket (fun _ => replacement) value.
 Definition with_environment (replacement : environment) (value : world) :=
@@ -68,6 +68,12 @@ Proof.
 Qed.
 Definition with_features (replacement : Selvedge.Features.Domain.state) (value : world) :=
  set world_features (fun _ => replacement) value.
+
+Definition with_title_features (id : N) (replacement : Feature.state) (value : world) :=
+ let table := world_task_registry value in
+ let requests := IndexedRegistry.Slots.remove (IndexedRegistry.key id) (TaskRegistry.title_requests table) in
+ with_task_registry (TaskRegistry.with_title_requests requests table)
+  (with_features replacement value).
 Inductive identity_space := TaskTicket | ConnectionIdentity.
 Definition next_identity (space : identity_space) (before : world) :=
  match space with
@@ -86,12 +92,15 @@ Definition allocate_identity (space : identity_space) (before : world) : N * wor
 
 Definition find_task (id : N) (value : world) := IndexedRegistry.lookup id (task_rows value).
 Definition put_task (id : N) (replacement : task) (value : world) :=
- with_task_registry (TaskRegistry.replace_if_present id replacement (world_task_registry value)) value.
+ with_task_registry (TaskRegistry.replace_if_present (title_unissued (Feature.feature_titles (world_features value)) id)
+   id replacement (world_task_registry value)) value.
 Definition next_task (value : world) := IndexedRegistry.next (task_rows value).
 Definition append_task (task : task) (value : world) :=
- with_task_registry (TaskRegistry.append task (world_task_registry value)) value.
+ with_task_registry (TaskRegistry.append (title_unissued (Feature.feature_titles (world_features value)) (next_task value))
+   task (world_task_registry value)) value.
 Definition append_tasks (tasks : list task) (value : world) :=
- with_task_registry (TaskRegistry.extend tasks (world_task_registry value)) value.
+ with_task_registry (TaskRegistry.extend (title_unissued (Feature.feature_titles (world_features value)))
+   tasks (world_task_registry value)) value.
 
 Lemma find_task_as_list id value :
  find_task id value = registry_at id (world_tasks value).
@@ -101,14 +110,15 @@ Lemma next_task_as_list value :
 Proof. symmetry; apply IndexedRegistryProofs.contents_length. Qed.
 Lemma world_tasks_replaced tasks value : world_tasks (with_tasks tasks value) = tasks.
 Proof.
- change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.extend tasks
-   (TaskRegistry.empty_with_issued_titles (TaskRegistry.issued_titles (world_task_registry value))))) = tasks).
+ change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.extend
+   (title_unissued (Feature.feature_titles (world_features value))) tasks TaskRegistry.empty)) = tasks).
  rewrite TaskRegistry.rows_extend. apply IndexedRegistryProofs.contents_from_list.
 Qed.
 Lemma world_tasks_updated id task value :
  world_tasks (put_task id task value) = replace id task (world_tasks value).
 Proof.
- change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.replace_if_present id task (world_task_registry value))) =
+ change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.replace_if_present
+   (title_unissued (Feature.feature_titles (world_features value)) id) id task (world_task_registry value))) =
    replace id task (world_tasks value)).
  rewrite TaskRegistry.rows_replace. apply IndexedRegistryProofs.contents_put.
 Qed.
@@ -118,15 +128,16 @@ Proof. apply IndexedRegistryProofs.contents_append. Qed.
 Lemma world_tasks_extended tasks value :
  world_tasks (append_tasks tasks value) = world_tasks value ++ tasks.
 Proof.
- change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.extend tasks (world_task_registry value))) =
+ change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.extend
+   (title_unissued (Feature.feature_titles (world_features value))) tasks (world_task_registry value))) =
    world_tasks value ++ tasks).
  rewrite TaskRegistry.rows_extend. apply IndexedRegistryProofs.fold_append_contents.
 Qed.
 Inductive execution_access := DefaultAccess | ElevatedAccess.
 Inductive effect :=
-| ObserveContext (task_id ticket : N) (task : task)
+| ObserveContext (task_id ticket : N) (source : ModelRequest.Source.t)
 | RequestModel (request : ModelRequest.t)
-| RequestReasoning (task_id ticket : N) (task : task)
+| RequestReasoning (task_id ticket : N) (source : ModelRequest.Source.t)
 | ExecuteTool (task_id ticket operation_id : N) (tool : tool) (call : call) (settings : task_settings) (access : execution_access)
 | RequestApproval (task_id ticket : N) (profile : profile) (call : call) (task : task)
 | CheckTool (task_id ticket : N) (plugin : json) (tool : tool) (call : call)

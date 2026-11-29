@@ -16,16 +16,18 @@ Definition decoder := InputRoute.t input.
 Definition Decoder (name : string) (description : schema) (construct : fields description -> option input)
  `{DistinctNames ("kind" :: map field_name description)} : decoder :=
  InputRoute.object name description construct.
-Definition command_decoder := Decoder "command" [Field "command" KJson]
- (fun values => option_map UserCommand (Selvedge.Generated.Commands.decode (head values))).
-Definition root_command_decoder := Decoder "root_command" [Field "command" KJson; Field "creation_facts" KJson]
+Definition command_decoder := Decoder "command" CreationFacts.submission_fields
  (fun values =>
    let raw := head values in
-   if Selvedge.Kernel.Commands.root_task_creation raw then
-     match Selvedge.Generated.Commands.decode raw, CreationFacts.parse (head (tail values)) with
-     | Some command, Some facts => Some (RootCommand command facts)
-     | _,_ => None end
-   else None).
+   match Selvedge.Generated.Commands.decode raw with
+   | None => None
+   | Some command => match head (tail values) with
+     | None => Some (UserCommand command)
+     | Some observations =>
+       if Selvedge.Kernel.Commands.root_task_creation raw then
+         option_map (RootCommand command) (CreationFacts.parse observations)
+       else None end
+   end).
 Definition configure_decoder := Decoder "configure" Configuration.environment_schema
  (fun values => option_map Configure (Configuration.environment_of_fields values)).
 Definition decode_policy_update raw :=
@@ -76,7 +78,7 @@ Definition callback_kinds := [
      (AfterCompleted (head address) (head (tail (tail address))) (head (tail address)) (HookRules.after_from_fields (fst values))));
  CallbackDecoder Approval (fun _ address values => Some (ApprovalCompleted (head address) (head (tail address))
      (ApprovalProtocol.from_callback (fst values))))].
-Definition decoders := [command_decoder;root_command_decoder;configure_decoder;configure_catalog_decoder;
+Definition decoders := [command_decoder;configure_decoder;configure_catalog_decoder;
  Decoder "recover" [] (fun _ => Some Recover);Decoder "continue" [] (fun _ => Some Continue)].
 Definition inputs := (callback_kinds ++ decoders)%list.
 

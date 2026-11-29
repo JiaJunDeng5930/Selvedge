@@ -1,6 +1,6 @@
 From Stdlib Require Import List Bool NArith.
 From Selvedge.Kernel Require Import Domain.
-From Selvedge.Programming Require Import TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskChangeProofs.
 From Selvedge.Kernel Require Import OperationEvent.
 From Selvedge.Kernel Require Import Recovery.
 Import ListNotations.

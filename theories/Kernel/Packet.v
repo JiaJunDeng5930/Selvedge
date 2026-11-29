@@ -8,6 +8,7 @@ From Selvedge.Kernel Require TaskRegistry.
 From Selvedge.Kernel Require ProjectRegistry.
 From Selvedge.Foundation Require ScopedRegistry.
 From Selvedge.Kernel Require ContextUpdates.
+From Selvedge.Kernel Require HistoryReferences.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Kernel Require Import Numbers Domain Codec State Inputs InputDecoder Queries CommandExecution
  Callbacks HookCallbacks Scheduler Recovery Observation Notifications Delivery Limits.
@@ -24,46 +25,25 @@ From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 Open Scope string_scope.
 Definition initial := State.initial.
-Definition task_registry_restore := TaskRegistry.from_list.
+Definition task_registry_restore titles := TaskRegistry.from_list (State.title_unissued titles).
 Definition project_registry_restore := ProjectRegistry.from_list.
 Definition card_registry_restore := @IndexedRegistry.from_list (option Selvedge.Features.Domain.card).
 Definition workflow_registry_restore (instances : list Selvedge.Features.Workflow.execution) :=
  fold_left (fun registry entry => ScopedRegistry.append entry registry) instances
   (ScopedRegistry.empty (@Selvedge.Features.WorkflowTypes.instance_in_progress Selvedge.Features.Domain.graph_message)).
-Definition restore_title_scope := State.restore_title_scope.
 Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.title_state)) :=
  fold_left (fun titles '(id, title) => IndexedRegistry.Slots.add (IndexedRegistry.key id) title titles)
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
-Definition task_registry_contents := State.world_tasks.
-Definition task_registry_lookup := State.find_task.
-Definition task_registry_changes same_tree same_task before after :=
- option_map (map (fun value => (IndexedRegistry.difference_id task value,
-   IndexedRegistry.difference_before task value, IndexedRegistry.difference_after task value)))
-   (IndexedRegistry.changes same_tree same_task (task_rows before) (task_rows after)).
 Definition world_json := Publication.world_json.
-Definition shared_publication := Publication.shared_publication.
-Definition board_task_cards := Selvedge.Features.BoardFacts.linked_card_ids.
-Definition board_unlinked_cards := Selvedge.Features.BoardFacts.unlinked_card_ids.
-Definition board_active_owner := Selvedge.Features.BoardFacts.has_active_card.
-Definition board_linked_profile := Selvedge.Features.BoardFacts.linked_card_profile.
 Definition card_publication_at := Publication.card_publication_at.
 Definition workflow_instance_at := Publication.workflow_instance_at.
-Definition workflow_instance_ticket := @Selvedge.Features.WorkflowTypes.instance_card Selvedge.Features.Domain.graph_message.
-Definition task_workflow_instances := Selvedge.Features.Workflow.task_instances.
 Definition project_publication_at := Publication.project_publication_at.
-Definition compaction_task_dependencies := Publication.compaction_task_dependencies.
 Definition task_publication := Publication.task_publication.
 Definition task_history_since cursor task := skipn cursor (task_history task).
-Definition task_publication_busy := Domain.task_busy.
-Definition history_changes_bindings := ContextUpdates.history_changes_bindings.
 Definition history_publication := Publication.history_json.
+Definition history_references_valid := HistoryReferences.valid.
 Definition task_publication_references := Publication.task_publication_references.
-Definition named_title_changes := Publication.named_title_changes.
-Definition title_registry_changes same_tree same_title before after :=
- let titles value := Selvedge.Features.Domain.feature_titles (world_features value) in
- option_map (map (fun change => (IndexedRegistry.difference_id _ change, IndexedRegistry.difference_after _ change)))
-  (IndexedRegistry.diff_trie same_tree same_title (titles before) (titles after) 0 1 []).
-Definition publication_project := Publication.publication_project.
+Definition task_fork_affected := Publication.fork_affected.
 Definition remote_reconciliation_needed := Notifications.remote_reconciliation_needed.
 Definition query := CommandHandlers.query.
 Definition command_schedules (command : Selvedge.Generated.Commands.command) (result : decision) :=
@@ -134,7 +114,7 @@ Definition core_transition (source : Inputs.input) (value : world) :=
  | ConfigureCatalog environment policy => snd (configure_catalog environment policy value)
  | ContextCompleted id ticket observations diagnostic => Selvedge.Features.Runtime.after_context_transition value (Some (id,ticket))
    (Callbacks.context_completed id ticket observations diagnostic value)
- | ModelCompleted id ticket outcome => Selvedge.Features.Runtime.after_model_transition value id (Callbacks.model_completed id ticket outcome value)
+ | ModelCompleted id ticket outcome => Selvedge.Features.Runtime.after_model_transition value id ticket outcome
  | ReasoningCompleted id ticket outcome => Selvedge.Features.Runtime.after_transition value (Callbacks.reasoning_completed id ticket outcome value)
  | ToolCompleted id ticket result error => Selvedge.Features.Runtime.after_transition value (Callbacks.tool_completed id ticket result error value)
  | HookCompleted id ticket outcome => Selvedge.Features.Runtime.after_transition value (HookCallbacks.hook_completed id ticket outcome value)
@@ -147,8 +127,8 @@ Definition input_route := (Inputs.input + (world -> bool * bool * decision))%typ
 Definition input_routes := DeclarationRegistry.declare (@InputRoute.identity input_route)
  (List.map (InputRoute.map (@inl Inputs.input (world -> bool * bool * decision))) InputDecoder.inputs ++
   List.map (InputRoute.map (@inr Inputs.input (world -> bool * bool * decision)))
-    (Queries.audio_history_input :: Worktree.owner_input :: Remote.creation_input execute_domain remote_creation :: Compaction.policy_input ::
-       Selvedge.Features.Runtime.completion_inputs execute_domain)).
+    (Queries.audio_history_input :: Worktree.owner_input :: Compaction.policy_input ::
+       Selvedge.Features.Runtime.completion_inputs execute_domain remote_creation)).
 Definition decode := InputRoute.decode input_routes.
 Definition core_input (decoded : option input_route) := match decoded with
  | Some (inl input) => Some input | _ => None end.
@@ -247,3 +227,9 @@ Definition journal_packet same_image (source : json) (value : world) : world * j
  if Delivery.fits_json source then
    CommitPacket.journal_finalize same_image value (select source value)
  else (value,Observation.envelope false (reject "invalid_input" "The complete input exceeds the native frame bound" value)).
+
+
+Definition journal_publication same_image same_task (source : json) (value : world) :=
+ if Delivery.fits_json source then
+   CommitPacket.journal_publication same_image same_task value (select source value)
+ else Some (value,Observation.envelope false (reject "invalid_input" "The complete input exceeds the native frame bound" value),None).

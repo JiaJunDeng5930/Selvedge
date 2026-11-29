@@ -1,9 +1,9 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import List NArith Bool.
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskScopeProofs TaskChange TaskChangeProofs.
+From Selvedge.Kernel Require Import TaskScope TaskScopeProofs TaskChange TaskChangeProofs.
 From Selvedge.Kernel Require Import Tasks TaskChangesProofs Scheduler.
 Import ListNotations.
 

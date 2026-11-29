@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskChange TaskResult TaskScope TaskScopeProofs.
+From Selvedge.Kernel Require TaskChange TaskResult TaskScope TaskScopeProofs.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Stdlib Require Import String List Bool NArith PeanoNat Lia.
 From Selvedge.Foundation Require Import Json TextJson JsonObjectsProofs.
@@ -118,7 +118,7 @@ Theorem an_adaptive_profile_without_a_lease_requests_its_evaluator : forall id t
  profile_policy (task_current_profile task) = AdaptivePolicy policy ->
  History.history_lease id (task_history task) = History.NoLease ->
  decision_effects (Scheduler.ready_model id value) =
- [RequestReasoning id (world_next_ticket value) task].
+ [RequestReasoning id (world_next_ticket value) (ModelRequest.Source.read task)].
 Proof.
  intros id task value policy Found InferAllowed Policy Lease. unfold Scheduler.ready_model.
  destruct (model_selects_the_current_task id value task Found InferAllowed)
@@ -137,7 +137,7 @@ Theorem actual_model_requests_retain_the_complete_committed_history : forall id 
  exists request,
  decision_effects (Scheduler.ready_model id value) = [RequestModel request] /\
  ModelRequest.history request = task_history task /\
- task_contract (ModelRequest.context_task request) = task_contract task.
+ task_contract (ModelRequest.origin request) = task_contract task.
 Proof.
  intros id model task value Found InferAllowed Fixed. unfold Scheduler.ready_model.
  destruct (model_selects_the_current_task id value task Found InferAllowed)
@@ -214,7 +214,7 @@ Theorem context_requests_capture_the_current_history_revision : forall id task v
  find_task id value = Some task ->
  TicketedRequest.Scoped.can_observe false task value = true -> task_lifecycle task = Running phase operations ->
  decision_effects (Reasoning.context_retry id value) =
- [ObserveContext id (world_next_ticket value) task] /\
+ [ObserveContext id (world_next_ticket value) (ModelRequest.Source.read task)] /\
  exists waiting,
  find_task id (decision_world (Reasoning.context_retry id value)) = Some waiting /\
  task_activity waiting = ObservingContext (world_next_ticket value) (List.length (task_history task)) (context_follow_up (task_activity task)) /\
@@ -391,8 +391,8 @@ Proof.
    now rewrite StoppedTask.
 Qed.
 
-Theorem actual_evaluator_history_is_bounded_in_encoded_bytes : forall task,
- (String.length (TextJson.render_json (JArray (Reasoning.evaluator_history task))) <= 16384)%nat.
+Theorem actual_evaluator_history_is_bounded_in_encoded_bytes : forall history,
+ (String.length (TextJson.render_json (JArray (Reasoning.evaluator_history history))) <= 16384)%nat.
 Proof.
  intros; unfold Reasoning.evaluator_history, ReasoningView.history.
  match goal with |- context [if ?condition then _ else _] => destruct condition eqn:Full end;
@@ -441,7 +441,7 @@ Theorem side_context_rebasing_recaptures_its_updated_history : forall id ticket 
  task_activity current = ObservingContext ticket revision continuation ->
  Dispatch.capture_request (ObserveContext id ticket original) value =
  (put_task id (Reasoning.capture ticket current) value,
-  ObserveContext id ticket (with_history (task_history current) original)).
+  ObserveContext id ticket (ModelRequest.Source.refresh original current)).
 Proof.
  intros id ticket original value current revision continuation Selected Phase.
  unfold Dispatch.side_task in Selected.

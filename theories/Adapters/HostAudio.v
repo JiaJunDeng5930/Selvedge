@@ -5,8 +5,11 @@ From Selvedge.Kernel Require Import Conversation.
 Import ListNotations.
 Open Scope string_scope.
 
-Definition session_step (source : json) :=
-  let state := AudioSession.state_of (get source "state") in let observed := get source "observation" in
+Definition session_initial (source : json) := (AudioSession.initial source,JNull).
+Definition session_phase (state : AudioSession.session_state) := match AudioSession.phase state with
+ | AudioSession.Connecting => "connecting" | AudioSession.Ready => "ready"
+ | AudioSession.Stopping => "stopping" | AudioSession.Closed => "closed" end.
+Definition session_step (state : AudioSession.session_state) (observed : json) :=
   let kind := str observed "kind" in
   let observation := if String.eqb kind "event" then Some (AudioSession.Event (get observed "event"))
     else if String.eqb kind "ack" then Some (AudioSession.JournalAck (get observed "token") (get observed "reply"))
@@ -20,9 +23,17 @@ Definition session_step (source : json) :=
     else if String.eqb kind "page" then
       let updates := Audio.task_progress Conversation.json_message_assistant Conversation.json_message_content (get observed "page") in
       Some (AudioSession.ProgressPage (num observed "token") (get observed "page") updates) else None in
-  match observation with None => failure "TypeError" "Unknown audio session observation" | Some observation =>
+  match observation with None => (state,type_error "Unknown audio session observation") | Some observation =>
     let '(next,effects) := AudioSession.step state (get observed "generation") observation in
-    success (JObject [("state",AudioSession.state_json next);("actions",JArray (map (AudioSession.primitive_json next) effects))]) end.
+    (next,success (JArray (map (AudioSession.primitive_json next) effects))) end.
+Definition session operation state source :=
+ if String.eqb operation "observe" then session_step state source
+ else if String.eqb operation "task_matches" then (state,success (JBool (equal (AudioSession.task_id state) source)))
+ else if String.eqb operation "status" then
+   (state,success (JObject [("owner",AudioSession.owner state);
+     ("phase",JString (session_phase state));
+     ("exists",JBool (match AudioSession.phase state with AudioSession.Closed => false | _ => true end))]))
+ else (state,type_error "Unknown audio session operation").
 Definition connection_observation (observed : json) :=
   let attempt := num observed "attempt" in let kind := str observed "kind" in
   if String.eqb kind "open" then Some (AudioConnection.Opened attempt)
@@ -31,29 +42,26 @@ Definition connection_observation (observed : json) :=
     else if String.eqb kind "close" then Some (AudioConnection.SocketClosed attempt (num observed "code"))
     else if String.eqb kind "message" then Some (AudioConnection.ProviderMessage attempt (get observed "value"))
     else if String.eqb kind "retry" then Some (AudioConnection.RetryElapsed attempt) else None.
-Definition transport_step (source : json) :=
-  let state := AudioTransport.state_of (get source "state") in let observed := get source "observation" in
+Definition transport_initial source :=
+ let '(state,actions) := AudioTransport.begin (AudioTransport.initial source) in (state,JArray actions).
+Definition transport_step (state : AudioTransport.transport_state) (observed : json) :=
   let kind := str observed "kind" in
   let observation := if String.eqb kind "ack" then Some (AudioTransport.EmitAck (num observed "token"))
     else if String.eqb kind "failed" then Some (AudioTransport.EmitFailed (num observed "token"))
     else if String.eqb kind "stop" then Some (AudioTransport.GracefulStop (str observed "message"))
     else if String.eqb kind "startup_timeout" then Some (AudioTransport.StartupTimeout (str observed "message"))
     else option_map AudioTransport.Arrival (connection_observation observed) in
-  match observation with None => failure "TypeError" "Unknown audio transport observation" | Some observation =>
+  match observation with None => (state,type_error "Unknown audio transport observation") | Some observation =>
     let '(next,actions) := AudioTransport.step state observation in
-    success (JObject [("state",AudioTransport.state_json next);("actions",JArray actions)]) end.
+    (next,success (JArray actions)) end.
+Definition transport operation state source :=
+ if String.eqb operation "observe" then transport_step state source
+ else if String.eqb operation "live" then (state,success (JBool
+   (match AudioTransport.phase state with AudioTransport.Live => true | _ => false end)))
+ else if String.eqb operation "closed" then (state,success (JBool
+   (match AudioTransport.phase state with AudioTransport.Closed => true | _ => false end)))
+ else (state,type_error "Unknown audio transport operation").
 Definition call (operation : string) (source : json) : json :=
-  if String.eqb operation "control.audio.transport_initial" then
-    let '(state,actions) := AudioTransport.begin (AudioTransport.initial source) in
-    success (JObject [("state",AudioTransport.state_json state);("actions",JArray actions)])
-  else if String.eqb operation "control.audio.transport_step" then transport_step source
-  else if String.eqb operation "control.audio.session_initial" then success (AudioSession.state_json (AudioSession.initial source))
-  else if String.eqb operation "control.audio.session_step" then session_step source
-  else if String.eqb operation "control.audio.task_matches" then
-    success (JBool (equal (AudioSession.task_id (AudioSession.state_of (get source "state"))) (get source "task_id")))
-  else if String.eqb operation "control.audio.headers" then
+  if String.eqb operation "control.audio.headers" then
     success (JObject [("OpenAI-Alpha",JString "quicksilver=v2");("Thread-Id",JString (decimal (num source "task_id")));("Session-Id",get source "id")])
-  else if String.eqb operation "control.audio.owner" then
-    let state := AudioSession.state_of (get source "state") in
-    success (JObject [("owner",AudioSession.owner state);("exists",JBool (match AudioSession.phase state with AudioSession.Closed => false | _ => true end))])
-  else failure "TypeError" ("Unknown audio control operation: " ++ operation).
+  else type_error ("Unknown audio control operation: " ++ operation).

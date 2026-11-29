@@ -2,7 +2,7 @@ From Stdlib Require Import String List Bool NArith.
 From Selvedge.Programming Require DecisionComposition.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskChange.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
 From Selvedge.Kernel Require Import ModelRequest Dispatch Scheduler Delivery.
 From Selvedge.Kernel Require Import DeferredCommit.
 From Selvedge.Kernel Require Import HookCallbacks RequestReceiver.

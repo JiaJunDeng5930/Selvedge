@@ -265,14 +265,6 @@ Definition handle_delete_task_graph (payload:Selvedge.Generated.Commands.delete_
  end.
 Fixpoint expand (message:Selvedge.Features.Domain.graph_message) (output:string) :string := match message with
  | Selvedge.Features.Domain.GraphOutput=>output | Selvedge.Features.Domain.GraphLiteral text=>text | Selvedge.Features.Domain.GraphConcat parts=>fold_right (fun part rest=>String.append (expand part output) rest) "" parts end.
-Definition assistant_output := Conversation.assistant_output.
-Definition new_outputs (before:world) (id:N) (task:task) :=
- let added:=skipn (match Selvedge.Kernel.State.find_task id before with Some previous=>List.length (task_history previous) | None=>0%nat end) (task_history task) in
- if existsb (fun message=>match message with FunctionCall _=>true | _=>false end) added then [] else
- fold_right (fun message rest=>match assistant_output message with
- | Some (origin,text)=>if N.eqb id (origin_producer origin) &&
- negb (String.eqb text "") then text::rest else rest
- | None=>rest end) [] added.
 Record delivery := Delivery { delivery_graph:N;delivery_rule:string;delivery_target:N;delivery_text:string }.
 Definition pending_rule (source graph:N) (nodes:list Selvedge.Features.Domain.resolved_node) (rule:Selvedge.Features.Domain.graph_rule) (output:string) :=
  match resolve (Selvedge.Features.Domain.rule_source rule) nodes with Some expected=>if N.eqb source expected then fold_right
@@ -295,13 +287,11 @@ Definition has_delivery_rules graph :=
  | Some value => match Selvedge.Features.Domain.graph_rules value with [] => false | _ => true end
  | None => false
  end.
-Definition after_model_output (before:world) (id:N) : DecisionComposition.step := fun value effects =>
+Definition after_model_output (id:N) (outputs : list string) : DecisionComposition.step := fun value effects =>
  if existsb has_delivery_rules (registry value) then
-   match find_task id value with
-   | Some task => DecisionComposition.each (new_outputs before id task) (react_output id) value effects
-   | None => DecisionComposition.unchanged value end
+   DecisionComposition.each outputs (react_output id) value effects
  else DecisionComposition.unchanged value.
-Theorem after_model_output_without_rules before id value effects :
+Theorem after_model_output_without_rules id outputs value effects :
  existsb has_delivery_rules (registry value) = false ->
- after_model_output before id value effects = DecisionComposition.unchanged value.
+ after_model_output id outputs value effects = DecisionComposition.unchanged value.
 Proof. intro Empty. unfold after_model_output. now rewrite Empty. Qed.

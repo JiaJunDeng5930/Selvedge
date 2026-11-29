@@ -46,7 +46,7 @@ From Selvedge.Features Require TaskGraphProofs.
 Export TaskGraphProofs(expansion_has_declared_meaning,
   pending_deliveries_obey_registry_order,
   actual_delivery_reaches_idle_task,
-  unchanged_history_has_no_new_outputs,
+  empty_model_batch_dispatches_no_graph_output,
   observed_provider_text_retains_its_requested_mode_and_is_routed).
 
 (** ** A workflow definition is callable at any of its entrance nodes
@@ -147,7 +147,7 @@ From Selvedge.Kernel Require FeatureAdmissionProofs.
 From Selvedge.Kernel Require TaskRegistryProofs.
 From Selvedge.Programming Require FeatureRequestProofs.
 From Selvedge.Kernel Require TitleCommit.
-From Selvedge.Programming Require CardScopeProofs.
+From Selvedge.Features Require CardScopeProofs.
 Export CardScopeProofs(stale_card_is_atomic).
 Export BoardProofs(ordinary_card_creation_installs_the_requested_draft,
   automatic_queue_follows_pin_priority_and_board_order,
@@ -165,8 +165,10 @@ Export FeatureAdmissionProofs(admitted_title_resolves_without_rechecking,
 Export FeatureRequestProofs(every_feature_request_has_its_installed_receiver).
 Export TitleRuntime(issue).
 Export TitleCommit(candidate).
-Export TaskRegistryProofs(title_scope_matches_the_unissued_task).
+Export TaskRegistryProofs(title_scope_matches_the_unissued_task,
+  restored_title_scope_agrees, append_title_scope_agrees, replace_title_scope_agrees).
 Export TitleProofs(admitted_title_issues_observed_request,
+  issued_title_leaves_the_candidate_scope,
   explicit_title_profile_uses_only_saved_key,
   title_scope_preserves_the_first_resolvable_request,
   title_configuration_preserves_generation_entries,

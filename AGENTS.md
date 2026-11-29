@@ -16,6 +16,12 @@ structural duplication. Computational modules must not import MetaRocq or proof
 automation. Important theorems constrain the extracted operations callers use.
 No axioms, admitted obligations, unchecked recursion or fabricated observations.
 
+Each domain fact must have one authoritative representation in Rocq,
+independently varying facts must be modeled separately, and production
+operations must enforce domain invariants by construction without conflating
+representations, deriving the same fact independently, synchronizing separate
+sources, or repairing inconsistencies after the fact.
+
 Read the existing domain model before adding a feature. Apply the
 [capability design requirements](requirements/Engineering.v)
 when adding functionality, designing interfaces or changing architecture.

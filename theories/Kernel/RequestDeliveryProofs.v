@@ -1,10 +1,11 @@
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require DecisionComposition TaskResult.
+From Selvedge.Programming Require DecisionComposition.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope TaskChange.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
 From Selvedge.Kernel Require Import Dispatch Scheduler Delivery.
 From Selvedge.Kernel Require Import DeferredCommit.
 From Selvedge.Kernel Require Import Inputs Packet RequestDelivery CallbackChangesProofs CallbacksProofs LifecycleProofs.
@@ -263,6 +264,6 @@ Proof. reflexivity. Qed.
 Theorem model_completion_keeps_its_feature_delta_before_deferral : forall owner ticket outcome before,
  Packet.prepare true (Some (ModelCompleted owner ticket outcome))
    (Packet.core_transition (ModelCompleted owner ticket outcome) before) =
- (DecisionComposition.transform RequestDelivery.deferral (Selvedge.Features.Runtime.after_model_transition before owner
-   (Callbacks.model_completed owner ticket outcome before))).
+ (DecisionComposition.transform RequestDelivery.deferral
+   (Selvedge.Features.Runtime.after_model_transition before owner ticket outcome)).
 Proof. reflexivity. Qed.

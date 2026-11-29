@@ -142,12 +142,11 @@ Export ApiProofs(public_unissued_rpc_response_preserves_pending_requests,
     contracts connect it to ordinary settlement and media reservation.
     A result retired during asynchronous materialization remains retired.
 
-    The transport constructs its state observation from private Promise and
-    physical-work collections. The shared Map supplies the pending phases and
-    preparation membership, while issued identifiers supply callback identity.
-    [Rpc.state_of] consumes this constructed observation directly. Rechecking
-    its field shapes, uniqueness or subsets would add a second admission of the
-    transport's own bookkeeping. External peer messages still undergo JSON-RPC
+    The extracted RPC controller owns each request's identity and phase.
+    The transport registers the corresponding physical Promise and supplies its
+    observed number of active materializations when reserving another request.
+    Each transition updates the retained typed state before the transport
+    interprets its outcome. External peer messages still undergo JSON-RPC
     parsing and numeric response correlation before any settlement.
 
     External stdout, a slow pipe and concurrent Task calls can otherwise retain
@@ -160,19 +159,14 @@ Export ApiProofs(public_unissued_rpc_response_preserves_pending_requests,
     admission within the budgets without prescribing the diagnostic selected
     when several limits fail together.
 
-    Closure withdraws write admission before invoking cancellation, and
-    successful completion awaits the admitted physical work. Cancellation
-    callbacks can run synchronously before the async close call returns its
-    completion Promise. The immediate admission observation therefore cannot
-    simply be replaced by that Promise: doing so would defer cancellation or
-    require another publication mechanism. The retirement laws concern semantic
-    ownership; the transport's synchronous sequencing establishes this physical
-    order. The full-service shutdown case in [tests/session-boundaries.test.mjs]
+    Closure withdraws write admission in the controller before invoking
+    cancellation. These callbacks can run synchronously. The transport awaits
+    the remaining physical work before completing closure. The full-service
+    shutdown case in [tests/session-boundaries.test.mjs]
     exercises cancellation of an unanswered extension hook and release of its
     peer. *)
 
-From Selvedge.Host Require Dispatch DispatchAdapterProofs.
-From Selvedge.Adapters Require HostDispatch.
+From Selvedge.Host Require Dispatch DispatchRegistry DispatchAdapterProofs.
 Export Dispatch(launch_installs_handle_before_run,
   completion_only_removes_its_generation,
   selected_dispatch_handles_preserve_effects, selected_dispatch_handles_preserve_head,
@@ -181,8 +175,10 @@ Export Dispatch(launch_installs_handle_before_run,
   shutdown_never_cancels_provider,
   ticket_provider_cancellation_keeps_registered_handle,
   task_provider_cancellation_only_stops_independent_entries).
-Export DispatchAdapterProofs(dispatch_step_returns_its_next_state).
-Export HostDispatch(dispatch_select_returns_observed_scope).
+Export DispatchAdapterProofs(dispatch_step_returns_its_next_state,
+  refused_dispatch_observation_keeps_the_registered_handles).
+Export DispatchRegistry(registered_handle_is_in_its_request_scope,
+  registered_handle_is_in_its_task_scope).
 
 (** ** Each physical effect keeps its own generation
 
@@ -217,13 +213,12 @@ Export HostDispatch(dispatch_select_returns_observed_scope).
     [terminal_settlement_prevents_new_work] blocks new launches and reductions
     during that interval.
     Size-rejected callbacks may be reduced once; a further rejection retires
-    execution instead of retrying indefinitely. The returned state must retain
-    that reduction, retirement and generation ownership when the next invocation
-    reads it. [dispatch_step_returns_its_next_state] binds the actual control
-    response, its effects and its decoded successor to the pure transition;
-    an independent codec law would not require the response to include state.
-    The running registry is indexed by physical generation, task and request
-    key. [selected_dispatch_handles_preserve_effects] ensures that the same
+    execution instead of retrying indefinitely. The retained controller state
+    owns that reduction, retirement and generation for the next observation.
+    [dispatch_step_returns_its_next_state] binds the extracted call's next state
+    and returned actions to the same transition.
+    The running registry stores each handle once. The task and request key
+    scopes index those registrations using the construction in [KeyedScope]. [selected_dispatch_handles_preserve_effects] ensures that the same
     transition can use exactly the handles selected by the observation.
     [selected_dispatch_handles_preserve_head] keeps retirement and allocation
     identical across the complete and selected registries.

@@ -1,7 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain State.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require Import TaskScope.
 
 (* The pending phase owns both correlation and the frozen continuation data.
    Callbacks and outgoing-effect admission consume this same description. *)
@@ -59,8 +59,8 @@ Definition pending_after (identity ticket : N) (current : task) :=
      if N.eqb expected ticket then Some (pending,plugin,remaining,result,error) else None
    | _ => None end
  | None => None end.
-Definition deliver_or {A : Type} (id : N) (before : world) (lookup : task -> option A)
- (refused : decision) (handle : task_reference before -> A -> decision) :=
+Definition deliver_or {A R : Type} (id : N) (before : world) (lookup : task -> option A)
+ (refused : R) (handle : task_reference before -> A -> R) :=
  (* DEFENSE: An asynchronous delivery may be stale, duplicated, or arrive after
     cancellation. Only the retained receiver authorizes its continuation. *)
  match TaskScope.select id before with

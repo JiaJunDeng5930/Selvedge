@@ -1,8 +1,9 @@
 From Selvedge.Kernel Require Import Runnable.
 From Selvedge.Kernel Require TaskWake.
-From Selvedge.Programming Require TaskResult.
+From Selvedge.Kernel Require TaskResult.
 From Selvedge.Kernel Require OperationEvent.
-From Selvedge.Programming Require Import TaskScope TaskChange DecisionComposition.
+From Selvedge.Kernel Require Import TaskScope TaskChange.
+From Selvedge.Programming Require Import DecisionComposition.
 From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require OptionList.

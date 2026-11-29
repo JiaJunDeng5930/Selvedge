@@ -1,5 +1,5 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Programming Require TaskScope TaskScopeProofs.
+From Selvedge.Kernel Require TaskScope TaskScopeProofs.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import Registry.

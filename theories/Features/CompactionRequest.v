@@ -4,7 +4,7 @@ From Selvedge.Foundation Require Import Json JsonObjects.
 From Selvedge.Foundation Require Comparison.
 From Selvedge.Programming Require Import OptionObservation Receiver Schema.
 From Selvedge.Kernel Require Import Domain State Tasks.
-From Selvedge.Programming Require Import TaskScope.
+From Selvedge.Kernel Require Import TaskScope.
 From Selvedge.Kernel Require Import Capabilities Codec ContextSelection.
 From Selvedge.Kernel Require TicketedRequest.
 From Selvedge.Programming Require Import FeatureRequest.
@@ -171,7 +171,7 @@ Definition maintenance_observe {before} (request : maintenance_context_plan befo
   (put_compaction (owner target) entry
     (put_task (owner target) (with_activity (ObservingContext ticket (List.length (task_history current))
       (ForMaintenance (maintenance_context_purpose request) resume_model)) current) allocated))
-  [ObserveContext (owner target) ticket current].
+  [ObserveContext (owner target) ticket (ModelRequest.Source.read current)].
 Definition purpose_data purpose : Type := match purpose with
  | MeterOnly => unit | PrepareFor _ => C.reason | ValidateCandidate _ => C.validation end.
 Definition purpose_value purpose : purpose_data purpose := match purpose with

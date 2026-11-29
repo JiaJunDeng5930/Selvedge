@@ -1,4 +1,5 @@
-From Selvedge.Programming Require CommandResult TaskChangeProofs TaskScope.
+From Selvedge.Programming Require CommandResult.
+From Selvedge.Kernel Require TaskChangeProofs TaskScope.
 From Selvedge.Kernel Require Import TaskConstraints.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Stdlib Require Import String List Bool NArith PeanoNat.

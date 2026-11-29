@@ -1,0 +1,42 @@
+
+let read_input source number_text =
+  Json.of_js_exn source ~number_text:(fun value ->
+    Js.Unsafe.fun_call number_text [| value |])
+
+let controller transition number_text number (initial,activation) =
+  let state = ref initial in
+  let step operation source =
+    let input = read_input source number_text in
+    let next, result = transition (Js.to_string operation) !state input in
+    let reply = Json.to_js number result in
+    state := next;
+    reply in
+  Js.Unsafe.obj [| "step", Js.Unsafe.inject (Js.wrap_callback step);
+                  "activation", Json.to_js number activation |]
+
+let from_source initial transition number_text number source =
+  controller transition number_text number (initial (read_input source number_text))
+
+let from_value initial transition number_text number =
+  controller transition number_text number initial
+
+let () =
+  let runtime = Js.Unsafe.get Js.Unsafe.global "@GLOBAL@" in
+  Js.Unsafe.set runtime "createDispatch" (Js.wrap_callback
+    (from_value Model.selvedge_host_dispatch_initial Model.selvedge_host_dispatch_step));
+  Js.Unsafe.set runtime "createRpc" (Js.wrap_callback
+    (from_value (Model.selvedge_host_rpc_initial, Model.JNull) Model.selvedge_host_rpc_step));
+  Js.Unsafe.set runtime "createAudioSession" (Js.wrap_callback
+    (from_source Model.selvedge_host_audio_session_initial Model.selvedge_host_audio_session_step));
+  Js.Unsafe.set runtime "createAudioTransport" (Js.wrap_callback
+    (from_source Model.selvedge_host_audio_transport_initial Model.selvedge_host_audio_transport_step));
+  Js.Unsafe.set runtime "createRemoteTransport" (Js.wrap_callback
+    (from_value Model.selvedge_host_remote_transport_initial Model.selvedge_host_remote_transport_step));
+  Js.Unsafe.set runtime "createRemoteConnector" (Js.wrap_callback
+    (from_value Model.selvedge_host_connector_initial Model.selvedge_host_connector_step));
+  Js.Unsafe.set runtime "createRemotePairing" (Js.wrap_callback
+    (from_value Model.selvedge_host_pairing_initial Model.selvedge_host_pairing_step));
+  Js.Unsafe.set runtime "createLocalResource" (Js.wrap_callback
+    (from_source Model.selvedge_host_local_resource_initial Model.selvedge_host_local_resource_step));
+  Js.Unsafe.set runtime "createCloudResource" (Js.wrap_callback
+    (from_source Model.selvedge_host_cloud_resource_initial Model.selvedge_host_cloud_resource_step))
