@@ -88,10 +88,11 @@ Fixpoint fork_birth_index (id : N) (history : list message) : option nat :=
 Definition task_events (before : world) (id : N) (value : task) (after : world) :=
  match contract_plugins (task_contract value) with [] => [] | _ :: _ =>
  let previous := find_task id before in
+ let summary := Publication.task_summary id value (world_features after) in
  let lifecycle := match previous with
- | None => task_event id value "task_created" None (Publication.task_summary id value (world_features after))
- | Some previous => if Json.equal (Publication.task_summary id previous (world_features before)) (Publication.task_summary id value (world_features after))
-   then [] else task_event id value "task_changed" None (Publication.task_summary id value (world_features after)) end in
+ | None => task_event id value "task_created" None summary
+ | Some previous => if Json.equal (Publication.task_summary id previous (world_features before)) summary
+   then [] else task_event id value "task_changed" None summary end in
  let start := match previous with
  | Some previous => N.of_nat (List.length (task_history previous))
  | None => match fork_birth_index id (task_history value) with
@@ -124,25 +125,30 @@ Definition effect_events (after : world) (output : effect) :=
  | ExecuteTool id ticket _ tool invocation _ _ => emit id "tool_dispatched"
    (JObject [("ticket",number ticket);("tool",tool_json tool);("call",call_json invocation)])
  | _ => [] end.
-Definition batch (source : option input) (before : world) (result : decision) :=
+Definition batch_for (tasks : list (N * task)) (source : option input) (before : world) (result : decision) :=
  let after := decision_world result in
  input_events source before after ++
-  flat_map (fun '(id,task) => task_events before id task after) (plugin_tasks after) ++
+  flat_map (fun '(id,task) => task_events before id task after) tasks ++
   flat_map (effect_events after) (decision_effects result).
+Definition batch (source : option input) (before : world) (result : decision) :=
+ batch_for (plugin_tasks (decision_world result)) source before result.
 Definition enriched_envelope (durable : bool) (result : decision) (notices : list json) :=
  Observation.envelope_with_effects durable (decision_reply result)
    (map (Observation.effect_json (decision_world result)) (decision_effects result) ++
      [Variant.encode_packet (Variant.pack ModelDeclarations.plugin_events [!notices!])]).
 (** Only the final public receipt can contain notifications. The admission flag
     records global rollback independently of a business reply's success flag. *)
-Definition envelope (durable admitted : bool) (source : option input) (before : world) (result : decision) :=
+Definition envelope_with (durable admitted : bool) (result : decision) (notices : unit -> list json) :=
  let base := Observation.envelope durable result in
  if durable && admitted then
- match batch source before result with
+ match notices tt with
  | [] => base
  | notices => let enriched := enriched_envelope durable result notices in
    if Delivery.fits_json enriched then enriched else base
  end else base.
+
+Definition envelope (durable admitted : bool) (source : option input) (before : world) (result : decision) :=
+ envelope_with durable admitted result (fun _ => batch source before result).
 
 (** The relay consumes only enabled transport grants. Native receipt changes
     and the rights enforced by the local journal do not update its transport. *)

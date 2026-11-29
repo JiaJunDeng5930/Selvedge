@@ -36,9 +36,8 @@ parentPort.on('message', ({ input, operation, committed }) => {
     const receipt = { text: output.envelope, reconcileRemote: output.reconcileRemote, storage: output.storage };
     if (output.storage === null) parentPort.postMessage(receipt);
     else {
-      const programUpdate = model.observePatch(world, output.world, output.changedTasks);
       candidate = output.world;
-      parentPort.postMessage({ ...receipt, programUpdate });
+      parentPort.postMessage({ ...receipt, programUpdate: output.programUpdate });
     }
   // DEFENSE: Extracted transitions can throw OCaml exception arrays; they must be failures even without a JavaScript message.
   } catch (error) {

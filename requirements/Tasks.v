@@ -99,12 +99,14 @@ Export PacketSettlementProofs(every_owned_terminal_callback_commits_at_the_publi
     before subsequent scheduling yields. The actual input and complete output
     budgets remain delivery premises. *)
 
-From Selvedge.Programming Require DecisionCompositionProofs.
-From Selvedge.Kernel Require NotificationsProofs.
+From Selvedge.Programming Require DecisionCompositionProofs CommitPacket.
+From Selvedge.Kernel Require NotificationsProofs WorkspaceUses.
 Export DecisionCompositionProofs(transformation_retains_reply,
   maintenance_retains_reply_and_effects).
-Export NotificationsProofs(notification_envelopes_preserve_all_business_effects,
+Export NotificationsProofs(publication_notices_preserve_all_business_effects,
   oversized_notification_batch_leaves_the_complete_base_envelope).
+Export CommitPacket(journal_publication_keeps_the_selected_world).
+Export WorkspaceUses(a_task_with_an_ancestor_is_selected).
 
 (** ** Composition cannot rewrite another operation's answer
 
@@ -115,11 +117,12 @@ Export NotificationsProofs(notification_envelopes_preserve_all_business_effects,
     Scheduling and final delivery may still withdraw cancelled or unsendable
     requests; they therefore use the broader transformation interface.
 
-    Optional plugin notifications are derived from the admitted final decision.
-    Their size limit cannot discard the business reply or its effects:
-    [notification_envelopes_preserve_all_business_effects] and
-    [oversized_notification_batch_leaves_the_complete_base_envelope] constrain
-    the encoder used by the packet. Notifications observe an operation; they
+    An admitted commit selects Task changes and their dependent records once for
+    storage, browser publication and plugin notifications. The browser can
+    publish a changed fork capacity independently of the plugin summary. The
+    optional plugin batch cannot discard the business reply or its effects.
+    [publication_notices_preserve_all_business_effects] constrains the
+    encoder used by the packet. Notifications observe an operation; they
     are not a substitute for its reliable committed continuation. *)
 
 From Selvedge.Kernel Require CommandDeclarationsProofs CommandOriginProofs.

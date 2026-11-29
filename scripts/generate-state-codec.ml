@@ -209,9 +209,9 @@ let () =
   let contract_field = qualified task_owner "task_contract" in
   let metadata = List.filter (fun (field, _) -> not (List.mem field ["task_history"; "task_contract"])) task_fields in
   let feature_owner, feature_fields = world_fields (List.assoc "world_features" fields) nodes in
-  let project_owner, project_fields = world_fields (List.assoc "world_project_registry" fields) nodes in
+  let _, project_fields = world_fields (List.assoc "world_project_registry" fields) nodes in
   let board_owner, board_fields = world_fields (List.assoc "feature_board" feature_fields) nodes in
-  let workflow_owner, workflow_fields = world_fields (List.assoc "feature_instances" feature_fields) nodes in
+  let _, workflow_fields = world_fields (List.assoc "feature_instances" feature_fields) nodes in
   let dense_row registry =
     let _, registry_fields = world_fields registry nodes in
     match List.assoc "entries" registry_fields with
@@ -222,14 +222,9 @@ let () =
       | _ -> fail "unexpected stored registry table")
     | _ -> fail "unexpected stored registry entries" in
   let entities = [
-    "project", dense_row (List.assoc "rows" project_fields),
-      qualified owner "world_project_registry" ^ "." ^ qualified project_owner "rows";
-    "card", dense_row (List.assoc "board_card_registry" board_fields),
-      qualified owner "world_features" ^ "." ^ qualified feature_owner "feature_board" ^ "." ^
-        qualified board_owner "board_card_registry";
-    "workflow", dense_row (List.assoc "rows" workflow_fields),
-      qualified owner "world_features" ^ "." ^ qualified feature_owner "feature_instances" ^ "." ^
-        qualified workflow_owner "rows"
+    "project", dense_row (List.assoc "rows" project_fields);
+    "card", dense_row (List.assoc "board_card_registry" board_fields);
+    "workflow", dense_row (List.assoc "rows" workflow_fields)
   ] in
   let title = match Array.to_list (Array.mapi (fun index node -> match node with
     | Variant (_, cases) when List.mem_assoc "TitlePending" cases -> Some (Ref index)
@@ -254,7 +249,7 @@ let () =
       (schema_text (Record (task_owner, metadata))) (shape_text contract) (shape_text history);
     Printf.fprintf output "task title %s\n" (shape_text title);
     List.iter (fun (name, shape) -> Printf.fprintf output "section %s %s\n" name (shape_text shape)) sections;
-    List.iter (fun (name, shape, _) -> Printf.fprintf output "entity %s %s\n" name (shape_text shape)) entities;
+    List.iter (fun (name, shape) -> Printf.fprintf output "entity %s %s\n" name (shape_text shape)) entities;
     Array.iteri (fun index node -> Printf.fprintf output "%d %s\n" index (schema_text node)) nodes);
   write_file (Filename.concat directory "stored_state.ml") (fun output ->
     Printf.fprintf output "(* Generated from the extracted kernel world. *)\nmodule Wire = State_wire\n";
@@ -264,24 +259,6 @@ let () =
     emit "read" "reader" read_body;
     emit "same" "left right" same_body;
     Printf.fprintf output "let same_world = %s\nlet same_task = %s\n" (comparison root) (comparison task);
-    Printf.fprintf output "let feature_matches name before = match name with\n";
-    List.iter (fun (name, shape) ->
-      let field = feature_prefix ^ qualified feature_owner name in
-      Printf.fprintf output "  | %S -> let previous = before.%s in fun current -> %s previous current.%s\n"
-        name field (comparison shape) field) feature_fields;
-    Printf.fprintf output "  | _ -> invalid_arg \"Unknown feature in publication dependencies\"\n";
-    Printf.fprintf output "let sequence value = value.%s\n" (qualified owner "world_sequence");
-    Printf.fprintf output "let same_board_metadata left right = %s\n"
-      (String.concat " && " (List.filter_map (fun (name, shape) ->
-        if name = "board_pending_profiles" then None else
-        let field = board_prefix ^ qualified board_owner name in
-        Some (Printf.sprintf "(%s left.%s right.%s)" (comparison shape) field field)) board_metadata));
-    List.iter (fun (function_name, name) ->
-      let field = qualified owner name in
-      Printf.fprintf output "let %s left right = %s left.%s right.%s\n"
-        function_name (comparison (List.assoc name fields)) field field)
-      ["same_environment", "world_environment"; "same_projects", "world_project_registry"];
-    Printf.fprintf output "let task_lineage value = value.%s\n" (qualified task_owner "task_lineage");
     Printf.fprintf output "let task_history value = value.%s\n" (qualified task_owner "task_history");
     Printf.fprintf output "let encode write value = let output = Buffer.create 4_096 in write output value; Buffer.contents output\n";
     Printf.fprintf output "let decode_exn read bytes =\n  let reader = Wire.start bytes in\n  let value = read reader in\n  (* DEFENSE: Trailing bytes cannot belong to the stored record. *)\n  if Wire.remaining reader = 0 then value else raise Wire.Invalid_state\n";
@@ -295,10 +272,10 @@ let () =
       (codec_name "write" history) (codec_name "read" history);
     Printf.fprintf output "let encode_title = encode %s\nlet decode_title_exn = decode_exn %s\n"
       (codec_name "write" title) (codec_name "read" title);
-    List.iter (fun (name, shape, field) ->
+    List.iter (fun (name, shape) ->
       Printf.fprintf output
-        "let %s_rows value = value.%s\nlet encode_%s = encode %s\nlet decode_%s_exn = decode_exn %s\n"
-        name field name (codec_name "write" shape) name (codec_name "read" shape)) entities;
+        "let encode_%s = encode %s\nlet decode_%s_exn = decode_exn %s\n"
+        name (codec_name "write" shape) name (codec_name "read" shape)) entities;
     let items = variables (List.map snd metadata) in
     let assignments = List.map2 (fun (field, _) (name, _) -> qualified task_owner field ^ " = " ^ name)
       metadata items in

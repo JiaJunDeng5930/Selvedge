@@ -1,6 +1,8 @@
 From Stdlib Require Import NArith List Bool String.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import State Inputs Notifications Delivery.
+From Selvedge.Kernel Require Domain.
+From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 
 (** A complete domain outcome is selected before journal finalization. The
@@ -68,6 +70,31 @@ Definition select_journal (same_image : world -> world -> bool) (before : world)
    else Selected false (selected_admitted chosen) (selected_source chosen) transient.
 Definition journal_finalize same_image before chosen :=
  finalize before (select_journal same_image before chosen).
+
+(** Both projections consume the scope selected for this exact commit. *)
+Definition journal_publication same_image (same_task : Domain.task -> Domain.task -> bool) before chosen
+ : option (world * json * option Publication.commit_impact) :=
+ let chosen := select_journal same_image before chosen in
+ let after := finalize_world before chosen in
+ let result := selected_decision chosen in
+ if selected_durable chosen then
+   match Publication.commit_publication same_task before after with
+   | None => None
+   | Some impact =>
+     let reply := Notifications.envelope_with true (selected_admitted chosen) result
+       (fun _ => Notifications.batch_for (Publication.summary_tasks (Publication.task_changes impact)) (selected_source chosen) before result) in
+     Some (after,reply,Some impact)
+   end
+ else Some (after,Notifications.envelope_with false (selected_admitted chosen) result (fun _ => []),None).
+
+Theorem journal_publication_keeps_the_selected_world same_image same_task before chosen after reply scope :
+ journal_publication same_image same_task before chosen = Some (after,reply,scope) ->
+ after = fst (journal_finalize same_image before chosen).
+Proof.
+ unfold journal_publication,journal_finalize,finalize.
+ destruct (selected_durable (select_journal same_image before chosen));
+   [destruct (Publication.commit_publication _ _ _)|]; now inversion 1.
+Qed.
 
 (** Consumers lift a property of the selected outcome once, rather than
     reopening each transaction's delivery and journal branches. *)

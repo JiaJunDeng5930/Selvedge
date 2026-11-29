@@ -258,7 +258,8 @@ Proof.
  { apply existsb_exists. exists (WorkspaceUses.resource_key owner). split; [|apply Pos.eqb_refl].
    unfold WorkspaceUses.task_addresses, WorkspaceUses.addresses.
    change (task_archived current = false) in Live. rewrite Live, Bound.
-   destruct (settings_project (task_current_settings current)); cbn [In]; auto. }
+   destruct (settings_project (task_current_settings current)); [right|];
+   apply in_or_app; now left; left. }
  now rewrite Selected.
 Qed.
 Definition job_users key value :=

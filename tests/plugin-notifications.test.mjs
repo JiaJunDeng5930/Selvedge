@@ -18,9 +18,13 @@ test('post-commit plugin events keep their order and replay never redelivers the
   const previous = process.env[apiKey];
   process.env[apiKey] = 'loopback-notification-fixture';
   t.after(() => { if (previous === undefined) delete process.env[apiKey]; else process.env[apiKey] = previous; });
+  const title = Promise.withResolvers();
+  t.after(() => title.resolve());
   const upstream = await responsesServer(t, body => body.input.some(item =>
     item.type === 'function_call_output' && item.call_id === 'notification-read') ? done :
-    [{ type: 'function_call', call_id: 'notification-read', name: 'read_current_task', arguments: '{}' }]);
+    [{ type: 'function_call', call_id: 'notification-read', name: 'read_current_task', arguments: '{}' }], {
+    observeRequest: body => body.text?.format?.name === 'task_title' ? title.promise : undefined,
+  });
   const config = validateConfig({ ...defaultConfig, chatgpt: false, port: 0,
     profiles: { fixture: { provider: 'responses', model: 'notification-fixture', endpoint: upstream.endpoint, api_key_env: apiKey } },
     plugins: { observer: { command: process.execPath,
@@ -46,9 +50,28 @@ test('post-commit plugin events keep their order and replay never redelivers the
   const owner = created.result.task_id;
   await until(() => command({ op: 'read', task_id: owner }), reply =>
     reply.ok && reply.result.task.phase === 'idle' && reply.result.task.operations.length === 0);
-  const delivered = await until(events, values => values.some(value =>
+  await until(events, values => values.some(value =>
     value.type === 'task_changed' && value.task_id === owner && value.payload.phase === 'idle') &&
     values.some(value => value.type === 'tool_completed'));
+  const cookie = (await fetch(running.url)).headers.get('set-cookie').split(';')[0];
+  const snapshot = async after => {
+    const headers = { cookie, origin: running.address };
+    if (after !== undefined) headers['x-selvedge-browser-sequence'] = String(after);
+    const response = await fetch(`${running.address}/api/browser/state`, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const beforeTitle = await snapshot();
+  title.resolve();
+  const delivered = await until(events, values => values.some(value => value.type === 'task_changed' &&
+    value.task_id === owner && value.payload.title === 'Name the task'));
+  const titleEvent = delivered.find(value => value.type === 'task_changed' && value.task_id === owner &&
+    value.payload.title === 'Name the task');
+  const { updates } = await snapshot(beforeTitle.sequence);
+  const update = updates[titleEvent.sequence - beforeTitle.sequence - 1];
+  assert.equal(update.references.find(row => row.id === owner).value.title, titleEvent.payload.title);
+  assert.equal(update.tasks.some(row => row.id === owner), false,
+    'A title-only commit reaches both the browser and the plugin without replacing the task row');
   assert.deepEqual(upstream.failures, []);
   assert.ok(delivered.some(value => value.type === 'task_created' && value.task_id === owner));
   assert.ok(delivered.some(value => value.type === 'model_started'));
