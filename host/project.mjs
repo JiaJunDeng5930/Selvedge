@@ -101,20 +101,26 @@ function observedGuidance(root, limits, filesystem, localGuidance) {
   return snapshot;
 }
 
-async function observeWorkspaceSettings({ value, project_id }, limits, { projectWorkspace, workspaceEnvironment, localGuidance }) {
+async function observeWorkspaceSettings({ value, project_id }, limits, { projectWorkspace, resolveWorkspace, workspaceEnvironment, localGuidance }) {
   const workspace = project_id === null ? value.workspace : await projectWorkspace(project_id);
   // DEFENSE: A public project ID can name a deleted or unavailable Project; preserve it for native command rejection.
   if (workspace === undefined) return {};
-  const resolution = await workspaceEnvironment?.(workspace.environment || project_id === null ? { workspace } : { project_id });
+  const resolution = await workspaceEnvironment?.(project_id === null ? { workspace } : { project_id }, workspace);
   const environment = resolution?.environment;
   try {
     const canonical = await canonicalWorkspace(workspace, { filesystem: environment?.filesystem });
     if (environment && !workspace.environment) boundary('effect.workspace_environment_bound', { workspace: canonical, root: environment.root });
     const observed = { workspace: { roots: canonical.roots,
       ...(workspace.environment ? { environment: workspace.environment } : {}) } };
-    if (resolution) observed.workspace_binding = resolution.workspace_binding;
+    if (canonical.primary_root !== null) observed.workspace.primary_root = canonical.primary_root;
+    if (resolution) {
+      const explicitLocal = project_id === null && (!environment || workspace.environment);
+      const selectedPath = workspace.primary_root ?? workspace.roots[0] ?? null;
+      const selected = explicitLocal && canonical.primary_root !== selectedPath
+        ? await resolveWorkspace({ workspace: observed.workspace }) : resolution;
+      observed.workspace_binding = selected.workspace_binding;
+    }
     if (canonical.primary_root !== null) {
-      observed.workspace.primary_root = canonical.primary_root;
       observed.guidance = await observedGuidance(canonical.primary_root, limits, environment?.filesystem, localGuidance);
     }
     return observed;

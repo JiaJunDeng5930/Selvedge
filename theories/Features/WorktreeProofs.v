@@ -106,9 +106,11 @@ Proof.
  apply Bool.not_true_is_false. intro available.
  unfold Worktree.root_unused, WorkspaceBinding.root_unused in available; unfold Worktree.lookup in found. rewrite found,backend in available.
  apply Bool.andb_true_iff in available as [_ jobs].
+ apply Bool.andb_true_iff in jobs as [jobs _].
  apply forallb_forall with (x:=(id,job)) in jobs;
   [|eapply WorkspaceBinding.local_job_selected; eassumption].
- cbn in jobs. unfold WorkspaceBinding.job_uses_root in jobs. rewrite machine,running,resource,uses in jobs. discriminate.
+ cbn in jobs. unfold WorkspaceBinding.job_uses_local_directory, WorkspaceBinding.environment_reference in jobs.
+ rewrite machine,running,resource,uses in jobs. discriminate.
 Qed.
 (** A frozen borrower holds the owner's cloud resource regardless of path text
     or whether the owner later changes its current task settings. *)
@@ -310,21 +312,22 @@ Proof.
  rewrite N.eqb_refl in Available; discriminate.
 Qed.
 
-Theorem running_connection_job_blocks_its_cloud_archive : forall owner root value tree id job,
- Worktree.lookup owner value=Some tree -> F.worktree_backend tree=WorkspaceBackend.TencentCvm ->
+Theorem a_running_bound_connection_job_blocks_archive : forall owner root value tree id job,
+ Worktree.lookup owner value=Some tree ->
  In (id,job) (F.sharing_jobs (F.feature_sharing (world_features value))) ->
  F.job_state job=F.JobRunning -> F.job_resource job=Some owner ->
  Worktree.root_unused owner root value=false.
 Proof.
- intros owner root value tree id job Found Backend Member Running Resource.
+ intros owner root value tree id job Found Member Running Resource.
  apply Bool.not_true_is_false. intro Available.
- unfold Worktree.root_unused, WorkspaceBinding.root_unused in Available; unfold Worktree.lookup in Found. rewrite Found,Backend in Available.
+ unfold Worktree.root_unused, WorkspaceBinding.root_unused in Available; unfold Worktree.lookup in Found. rewrite Found in Available.
  apply Bool.andb_true_iff in Available as [_ Jobs].
- apply forallb_forall with (x:=(id,job)) in Jobs;
+ destruct (WorkspaceBackend.cloud (F.worktree_backend tree)); [|apply Bool.andb_true_iff in Jobs as [_ Jobs]].
+ all: apply forallb_forall with (x:=(id,job)) in Jobs;
   [|eapply WorkspaceBinding.resource_job_selected; eassumption].
- cbn in Jobs. unfold WorkspaceBinding.job_uses_resource in Jobs.
- rewrite Running,Resource in Jobs. unfold Workspace.same_resource in Jobs.
- rewrite N.eqb_refl in Jobs. discriminate.
+ all: cbn in Jobs; unfold WorkspaceBinding.job_uses_resource in Jobs.
+ all: rewrite Running,Resource in Jobs; unfold Workspace.same_resource in Jobs.
+ all: rewrite N.eqb_refl in Jobs; discriminate.
 Qed.
 
 Theorem reusing_a_binding_never_provisions_another_resource :

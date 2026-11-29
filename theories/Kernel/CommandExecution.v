@@ -18,8 +18,7 @@ Definition with_content (message : option (ArgumentDeclaration.denote ContentDec
  (images : option (ArgumentDeclaration.denote ContentDeclarations.images_declaration))
  (run : content -> decision) (value : world) :=
  CommandResult.resolve value run (content_result message images).
-Definition creation_base (options : option settings_request) (caller : task_settings) (value : world) :=
- let defaults := creation_defaults (world_environment value) in
+Definition creation_base (options : option settings_request) (caller defaults : task_settings) (value : world) :=
  let request := match options with Some request => request | None => empty_settings_request end in
  match project_override request, workspace_override request, WorkspaceBinding.resolve caller value with
  | None, Some space, Some tree => match workspace_of_values space with
@@ -39,12 +38,12 @@ Definition creation_allowed (settings : option settings_request) (selected : tas
 Definition resolve_context_start (name : string)
  (effort : option string) (contents : content) (settings : option settings_request) (idle : bool)
  (caller : option N) (value : world) : Tasks.start_resolution :=
- let defaults := creation_defaults (world_environment value) in
+ let defaults := WorkspaceBinding.bind_local (creation_defaults (world_environment value)) value in
  let base := match caller with
  | None => defaults
  | Some id => match find_task id value with
    | None => defaults
-   | Some task => creation_base settings (task_current_settings task) value end end in
+   | Some task => creation_base settings (task_current_settings task) defaults value end end in
  Tasks.resolve_start name effort contents settings idle base value.
 Definition create_project (name : D.denote Workspace.project_name_declaration) (source : D.denote workspace_declaration)
  (guidance : option (D.denote guidance_declaration)) (worktree : option bool)

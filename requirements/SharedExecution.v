@@ -23,6 +23,10 @@ From Selvedge.Adapters Require Common.
 From Selvedge.Kernel Require Import Domain State.
 From Selvedge.Kernel Require Import Workspace.
 From Selvedge.Features Require WorkspaceBinding.
+Export WorkspaceBinding(an_unmanaged_selection_stays_unmanaged, local_execution_uses_the_original_selection).
+From Selvedge.Features Require WorktreeProofs.
+Export WorktreeProofs(a_running_bound_connection_job_blocks_archive).
+
 Open Scope string_scope.
 
 Lemma shared_mcp_authority_is_explicit : forall exports server,
@@ -62,12 +66,7 @@ Lemma shared_workspace_keeps_task_permissions : forall settings value,
   WorkspaceBinding.normalize_settings settings value = settings.
 Proof.
  intros settings value shared unowned.
- unfold WorkspaceBinding.normalize_settings, WorkspaceBinding.resolve.
- rewrite unowned. unfold WorkspaceBinding.local.
- destruct (find _ _) as [tree|] eqn:found; [|reflexivity].
- apply find_some in found as [_ available].
- apply Bool.andb_true_iff in available as [backend _].
- apply Bool.negb_true_iff in backend. now rewrite backend.
+ unfold WorkspaceBinding.normalize_settings. now rewrite WorkspaceBinding.an_unmanaged_selection_stays_unmanaged.
 Qed.
 
 Lemma selecting_another_workspace_machine_clears_directory_paths : forall workspace environment,

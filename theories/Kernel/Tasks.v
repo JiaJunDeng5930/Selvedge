@@ -422,7 +422,7 @@ Inductive fork_settings_origin := ParentSettings | EnvironmentSettings.
 Definition fork_settings_base origin (parent:task) (value:world) := match origin with
  | ParentSettings => task_current_settings parent
  | EnvironmentSettings =>
-   let defaults := creation_defaults (world_environment value) in
+   let defaults := WorkspaceBinding.bind_local (creation_defaults (world_environment value)) value in
    if match WorkspaceBinding.resolve (task_current_settings parent) value with
      | Some tree => WorkspaceBackend.cloud (Selvedge.Features.Domain.worktree_backend tree) | None => false end then
      let fixed := task_current_settings parent in

@@ -96,9 +96,7 @@ Definition job_arguments_json job := ChatgptArguments.encode (job_arguments job)
 Definition job_addresses (entry : N * connection_job) :=
  let job := snd entry in WorkspaceUses.project_key (job_project job) ::
  match job_state job with
- | JobRunning => match job_resource job with
-   | Some owner => [WorkspaceUses.resource_key owner]
-   | None => WorkspaceUses.addresses (job_workspace job) None end
+ | JobRunning => WorkspaceUses.addresses (job_workspace job) (job_resource job)
  | _ => [] end.
 Record connection_state := ConnectionState { sharing_authorities : ConnectionGrants.Grants.t;
  sharing_job_registry : KeyedScope.t job_addresses; sharing_next : N }.

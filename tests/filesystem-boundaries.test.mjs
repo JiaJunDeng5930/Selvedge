@@ -338,6 +338,20 @@ test('model bash calls enforce quoted roots, read-only mode and selected managed
   const readonlySelected = path.join(readonlyCheckout.root, 'packages', 'app');
   assert.equal(await readFile(path.join(readonlySelected, 'tracked.txt'), 'utf8'), 'sibling data');
   await assert.rejects(access(path.join(readonlySelected, 'forbidden')), { code: 'ENOENT' });
+
+  const alias = path.join(directory, 'selected-managed-directory');
+  await symlink(readonlySelected, alias);
+  const workspace = { roots: [alias], primary_root: alias };
+  const borrower = await fixture.command({ op: 'create_idle', profile: 'demo', settings: { workspace } });
+  const { task: borrowed } = await fixture.command({ op: 'read', task_id: borrower.task_id });
+  assert.equal(borrowed.settings.workspace.primary_root, readonlySelected);
+  assert.equal(borrowed.settings.workspace_resource, managedReadonly.task_id,
+    'Selecting an alias stores the identity of the managed checkout that owns the canonical directory');
+  const project = await fixture.command({ op: 'create_project', name: 'Existing checkout', workspace });
+  assert.equal(project.workspace_resource, managedReadonly.task_id);
+  const projectTask = await fixture.command({ op: 'create_idle', profile: 'demo', settings: { project_id: project.project_id } });
+  assert.equal((await fixture.command({ op: 'read', task_id: projectTask.task_id })).task.settings.workspace_resource,
+    managedReadonly.task_id, 'A task inherits the worktree identity retained by the Project');
 });
 
 test('HTTP managed worktrees preserve dirty files, suppress Git programs and reconcile an interrupted archive after restart', async t => {

@@ -247,7 +247,9 @@ let () =
     @ List.map (fun (name, shape) -> feature_prefix ^ qualified feature_owner name, shape) shared_features
     @ List.map (fun (name, shape) -> board_prefix ^ qualified board_owner name, shape) board_metadata in
   write_file (Filename.concat directory "state-shape.txt") (fun output ->
-    Printf.fprintf output "selvedge-state-wire-4 %s\n" (shape_text root);
+    (* Resource absence now records a completed unmanaged selection. Older records
+       may have used the same bytes for selection deferred to execution. *)
+    Printf.fprintf output "selvedge-state-wire-5 %s\n" (shape_text root);
     Printf.fprintf output "task metadata %s\ntask contract %s\ntask history %s\n"
       (schema_text (Record (task_owner, metadata))) (shape_text contract) (shape_text history);
     Printf.fprintf output "task title %s\n" (shape_text title);

@@ -887,16 +887,18 @@ export class Service extends EventEmitter {
       return projects.get(key);
     };
     const projectWorkspace = async project_id => (await readProject(project_id))?.workspace;
-    const workspaceEnvironment = async selection => {
+    const resolveWorkspace = async selection => {
       const result = await this.journal.execute({ kind: 'command', command: { op: 'resolve_workspace', ...selection } });
-      // DEFENSE: A selected cloud resource can be ambiguous, unavailable or archived before directory observation.
+      // DEFENSE: A selected resource can be ambiguous, unavailable or archived before directory observation.
       if (!result.reply.ok) throw new Error(result.reply.error.message);
-      const { resource, workspace_binding } = result.reply.result;
-      const selected = selection.workspace;
-      return { resource, workspace_binding, ...await this.#executionWorkspace(selected ?? {}, resource) };
+      return result.reply.result;
+    };
+    const workspaceEnvironment = async (selection, workspace) => {
+      const resolved = await resolveWorkspace(selection);
+      return { ...resolved, ...await this.#executionWorkspace(workspace, resolved.resource) };
     };
     let observed = await observeWorkspaceCommand(plan, this.limits, {
-      workspaceEnvironment, projectWorkspace, localGuidance,
+      resolveWorkspace, workspaceEnvironment, projectWorkspace, localGuidance,
     });
     if (projectEdit && observed.create_worktree !== false) {
       const previous = command.op === 'update_project' ? await readProject(command.project_id) : undefined;
@@ -913,8 +915,8 @@ export class Service extends EventEmitter {
       const samePrimary = previous?.create_worktree && primary === previous.workspace.primary_root &&
         workspace?.environment === previous.workspace.environment && sameBinding;
       if (enabled && primary && binding && !samePrimary) {
-        const selection = observed.workspace === undefined && !workspace.environment ? { project_id: command.project_id } : { workspace };
-        const { workspace_binding, environment } = await workspaceEnvironment(selection);
+        const selection = observed.workspace === undefined ? { project_id: command.project_id } : { workspace };
+        const { workspace_binding, environment } = await workspaceEnvironment(selection, workspace);
         const sameSelection = binding.task_id === null
           ? workspace_binding.task_id === null
           : workspace_binding.task_id !== null && naturalKey(binding.task_id) === naturalKey(workspace_binding.task_id);
