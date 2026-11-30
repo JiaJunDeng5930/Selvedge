@@ -149,7 +149,7 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   await openTask(page, parentTask.title);
   await page.setViewportSize({ width: 390, height: 700 });
   await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
-  await page.getByRole('main').getByRole('button', { name: 'Open side conversation', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: '打开侧对话', exact: true }).click();
   const side = page.getByRole('dialog', { name: sideTask.title, exact: true });
   const sideFork = side.getByRole('region', { name: 'Conversation', exact: true }).getByRole('button', { name: forkActionLabel, exact: true });
   await sideFork.press('Enter');
