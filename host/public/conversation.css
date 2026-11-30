@@ -280,6 +280,7 @@
   flex: none !important;
   padding: .5rem .7rem !important;
   gap: .4rem !important;
+  container: approval / inline-size;
   --approval-surface: color-mix(in srgb, var(--selvedge-surface) 94%, var(--selvedge-warning));
   background: var(--approval-surface) !important;
 }
@@ -314,6 +315,15 @@
     linear-gradient(transparent, var(--approval-surface) 45%) bottom / 100% .9rem local no-repeat,
     linear-gradient(color-mix(in srgb, var(--selvedge-warning) 24%, transparent), transparent) top / 100% .45rem scroll no-repeat,
     linear-gradient(transparent, color-mix(in srgb, var(--selvedge-warning) 24%, transparent)) bottom / 100% .45rem scroll no-repeat;
+}
+[data-semantic-key="approval-scroll-hint"] { display: none !important; }
+@container approval (max-width: 12rem) {
+  [data-semantic-key="approval-scroll-hint"] {
+    display: block !important;
+    color: var(--selvedge-muted) !important;
+    font-size: var(--rich-support-size) !important;
+    line-height: var(--rich-support-line) !important;
+  }
 }
 [data-semantic-key="approval-details"] > :is([data-semantic-key="argument/command"], [data-semantic-key="argument/justification"], [data-semantic-key="directory"]) {
   grid-column: 1 / -1;

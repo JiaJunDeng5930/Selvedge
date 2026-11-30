@@ -95,6 +95,11 @@ Definition approval_node s task parent operation :=
        |Some directory=>[read_only key "directory" "工作目录" directory]|None=>[]end) ++
       if human then [] else [read_only key "reviewer" "审批模型"
        (value_or "审批模型暂不可用"(Read.operation_reviewer operation))])]
+   ++ (if human then
+       match bind (Read.operation_arguments operation) (field "command") with
+       |Some _=>[information key "approval-scroll-hint" Information.Description "可向下滚动查看完整命令和申请理由。"]
+       |None=>[]end
+      else [])
    ++ [region key "approval-actions" "Approval decision" Roles.Toolbar
        (decisions++operation_cancel_control s task key id)])%list.
 Definition approvals s task parent operations :=
