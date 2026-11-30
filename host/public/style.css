@@ -423,9 +423,22 @@ body:has(> #surface[data-viewport-clipped]) {
   flex-direction: column !important;
   align-items: flex-start;
   gap: .375rem;
+  inline-size: fit-content !important;
+  margin-inline: auto !important;
+  border: 1px solid var(--selvedge-border) !important;
+  background: var(--selvedge-surface) !important;
   max-block-size: min(16rem, 40dvh);
   overflow: auto;
   overflow-wrap: anywhere;
+}
+body:has(dialog[open] [data-semantic-key="editor-reconnect"]) [data-semantic-key="connection-notice"] {
+  display: none !important;
+}
+@media (max-width: 640px) {
+  body:has([data-surface-role="compact-header"]):not(:has(> #surface[data-viewport-clipped]))
+    [data-semantic-key="connection-notice"] {
+    inset-block-start: calc(max(44px, 2.75rem) + .5rem);
+  }
 }
 
 /* Only state channels vary in CSS; their values come from the owning style. */

@@ -67,9 +67,29 @@ test('a disconnect guards both a new draft and an already open confirmation', { 
   await page.getByRole('main').getByRole('region', { name: 'Disconnect admission project', exact: true }).hover();
   await page.getByRole('main').getByRole('button', { name: '项目操作', exact: true }).click();
   await page.getByRole('button', { name: '删除项目', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true, disabled: false }).waitFor();
+  const confirmation = page.getByRole('dialog');
+  const remove = confirmation.getByRole('button', { name: '删除', exact: true });
+  await remove.and(page.locator(':enabled')).waitFor();
+  const automaticAttempt = Promise.withResolvers();
+  const manualAttempt = Promise.withResolvers();
+  let allowRecovery = false;
+  await page.route('**/api/browser/state', route => {
+    if (!allowRecovery) {
+      automaticAttempt.resolve();
+      return;
+    }
+    manualAttempt.resolve();
+    return route.continue();
+  });
 
   running.disconnect();
-  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true, disabled: true }).waitFor();
+  await remove.and(page.locator('[aria-disabled="true"]')).waitFor();
   assert.equal(commands, 0, 'The disabled Confirm control must not dispatch a command');
+  const reconnect = confirmation.getByRole('button', { name: '立即重连', exact: true });
+  await automaticAttempt.promise;
+  allowRecovery = true;
+  await reconnect.click();
+  await manualAttempt.promise;
+  await reconnect.waitFor({ state: 'hidden' });
+  await remove.and(page.locator(':enabled')).waitFor();
 });

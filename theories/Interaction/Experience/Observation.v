@@ -680,7 +680,7 @@ Definition observe_assessment snapshot state e:assessment e:=
  let draft:=EC.current_draft state e in
  let outcome:=preliminary_assessment snapshot state e in
  Assessment(ActionIdentity(Draft.revision draft))
- (if negb(EC.connected(EC.observed state))then restrict_outcome "Connect to continue." outcome
+ (if negb(EC.connected(EC.observed state))then restrict_outcome "恢复服务连接后即可继续。" outcome
  else if EC.editor_uploading(EC.observed state)e then restrict_outcome "Finish or cancel the attachment transfer before submitting." outcome
  else outcome).
 Definition information_summaries {e}(value:information e):list(summary_value e):=

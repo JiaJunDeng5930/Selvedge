@@ -443,12 +443,16 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
    |[]=>[information parent "empty" Information.Description "没有归档的卡片。"]
    |archived=>map(Collections.card_node snapshot s parent (Collections.board_drop_targets parent candidates) parent)archived end
   |State.Confirmation command caption destination=>
-   ([dialog_header parent [title parent caption]] ++
-    (if State.layer_pending layer then
-      [dialog_body parent [information parent "confirmation-pending" Information.Status "正在删除，请稍候…"]]
+   let feedback:=
+     if State.layer_pending layer then
+       [information parent "confirmation-pending" Information.Status "正在删除，请稍候…"]
      else match State.layer_feedback layer with
-     |None=>[]|Some reason=>[dialog_body parent
-       [Node(part parent "feedback")"confirmation-feedback" "操作失败"Roles.Alert(ReadOnly(Codec.diagnostic_message reason))[]]]end) ++
+     |None=>[]|Some reason=>
+       [Node(part parent "feedback")"confirmation-feedback" "操作失败"Roles.Alert(ReadOnly(Codec.diagnostic_message reason))[]]
+     end in
+   ([dialog_header parent [title parent caption]] ++
+    (match Editors.reconnect_notice s parent ++ feedback with
+     |[]=>[]|items=>[dialog_body parent items]end) ++
     [dialog_actions parent
     [declared parent Roles.Button(secondary "cancel" "取消" Input.ClosePanel);
      declared parent Roles.DestructiveButton(Control "confirm" "删除"Destructive Input.Confirm
