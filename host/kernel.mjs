@@ -80,7 +80,8 @@ export class Kernel {
   }
 
   loadState(state) {
-    return this.#submit(state, 'loadState');
+    // DEFENSE: Reopening a large on-disk workspace can exceed the live command deadline.
+    return this.#submit(state, 'loadState', 120_000);
   }
 
   assess(candidate) {
@@ -89,12 +90,12 @@ export class Kernel {
 
   acknowledgeCommit() { this.#committed = true; }
 
-  #submit(input, operation = 'packet') {
+  #submit(input, operation = 'packet', timeout = 30_000) {
     return new Promise((resolve, reject) => {
       // DEFENSE: The Worker can exit while idle, before the next journal request observes its failure.
       if (this.#failure) throw this.#failure;
       // DEFENSE: A stalled Worker must not hold an HTTP command or journal reopen indefinitely.
-      const timer = setTimeout(() => this.#fail(new Error('Kernel transition timed out')), 30_000);
+      const timer = setTimeout(() => this.#fail(new Error('Kernel transition timed out')), timeout);
       // Journal owns request serialization through the complete SQLite transaction.
       this.#pending = { resolve, reject, timer };
       this.#worker.postMessage({ input, operation, committed: this.#committed });
