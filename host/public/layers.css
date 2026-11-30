@@ -375,6 +375,9 @@ dialog:is([data-semantic-key="confirmation"], [data-semantic-key="file-preview"]
   [data-semantic-key="board-settings"], [data-semantic-key="archived-cards"]:has([data-semantic-key="empty"])) {
   inline-size: fit-content !important;
 }
+dialog[data-semantic-key="confirmation"] > [data-surface-role="dialog-header"] > h2 {
+  max-block-size: 42dvh;
+}
 dialog[data-semantic-key="archived-cards"]::backdrop { background: transparent; }
 dialog[data-semantic-key="archived-cards"]:not(:has([data-semantic-key="empty"])) {
   inline-size: 26rem !important;

@@ -288,10 +288,12 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let tools:=composer_tools snapshot s e parent in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
   (attachments++[assessment_nodes parent assessment]++skill_nodes snapshot s e parent++
-   (let notice:=Speech.notice(Session.speech_state s) in
-    if String.eqb notice "" then [] else
+   (let speech:=Session.speech_state s in
+    match Speech.connections speech, Speech.notice speech with
+    |[],_|_,""=>[]
+    |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert
-        [information parent "speech-message" Information.Status notice]]))%list
+        [information parent "speech-message" Information.Status notice]] end))%list
   [ServiceControls.file_picker e parent s "Attach files";
    ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent(Session.speech_state s)]
   tools assessment commit feedback)end.
