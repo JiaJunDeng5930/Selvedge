@@ -172,7 +172,9 @@ Definition task_details snapshot s id parent :=match Projection.task_details_obs
  map(fun '(ordinal,contents)=>read_only parent(String.append "queued/"(show_natural(N.of_nat ordinal)))"排队中的消息" contents)
   (combine(seq 0(List.length(Read.task_detail_queued details)))(Read.task_detail_queued details))++
  Pages.worktree_details snapshot s id parent)])%list
-|None=>[read_only parent "missing" "任务不可用" "这条对话已不存在"]end.
+|None=>match Read.find_task id snapshot with
+ |Some _=>[information parent "details-unavailable" Information.Status "暂时无法读取这条对话的详情。"]
+ |None=>[read_only parent "missing" "任务不可用" "这条对话已不存在"]end end.
 Definition card_details snapshot s id parent :=match Read.find_card id snapshot with
 |None=>[information parent "missing" Information.Description "这张卡片已不存在。"]
 |Some card=>
@@ -451,24 +453,32 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
        [Node(part parent "feedback")"confirmation-feedback" "操作失败"Roles.Alert(ReadOnly(Codec.diagnostic_message reason))[]]
      end in
    ([dialog_header parent [title parent caption]] ++
-    (match Editors.reconnect_notice s parent ++ feedback with
+    (match Editors.reconnect_notice s parent ++ feedback ++
+      (match ObjectActions.delete_card_obstruction snapshot command with
+       |Some reason=>[information parent "confirmation-obstruction" Information.Description reason]
+       |None=>[]end) with
      |[]=>[]|items=>[dialog_body parent items]end) ++
     [dialog_actions parent
     [declared parent Roles.Button(secondary "cancel" "取消" Input.ClosePanel);
      declared parent Roles.DestructiveButton(Control "confirm" "删除"Destructive Input.Confirm
       (if State.layer_pending layer then Busy "正在删除"else
-       domain_availability(Selvedge.Browser.Session.Authoring.command_availability s command)))]])%list
+       domain_availability(Selvedge.Browser.Session.Authoring.observed_command_availability snapshot s command)))]])%list
   |_=>[]end in
   let content:=match State.layer_panel layer with
   |State.EditorPanel _|State.SideConversationPanel _|State.NavigationPanel _
   |State.Confirmation _ _ _=>content
   |State.ObjectActionsPanel _|State.CardDecisionPanel _ _=>
-    let feedback:=match State.layer_feedback layer with
+    let pending:=existsb(fun entry=>match State.purpose entry with
+      |State.MenuSubmission occurrence=>N.eqb occurrence(State.layer_occurrence layer)
+      |_=>false end)(State.awaiting(State.authoring_state s))in
+    let feedback:=if pending then
+      [information parent "menu-feedback" Information.Status "正在提交操作，请稍候…"]
+    else match State.layer_feedback layer with
       |None=>[]|Some reason=>[Node(part parent "feedback")"menu-feedback" "操作失败" Roles.Alert
         (ReadOnly(Codec.diagnostic_message reason))[]]end in
     match panel with
     |State.CardDecisionPanel _ _=>[dismissible_heading parent (panel_title panel);dialog_body parent (List.app feedback content)]
-    |_=>List.app content feedback end
+    |_=>List.app feedback content end
   |State.InformationPanel(State.TaskDetails _)=>
     [dialog_header parent [title parent Pages.task_details_label;
       declared parent Roles.Button(secondary "close" "关闭任务详情" Input.ClosePanel)]; dialog_body parent content]

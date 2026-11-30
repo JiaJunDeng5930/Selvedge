@@ -16,6 +16,7 @@ export class AudioRuntime {
   current(entry) { return !this.disposed && this.resources.get(entry.ticket) === entry && !entry.controller.signal.aborted; }
   observe(type, values = {}) { if (!this.disposed) this.emit(type, values); }
   async capabilities() {
+    this.observe('MicrophoneAvailable', { available: typeof this.mediaDevices?.getUserMedia === 'function' });
     try {
       const body = await this.request('/api/audio/capabilities');
       this.observe('Capabilities', { connections: body.connections });

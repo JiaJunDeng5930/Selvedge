@@ -31,7 +31,14 @@ Definition speech_button parent id label (enabled:bool) event :=
  declared parent Roles.Button(Control("speech/"++id)label Secondary(Input.SpeechInput event)
   (if enabled then Available else Unavailable "音频功能正在使用中")).
 Definition speech_status parent text:node Input.input:=information parent "speech/status" Information.Status text.
-Definition can_begin_voice speech realtime:=Speech.free speech&&match Speech.eligible realtime speech with Some _=>true|None=>false end.
+Definition begin_voice_availability speech realtime :=
+ match Speech.microphone_available speech with
+ |None=>Unavailable "正在检查麦克风是否可用。"
+ |Some false=>Unavailable Speech.microphone_unavailable
+ |Some true=>match Speech.eligible realtime speech with
+   |Some _=>Available
+   |None=>Unavailable (if realtime then "请选择支持实时语音的连接。" else "请选择支持听写的连接。")end
+ end.
 Definition speech_controls s e revision parent (speech:Speech.speech) :=
  let free:=Speech.free speech in
  let choices:=match Speech.connections speech with
@@ -40,15 +47,20 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
    declared parent(if selected then Roles.SelectedButton else Roles.Button)
     (Control(String.append "speech/connection/"(Speech.connection_id connection))(Speech.connection_label connection)Secondary
       (Input.SpeechInput(Speech.Select(Speech.connection_id connection)))
-      (if free&&(Speech.asr connection||Speech.voice connection)then Available else Unavailable "音频连接暂不可用")))values end in
+      (if negb free then
+        Unavailable (if selected then "当前音频连接" else "完成本次语音操作后可切换连接。")
+       else if Speech.asr connection||Speech.voice connection then Available else Unavailable "音频连接暂不可用")))values end in
  let cancel label:=speech_button parent "cancel"label true Speech.Cancel in
  let activity:=match Speech.current speech with
- |Speech.Idle=>List.app[speech_button parent "dictate" "听写"(can_begin_voice speech false)(Speech.BeginDictation e revision)]
+ |Speech.Idle=>List.app[declared parent Roles.Button(Control "speech/dictate" "听写" Secondary
+     (Input.SpeechInput(Speech.BeginDictation e revision))(begin_voice_availability speech false))]
    (match e with
-    |Message task=>[speech_button parent "start-voice" "开始语音对话"(can_begin_voice speech true)(Speech.BeginVoice task)]
+    |Message task=>[declared parent Roles.Button(Control "speech/start-voice" "开始语音对话" Secondary
+      (Input.SpeechInput(Speech.BeginVoice task))(begin_voice_availability speech true))]
     |NewTask _=>[declared parent Roles.Button(Control "speech/start-voice" "开始语音对话"Secondary(Input.BeginVoiceNew e)
-      (if can_begin_voice speech true then domain_availability(Authoring.new_voice_availability s e)
-       else Unavailable "请选择支持实时语音的连接"))]|_=>[]end)
+      (match begin_voice_availability speech true with
+       |Available=>domain_availability(Authoring.new_voice_availability s e)
+       |reason=>reason end))]|_=>[]end)
  |Speech.Acquiring _ _ _=>[speech_status parent "正在请求麦克风权限…";cancel "取消"]
  |Speech.Recording _ _=>[speech_status parent "正在录音…";speech_button parent "finish" "结束听写"true Speech.FinishDictation;cancel "取消"]
  |Speech.Transcribing _ _=>[speech_status parent "正在转写…";cancel "取消"]
@@ -62,10 +74,13 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
    speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
    speech_button parent "end" "结束语音对话"true Speech.Cancel]end in
  region parent "speech-controls" "语音输入"Roles.Toolbar
-  (List.app choices(List.app activity(List.app
+  (List.app choices(List.app
+   (match Speech.microphone_available speech with
+    |Some false=>[information parent "speech-microphone-unavailable" Information.Description Speech.microphone_unavailable]
+    |_=>[]end)(List.app activity(List.app
    (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
    (List.app(if String.eqb(Speech.live_text speech)""then[]else[read_only parent "speech-live" "语音"(Speech.live_text speech)])
-    [speech_button parent "refresh" "刷新音频连接"free Speech.Refresh])))).
+    [speech_button parent "refresh" "刷新音频连接"free Speech.Refresh]))))).
 Definition attachment_node e parent (file:Domain.attachment) :=
  let id:=Domain.attachment_id file in
  let key:=part parent("attachment/"++id)in

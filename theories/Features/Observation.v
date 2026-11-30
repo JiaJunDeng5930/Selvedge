@@ -92,7 +92,7 @@ Definition card_json_in_world (value:world) (id:N) (card:Selvedge.Features.Domai
      | Selvedge.Features.Domain.Completed=>"completed"|Selvedge.Features.Domain.Blocked=>"failed"|_=>"not_started"end
    else BoardFacts.activity card value));("capabilities",JObject [
  ("edit",JBool (BoardFacts.editable card));("metadata",JBool (BoardFacts.editable card));("regenerate",JBool (BoardFacts.request_available card));("drag",JBool (BoardFacts.editable card));
- ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (negb (BoardFacts.busy card value)))])]) | other=>other end.
+ ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (BoardFacts.deletable id card value))])]) | other=>other end.
 Definition board_json_in_world (value:world) :=
  let board:=Selvedge.Features.Domain.feature_board (world_features value) in JObject [
  ("cards", JArray (present_values (card_json_in_world value) (Selvedge.Features.Domain.board_cards board)));

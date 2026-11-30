@@ -1443,6 +1443,7 @@ document.addEventListener('click', dismiss);
 
 const audioEventNames = {
   Capabilities: 'audio_capabilities', CapabilitiesFailed: 'audio_capabilities_failed',
+  MicrophoneAvailable: 'audio_microphone_available',
   Refresh: 'audio_refresh', Captured: 'audio_captured', Transcribed: 'audio_transcribed',
   TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', LiveText: 'voice_text',
   Failed: 'audio_failed', Ended: 'audio_ended', Released: 'audio_released',

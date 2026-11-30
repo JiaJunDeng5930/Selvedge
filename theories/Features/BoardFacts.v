@@ -54,6 +54,8 @@ Definition workflow_in_progress id value :=
  match workflow_instance id value with
  | Some instance => WorkflowTypes.instance_in_progress instance
  | None => false end.
+Definition deletable id card value :=
+ negb (busy card value || workflow_in_progress id value).
 Definition has_workflow id value :=
  match workflow_setting id value with Some _=>true | None=>false end.
 Definition runnable_profile_with (occupied : Selvedge.Features.Domain.owner -> world -> bool)

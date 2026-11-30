@@ -1,4 +1,4 @@
-From Stdlib Require Import String List Bool NArith ZArith.
+From Stdlib Require Import String Ascii List Bool NArith ZArith.
 From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import TextJson.
@@ -99,6 +99,7 @@ Definition issue command purpose state:=
  match SS.card_command_obstruction command state with
  |Some reason=>fail state reason
  |None=>
+ if SS.operation_decision_pending command state then fail state "正在提交这条请求的处理决定。"else
  let authoring:=SS.authoring_state state in let ticket:=SS.next authoring in
  let authoring:=set SS.next(fun _=>N.succ ticket)
  (set SS.awaiting(fun pending=>pending++[SS.Pending ticket command purpose false None])authoring)in
@@ -127,6 +128,7 @@ Definition current_voice_command state draft:=match current_preparation draft st
  |_=>Command.voice_command draft end.
 Definition command_availability (state:SS.state) command:EM.availability:=
  if SS.pending_command command state then EM.Unavailable "This command is already pending."
+ else if SS.operation_decision_pending command state then EM.Unavailable "正在提交这条请求的处理决定。"
  else match SS.card_command_obstruction command state with
  |Some reason=>EM.Unavailable reason
  |None=>if Services.connected(SS.service_state state)then EM.Available
@@ -135,6 +137,10 @@ Definition new_voice_availability (state:SS.state) owner:=
  match current_voice_command state (SS.current_draft state owner) with
  |Some command=>command_availability state command
  |None=>EM.Unavailable "Create the cloud task before starting voice."end.
+Definition observed_command_availability snapshot state command :=
+ match ObjectActions.delete_card_obstruction snapshot command with
+ |Some reason=>EM.Unavailable reason
+ |None=>command_availability state command end.
 Definition request_command state command:=
  if negb(Services.connected(SS.service_state state))then fail state "正在重新连接服务…" else
  issue command SS.DirectSubmission state.
@@ -646,6 +652,13 @@ Definition directories_completed (snapshot:json) ticket outcome state:=
     fail state reason
   |inr _=>keep state end
  | _=>keep state end.
+Definition append_transcript source text :=
+ let newline:=ascii_of_nat 10 in
+ match String.get (Nat.pred (String.length source)) source,String.get 0 text with
+ |Some last,Some first=>
+   if Ascii.eqb last newline || Ascii.eqb first newline then String.append source text
+   else String.append source (String newline text)
+ |_,_=>String.append source text end.
 Definition insert_transcript (snapshot:json) (explicit:bool) capture text state:=
  let owner:=Speech.target_editor capture in
  if SS.pending_editor owner state then
@@ -655,9 +668,9 @@ Definition insert_transcript (snapshot:json) (explicit:bool) capture text state:
  |None=>state
  |Some message=>if explicit || N.eqb(Speech.target_revision capture)(Draft.revision draft)then
   let source:=Draft.text_value message in
-  let start:=if explicit then String.length source else N.to_nat(Speech.selection_start capture)in
-  let finish:=if explicit then start else N.to_nat(Speech.selection_end capture)in
-  match with_text(Draft.Text(splice start finish text source)(Draft.text_images message))draft with
+  let updated_text:=if explicit then append_transcript source text else
+    splice (N.to_nat(Speech.selection_start capture)) (N.to_nat(Speech.selection_end capture)) text source in
+  match with_text(Draft.Text updated_text(Draft.text_images message))draft with
   |Some updated=>SS.save_draft updated(SS.with_speech(Speech.acknowledge(SS.speech_state state))state)|None=>state end
  else SS.with_speech(Speech.with_notice "草稿已改动。可将保留的转写追加到原草稿。"(SS.speech_state state))state end.
 Definition speech_step snapshot input state:=
@@ -805,7 +818,7 @@ Definition input_availability snapshot state input:EM.availability:=
  match input with Input.SubmitHistorySearch _=>match Navigation.search_obstruction state with
  |None=>EM.Available|Some reason=>EM.Unavailable reason end|_=>
  match input_command snapshot state input with
- |Some command=>command_availability state command
+ |Some command=>observed_command_availability snapshot state command
  |None=>EM.Available end end.
 
 (** The card editor can describe the likely effect of saving. This observation

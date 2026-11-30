@@ -134,18 +134,13 @@ Definition task_workspace id snapshot :=
  bind(World.find_world "worktrees" "task_id" id snapshot)observe_worktree.
 
 Record task_details := TaskDetails {
- task_detail_model : string; task_detail_reasoning : string; task_detail_phase : string;
- task_detail_lineage : list N; task_detail_tools : list(string*string);
+ task_detail_model : string; task_detail_reasoning : string;
  task_detail_queued : list string
 }.
-Definition observe_tool value :=
- name<-string_field "name" value;;description<-string_field "description" value;;Some(name,description).
 Definition observe_task_details value :=
  model<-string_field "model" value;;reasoning<-string_field "reasoning" value;;
- phase<-string_field "phase" value;;lineage<-list_field natural "lineage" value;;
- tools<-list_field observe_tool "tools" value;;
  queued<-list_field (fun value=>option_map KernelDomain.content_text(Images.parse_content value)) "queued_messages" value;;
- Some(TaskDetails model reasoning phase lineage tools queued).
+ Some(TaskDetails model reasoning queued).
 Definition task_details_for id snapshot :=
  bind(World.find_task id snapshot)observe_task_details.
 Definition observed_side_parent := natural_field "side_parent".
@@ -180,7 +175,8 @@ Record card := ObservedCard {
  card_revision : N; card_pinned : bool; card_archived : bool; card_activity : string;
  card_project : option N; card_owner : BoardDomain.owner; card_labels : list string;
  card_updated : N; card_start_error : string; card_generation : generation;
- card_attachments : list Attachments.attachment; card_task : option N
+ card_attachments : list Attachments.attachment; card_task : option N;
+ card_deletable : bool
 }.
 Definition observe_card value :=
  id<-natural_field "card_id" value;;identifier<-string_field "identifier" value;;
@@ -193,8 +189,9 @@ Definition observe_card value :=
  updated<-bind(string_field "updated_at" value)parse_natural;;start_error<-string_field "start_error" value;;
  generation<-bind(field "enrichment" value)observe_generation;;
  attachments<-list_field Attachments.decode_attachment "attachments" value;;task<-id_field "task_id" value;;
+ deletable<-bind(field "capabilities" value)(bool_field "delete");;
  Some(ObservedCard id identifier title description stage priority revision pinned archived activity project owner labels
-  updated start_error generation attachments task).
+  updated start_error generation attachments task deletable).
 Definition board_cards snapshot := bind(board_value snapshot)(list_field observe_card "cards").
 Definition find_card id snapshot := value<-board_value snapshot;;
  bind(World.find_world "cards" "card_id" id value)observe_card.

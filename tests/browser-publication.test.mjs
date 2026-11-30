@@ -75,6 +75,12 @@ test('opening the browser reads a conversation history only when that conversati
   await entry.click();
   await captured.promise;
   await page.getByText('正在加载对话…', { exact: true }).waitFor();
+  const detailsButton = page.getByRole('button', { name: '任务详情', exact: true });
+  await detailsButton.click();
+  const details = page.getByRole('complementary', { name: '任务详情', exact: true });
+  await details.getByText('运行信息', { exact: true }).waitFor();
+  assert.equal(await details.getByText('这条对话已不存在', { exact: true }).count(), 0);
+  await details.getByRole('button', { name: '关闭任务详情', exact: true }).click();
   const appended = 'Arrived while the selected history was in flight';
   await command({ op: 'send', task_id: selected, message: appended });
   await taskIdle(running.service, selected);

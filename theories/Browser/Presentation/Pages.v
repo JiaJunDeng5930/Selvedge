@@ -60,7 +60,7 @@ Definition creating_conversation_page parent (message:Draft.text) received : lis
         [Node(part pending "message-text")"message-text" "" Roles.Content (ReadOnly text)[]]])++
       [information pending "pending-first-reply" Information.Status (Editors.message_submission_status received)])]]].
 Definition approval_availability value:=match ObjectActions.action_status value with
-|ObjectActions.Available=>Available|ObjectActions.InFlight=>Busy "This action is pending"
+|ObjectActions.Available=>Available|ObjectActions.InFlight=>Busy "正在提交这条请求的处理决定。"
 |ObjectActions.Unavailable reason=>Unavailable reason end.
 Definition approval_argument_label name := match name with
  | "command" => "命令" | "justification" => "申请理由" | other => other end.
@@ -78,7 +78,13 @@ Definition approval_node s task parent operation :=
  let id:=Read.operation_id operation in
  let key:=part parent("approval/"++show_natural id)in
  let human:=Read.operation_human operation in
- let status:=if human then"需要审批"else"自动审批中"in
+ let status:=match State.pending_operation_decision task id s with
+ |Some entry=>match State.outcome_unknown entry with
+   |Some _=>"审批结果待确认"
+   |None=>"正在提交审批决定…"
+   end
+ |None=>if human then"需要审批"else"自动审批中"
+ end in
  let decisions:=if human then flat_map(fun allow=>match ObjectActions.approval_action s task id allow with
     |Some action=>match ObjectActions.command action with
      |Some command=>[declared key(if allow then Roles.PrimaryButton else Roles.Button)
@@ -86,7 +92,7 @@ Definition approval_node s task parent operation :=
      |None=>[]end|None=>[]end)[false;true] else [] in
  Node key "approval" status Roles.Approval Region
   ([region key "approval-heading" "" Roles.Section
-     [group_title key(Read.operation_tool operation);information key "approval-status" Information.Description status];
+     [group_title key(Read.operation_tool operation);information key "approval-status" Information.Status status];
     region key "approval-details" "申请理由和命令" Roles.Section
      (approval_arguments key operation ++
       (match Read.operation_environment operation with
@@ -214,14 +220,22 @@ Definition task_header snapshot s view parent task hide_details :=
    (search_return_controls s view parent ++
     [task_title_region snapshot task parent;task_actions_with_details snapshot s task parent hide_details]).
 Definition timeline_tail snapshot s view parent task has_history :=
- let reply:=AuditReading.task_reading_tail reading_actions (document_context snapshot s)
+ let context:=document_context snapshot s in
+ let reply:=AuditReading.task_reading_tail reading_actions context
    (State.document_retention s) (State.interactive_state s) view in
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
  let contents:=List.app reply fork in
+ let status:=match reply with
+ |[]=>let id:=task_id task in
+   if Read.task_working task && negb(AuditReading.waiting_for_input id snapshot) &&
+      String.eqb (text "role" (List.last (AuditReading.task_messages context id) JNull)) "user" then
+     [information parent "reply-waiting" Information.Status "消息已发送，正在等待回复…"]
+   else []
+ |_=>[]end in
  let contents:=match has_history,contents with false,[]=>
-   [information parent "conversation-empty" Information.Description "Messages and task activity will appear here."]
-  |_,_=>contents end in
+   [information parent "conversation-empty" Information.Description "消息和任务进展会显示在这里。"]
+  |_,_=>List.app contents status end in
  Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region contents.
 Definition task_timeline_tail snapshot s view parent task :=
  timeline_tail snapshot s view parent task

@@ -145,6 +145,22 @@ Definition card_command_obstruction command state :=
  match card_command_target command with
  |Some card=>card_change_obstruction card state
  |None=>None end.
+Definition operation_decision_target (command : public_command) :=
+ let source:=Schema.encode_command command in
+ match Codec.text "op" source with
+ |"review_approval"|"cancel_operation"=>
+   match Codec.natural_field "task_id" source,Codec.natural_field "operation_id" source with
+   |Some task,Some operation=>Some(task,operation)|_,_=>None end
+ |_=>None end.
+Definition pending_operation_decision task operation state :=
+ find (fun entry=>match operation_decision_target (accepted_command entry) with
+   |Some(owner,target)=>N.eqb task owner && N.eqb operation target|None=>false end)
+   (awaiting (authoring_state state)).
+Definition operation_decision_pending command state :=
+ match operation_decision_target command with
+ |Some(task,operation)=>match pending_operation_decision task operation state with
+   |Some _=>true|None=>false end
+ |None=>false end.
 Definition pending_card_save owner state :=
  match owner with
  |Identity.Card (Some _) => find (fun entry=>match purpose entry with

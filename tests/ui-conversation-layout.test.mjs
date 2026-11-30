@@ -162,9 +162,12 @@ test('reading follows new output after the reader scrolls back to the bottom', a
 
   await command({ op: 'send', task_id, message: 'Keep reading the latest output.' });
   await modelRequest(fixture, 1);
+  const waiting = reading.getByText('消息已发送，正在等待回复…', { exact: true });
+  await waiting.waitFor();
   const lines = Array.from({ length: 18 }, (_, index) => `Fresh output ${index + 1}.`);
   fixture.emit(1, `${lines.join('\n\n')}\n\n`);
   await reading.getByText(lines.at(-1), { exact: true }).waitFor();
+  await waiting.waitFor({ state: 'hidden' });
   await atBottom();
   fixture.finish(1, { text: `${lines.join('\n\n')}\n\nAll the new output is visible.` });
   await reading.getByText('All the new output is visible.', { exact: true }).waitFor();

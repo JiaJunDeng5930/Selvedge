@@ -102,14 +102,27 @@ Definition availability (s:State.state) value :=match command value with
  |Editor (Card (Some card))=>match State.card_change_obstruction card s with
    |Some reason=>Unavailable reason|None=>Available end
  |_=>Available end
-|Some command=>if State.pending_command command s then InFlight
+|Some command=>if State.pending_command command s || State.operation_decision_pending command s then InFlight
  else match State.card_command_obstruction command s with
  |Some reason=>Unavailable reason
  |None=>if Services.connected(State.service_state s)then Available
    else Unavailable "Connect to continue" end end.
 Definition observe s value :=Action(action_key value)(action_label value)(action_operation value)
  (action_confirmation value)(availability s value).
-Definition items snapshot s subject :=map(observe s)(declarations snapshot(State.now s)subject).
+Definition delete_card_obstruction snapshot (accepted:State.public_command) :=
+ let source:=encode_command accepted in
+ if String.eqb (text "op" source) "delete_card" then
+   match bind (natural_field "card_id" source) (fun id=>Read.find_card id snapshot) with
+   |Some card=>if Read.card_deletable card then None
+     else Some "正在执行的对话或工作流结束后，才能删除这张卡片。"
+   |None=>Some "这张卡片已不存在。" end
+ else None.
+Definition observe_in snapshot s value :=
+ match bind (command value) (delete_card_obstruction snapshot) with
+ |None=>observe s value
+ |Some reason=>Action(action_key value)(action_label value)(action_operation value)
+   (action_confirmation value)(Unavailable reason) end.
+Definition items snapshot s subject :=map(observe_in snapshot s)(declarations snapshot(State.now s)subject).
 Definition task_menu_actions (task:Read.task) (actions:list action) :=
  filter (fun value=>match action_key value with
   |"interrupt"|"unfreeze"=>false
@@ -145,14 +158,14 @@ Definition active_decision s subject := match State.layers(State.navigation_stat
 |_,_=>None end.
 Definition resolve snapshot s subject key :=
  let matching:=fun value=>String.eqb key(action_key value)in
- let declared:=if String.eqb key add_to_board_key || String.eqb key open_board_card_key then
+ if String.eqb key add_to_board_key || String.eqb key open_board_card_key then
+  option_map(observe s)
   match subject with
   |TaskActions task=>if Decisions.subject_exists snapshot subject then find matching (task_board_action snapshot task) else None
   |_=>None end
  else match subject,active_decision s subject with
- |CardActions card,Some decision=>find_choice snapshot(State.now s)card decision key
- |_,_=>find matching (declarations snapshot(State.now s)subject)end in
- option_map(observe s)declared.
+ |CardActions card,Some decision=>option_map(observe s)(find_choice snapshot(State.now s)card decision key)
+ |_,_=>option_map(observe_in snapshot s)(find matching (declarations snapshot(State.now s)subject))end.
 
 Definition observed_decision state task value :=
  option_map (observe state) (from_decision (fun caption=>caption) (TaskActions task) value).

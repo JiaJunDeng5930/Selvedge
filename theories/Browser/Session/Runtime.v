@@ -254,7 +254,7 @@ Definition core namespace snapshot lagged input state:Authoring.result:=match in
  (Documents.clear_discarded task(SS.document_retention state))state)
 |Input.MenuAction subject key occurrence=>menu_action snapshot subject key occurrence state
 |Input.RequestCommand command=>Authoring.request_command state command
-|Input.Command command=>match Authoring.command_availability state command with
+|Input.Command command=>match Authoring.observed_command_availability snapshot state command with
  |EM.Available=>Authoring.issue command SS.DirectSubmission state
  |EM.Unavailable reason=>Authoring.fail state reason end
 |Input.SubmitHistorySearch after=>Authoring.adopt_navigation snapshot(Navigation.submit_search after state)

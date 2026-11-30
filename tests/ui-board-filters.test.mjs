@@ -232,6 +232,35 @@ test('an archived card can be restored and its active actions are immediately av
   await page.getByRole('dialog', { name: '移动卡片', exact: true }).waitFor();
 });
 
+test('a card with a running conversation explains why deletion has to wait', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile } = fixture;
+  await command({ op: 'board_settings', automatic: false, draft_profile: '' });
+  const { task_id } = await command({ op: 'create', profile, message: 'Conversation still running' });
+  const title = 'Card with ongoing work';
+  await command({ op: 'create_card', title, task_id });
+  for (let attempt = 0; !fixture.requests.length && attempt < 200; attempt++) await delay(25);
+  assert.ok(fixture.requests.length, 'The linked conversation has work in flight');
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const card = page.getByRole('article', { name: title, exact: true });
+  await card.getByRole('button', { name: '卡片操作', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '卡片操作', exact: true });
+  const remove = menu.getByRole('button', { name: '删除卡片', exact: true });
+  await remove.waitFor();
+  assert.ok(await remove.isDisabled());
+  assert.equal(await remove.getAttribute('data-help'), '正在执行的对话或工作流结束后，才能删除这张卡片。');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+
+  fixture.finish(fixture.requests[0].index, { output: [] });
+  await taskIdle(fixture.running.service, task_id);
+  await card.getByRole('button', { name: '卡片操作', exact: true }).click();
+  await remove.click();
+  const confirmation = page.locator('dialog[data-semantic-key="confirmation"]');
+  await confirmation.getByRole('button', { name: '删除', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
+});
+
 test('new card text checks guide the relevant field in Chinese', async t => {
   const { page, command } = await browserFixture(t);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -855,7 +884,7 @@ test('adding an existing conversation to the board restores its defaults on canc
   }
   await openCardEditor();
   await titleField.fill('Discard this draft title');
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual((await command({ op: 'list_cards' })).cards, []);
   await openCardEditor();

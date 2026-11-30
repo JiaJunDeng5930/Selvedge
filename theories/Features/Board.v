@@ -172,8 +172,10 @@ Definition archive_card (id revision:N) (observed:BoardParameters.clock) (archiv
  match target with Some target=>
  let stopped:=Tasks.control_command target Tasks.Interrupt (decision_world saved) in
  Selvedge.Kernel.State.Decision (decision_world stopped) (decision_reply saved) (decision_effects stopped) | None=>saved end).
-Definition delete_card (id revision:N) (value:world) := CardScope.with_card id revision value (fun card=>if busy card value || BoardFacts.workflow_in_progress id value then Selvedge.Kernel.State.reject "card_locked" "Wait for the linked conversation's active work to settle before deleting this card" value else
- let b:=registry value in Selvedge.Kernel.State.accept JNull (store ((set Selvedge.Features.Domain.board_order (fun _=>(filter (fun other=>negb (N.eqb id other)) (Selvedge.Features.Domain.board_order b))) (set Selvedge.Features.Domain.board_card_registry (fun _=>IndexedRegistry.put id None (Selvedge.Features.Domain.board_card_registry b)) (b)))) value) []).
+Definition delete_card (id revision:N) (value:world) := CardScope.with_card id revision value (fun card=>
+ if BoardFacts.deletable id card value then
+ let b:=registry value in Selvedge.Kernel.State.accept JNull (store ((set Selvedge.Features.Domain.board_order (fun _=>(filter (fun other=>negb (N.eqb id other)) (Selvedge.Features.Domain.board_order b))) (set Selvedge.Features.Domain.board_card_registry (fun _=>IndexedRegistry.put id None (Selvedge.Features.Domain.board_card_registry b)) (b)))) value) []
+ else Selvedge.Kernel.State.reject "card_locked" "Wait for the linked conversation's active work to settle before deleting this card" value).
 Fixpoint attachment_prompt (files:list Selvedge.Features.Domain.attachment) := match files with []=>"" | file::rest=>String.append "
 - " (String.append (Selvedge.Features.Domain.attachment_name file) (String.append ": " (String.append (Selvedge.Features.Domain.attachment_path file) (attachment_prompt rest)))) end.
 Definition task_contents (id:N) (draft:Selvedge.Features.Domain.card_draft) :=

@@ -575,7 +575,7 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
       (reason ++ status ++
        consequence ++ capture ++ [declared parent Roles.Button(Control "cancel"
         (match e with WorkflowStart _=>if busy then "关闭" else "取消"
-         |Card _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Secondary Input.ClosePanel
+         |Card _|CardForConversation _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Secondary Input.ClosePanel
          (if Session.card_save_in_progress e s then Unavailable "请等待卡片保存完成。" else Available))] ++
        [Node(part parent "submit")"submit"(control_label submit)
          (commit_role unit(draft_feedback draft))(ActionCommit e assessment submit)[]])%list])].
