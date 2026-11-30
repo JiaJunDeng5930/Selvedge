@@ -512,13 +512,16 @@ Definition decode_fork_capacities source:=list_field(fun value=>match value with
  |JNull=>Some None
  |_=>descendants<-natural_field "descendants" value;;limit<-natural_field "limit" value;;
    Some(Some(descendants,limit))end)"capacities" source.
-Definition fork_requirements snapshot e task count (messages:list string):list(obstruction e):=
+Definition fork_requirements snapshot state e task count (messages:list string):list(obstruction e):=
  match World.find_task task snapshot with
  |None=>[requirement_obstruction e None "task_not_found" "The target task does not exist."]
  |Some parent=>match field "fork" parent,natural_field "max_fork" parent with
   |Some observed,Some limit=>match bool_field "parent_ready" observed,decode_fork_capacities observed with
    |Some ready,Some capacities=>
-    failed_requirement e ready None "task_busy" "A manual fork requires an active, idle task."++
+    failed_requirement e (negb (existsb (fun side=>Read.same_id (Read.task_side_parent snapshot side) (Some task))
+      (EC.pending_side_returns (EC.observed state)))) None "side_return_pending"
+      "正在把侧对话追加到原对话。追加完成后即可创建分支。"++
+    failed_requirement e ready None "task_busy" "请等原对话空闲后再创建分支。已暂停的对话需先恢复。"++
     failed_requirement e(TaskConstraints.fork_count_valid count limit)(Some Fields.ForkCount)
       "invalid_fork_count" "Choose a fork count within the task limit."++
     failed_requirement e(TaskConstraints.fork_messages_valid count(List.length messages))(Some Fields.ForkMessages)
@@ -586,7 +589,7 @@ Definition card_assistance_requirements snapshot e assisted selected :=
    else unavailable "看板默认整理模型不可用，请选择其他模型。"
   else unavailable "所选整理模型不可用，请重新选择。"
  end.
-Definition body_requirements snapshot e (body:Draft.body):list(obstruction e):=
+Definition body_requirements snapshot state e (body:Draft.body):list(obstruction e):=
  match body with
  |Draft.NewTaskBody message profile effort _ _ _=>
    failed_requirement e(text_has_content message)(Some Fields.MessageText)"empty_message" Tasks.input_required_message++
@@ -599,7 +602,7 @@ Definition body_requirements snapshot e (body:Draft.body):list(obstruction e):=
    "invalid_project_name" Parameters.project_name_prompt "项目名称不能超过 256 个 UTF-8 字节。"
  |Draft.CardBody _ _ value assisted selected _=>card_text_requirements e value assisted++
    card_assistance_requirements snapshot e assisted selected
- |Draft.ForkBody task count messages _=>fork_requirements snapshot e task count messages
+ |Draft.ForkBody task count messages _=>fork_requirements snapshot state e task count messages
  |Draft.TaskGraphBody graph _ parsed work=>
    if graph_declaration_valid body then [] else
    let '(code,reason):=graph_declaration_diagnostic snapshot graph parsed work in
@@ -645,7 +648,7 @@ Definition draft_requirements snapshot state e:list(obstruction e):=
   match FieldsObservation.draft_preview snapshot draft with Context.ContextUnavailable reason=>
    [requirement_obstruction e(Some Fields.ContextOrigin)"context_unavailable" reason]|_=>[]end end)++
  (match run_environment_obstruction snapshot state e draft with Some cause=>[cause]|None=>[]end)++
- record_requirements snapshot e(Draft.contents draft)++body_requirements snapshot e(Draft.contents draft).
+ record_requirements snapshot e(Draft.contents draft)++body_requirements snapshot state e(Draft.contents draft).
 Definition assessment_obstructions {e}(outcome:assessment_result e):list(obstruction e):=
  match outcome with PreparationBlocked first rest=>first::rest|_=>[]end.
 Definition passive_obstruction {e}(cause:obstruction e):bool:=

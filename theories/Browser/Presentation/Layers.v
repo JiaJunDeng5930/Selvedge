@@ -38,19 +38,21 @@ Definition action_nodes subject occurrence parent :=map(fun action=>
     (Input.MenuAction subject(ObjectActions.action_key action)occurrence)(status_availability(ObjectActions.action_status action))))[]).
 Definition card_decision_title decision := match decision with
  |CardDecisions.MoveCard=>"移动卡片"|CardDecisions.LinkCard=>"关联对话"end.
-Definition card_decision_controls snapshot subject parent :=
+Definition card_decision_controls snapshot s subject parent :=
  match subject with
  |CardActions card=>match Read.find_card card snapshot with
  |Some value=>if negb(Read.card_archived value) then
   let decision:=CardDecisions.MoveCard in
   let key:=State.card_decision_key decision in
-  [declared parent Roles.Button(secondary key(card_decision_title decision)
-    (Input.OpenCardDecision card decision(part parent key)))]
+  [declared parent Roles.Button(Control key(card_decision_title decision) Secondary
+    (Input.OpenCardDecision card decision(part parent key))
+    (match State.card_change_obstruction card s with
+     |Some reason=>Unavailable reason|None=>Available end))]
   else []
  |None=>[] end
  |_=>[]end.
 Definition menu_nodes snapshot s subject occurrence parent :=
- List.app (card_decision_controls snapshot subject parent)
+ List.app (card_decision_controls snapshot s subject parent)
    (action_nodes subject occurrence parent (ObjectActions.menu_items snapshot s subject)).
 Definition card_choice_nodes snapshot s card decision occurrence query parent :=
  let subject:=CardActions card in
@@ -107,12 +109,14 @@ Definition ticket_workflow_launch snapshot s parent card :=
    let launch:=declared parent Roles.PrimaryButton(Control key caption
      Primary (Input.RequestCommand command)
      (if connected then match status with
-      |ObjectActions.InFlight=>Busy ""|_=>Available end
+      |ObjectActions.InFlight=>Busy ""
+      |ObjectActions.Unavailable reason=>Unavailable reason
+      |ObjectActions.Available=>Available end
       else Unavailable "正在重新连接服务…")) in
    [launch]
  end
  end.
-Definition detail_action_nodes snapshot s subject parent excluded:=List.app (card_decision_controls snapshot subject parent) (map(fun action=>
+Definition detail_action_nodes snapshot s subject parent excluded:=List.app (card_decision_controls snapshot s subject parent) (map(fun action=>
  declared parent Roles.Button(Control(ObjectActions.action_key action)(ObjectActions.action_label action)
   (match ObjectActions.action_confirmation action with Some _=>Destructive|None=>Secondary end)
   (detail_action_input parent action)(status_availability(ObjectActions.action_status action))))
@@ -184,6 +188,8 @@ Definition card_details snapshot s id parent :=match Read.find_card id snapshot 
     |_=>group_title (part parent "workflow-entrances") "选择工作流入口" :: entrances end)
  end in
  ([read_only parent "identifier" "卡片编号"(Read.card_identifier card);read_only parent "title" "标题"(Model.card_title face)]++
+ (match State.card_change_obstruction id s with
+ |Some reason=>[information parent "card-change-status" Information.Status reason]|None=>[]end)++
  workflow++launch++choices++
  (match Read.ticket_instance snapshot id with
  |Some instance=>[Collections.workflow_instance_summary parent instance]|None=>[] end)++

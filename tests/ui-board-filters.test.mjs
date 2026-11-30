@@ -751,7 +751,7 @@ test('the board keeps empty stages visible and counts only matching cards linked
   assert.equal(reply.error.code, 'card_conflict');
   const failure = link.getByRole('alert');
   await failure.waitFor();
-  assert.equal(await failure.innerText(), `${reply.error.code}: ${reply.error.message}`);
+  assert.equal(await failure.innerText(), '卡片已更新。请查看当前卡片后再操作。');
   await choice.click();
   await link.waitFor({ state: 'hidden' });
 

@@ -160,3 +160,55 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   await expectFocus(page, sideFork);
   assert.equal(await side.isVisible(), true);
 });
+
+test('the fork editor waits for a side conversation to return to its parent', { timeout: 60000 }, async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, running, profile } = fixture;
+  const source = await command({ op: 'create', profile, message: 'Parent conversation for a side return.' });
+  await waitForAnswer(fixture, 0);
+  fixture.finish(0, { text: 'Here is the original answer.' });
+  const { task: parent } = await taskIdle(running.service, source.task_id);
+  const sideMessage = 'Bring this side answer back before creating the fork.';
+  const { task_id: sideId } = await command({ op: 'open_side_conversation', task_id: source.task_id, message: sideMessage });
+  await waitForAnswer(fixture, 1);
+  fixture.finish(1, { text: 'Here is the side answer to include in the fork.' });
+  const { task: sideTask } = await taskIdle(running.service, sideId);
+  await page.getByRole('navigation', { name: 'Task tree', exact: true })
+    .getByRole('button', { name: parent.title, exact: true }).first().click();
+  await page.setViewportSize({ width: 390, height: 700 });
+  const main = page.getByRole('main');
+  await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+  await main.getByRole('button', { name: '打开侧对话', exact: true }).click();
+  const side = page.getByRole('dialog', { name: sideTask.title, exact: true });
+  const requested = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route('**/api/browser/command', async route => {
+    if (route.request().postDataJSON()?.command?.op === 'return_side_conversation') {
+      requested.resolve();
+      await release.promise;
+    }
+    return route.continue();
+  });
+  await side.getByRole('button', { name: /^追加回/ }).click();
+  await requested.promise;
+  await side.getByRole('button', { name: '关闭', exact: true }).click();
+  const fork = main.getByRole('button', { name: forkActionLabel, exact: true });
+  await fork.click();
+  const editor = page.getByRole('dialog', { name: forkActionLabel, exact: true });
+  const submit = editor.getByRole('button', { name: '创建分支', exact: true });
+  await editor.getByText('正在把侧对话追加到原对话。追加完成后即可创建分支。', { exact: true }).waitFor();
+  assert.equal(await submit.isDisabled(), true);
+  release.resolve();
+  await waitForAnswer(fixture, 2);
+  fixture.finish(2, { text: 'The parent has processed the side answer.' });
+  await taskIdle(running.service, source.task_id);
+  await submit.and(page.locator(':enabled')).waitFor();
+  const response = page.waitForResponse(value => value.url().endsWith('/api/browser/command')
+    && value.request().postDataJSON()?.command?.op === 'fork');
+  await submit.click();
+  const { reply } = await (await response).json();
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  const child = await command({ op: 'read', task_id: reply.result.children[0] });
+  assert.ok(JSON.stringify(child.messages).includes(sideMessage));
+});

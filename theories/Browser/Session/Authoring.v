@@ -96,12 +96,16 @@ Definition issue command purpose state:=
  (* DEFENSE: Two visible controls or interactive owners can submit the same
     command before its first IO receipt; only the first owns execution. *)
  if SS.pending_command command state then fail state "This command is already pending."else
+ match SS.card_command_obstruction command state with
+ |Some reason=>fail state reason
+ |None=>
  let authoring:=SS.authoring_state state in let ticket:=SS.next authoring in
  let authoring:=set SS.next(fun _=>N.succ ticket)
  (set SS.awaiting(fun pending=>pending++[SS.Pending ticket command purpose false None])authoring)in
  changed(SS.with_authoring authoring state)
  [emit "command"[("ticket",number ticket);("command",Schema.encode_command command);
-  ("read_only",JBool(match purpose with SS.SearchSubmission _ _ _ _=>true|_=>false end))]].
+  ("read_only",JBool(match purpose with SS.SearchSubmission _ _ _ _=>true|_=>false end))]]
+ end.
 Definition current_preparation draft state:=find(SO.matching_directory draft)(Services.preparations(SS.service_state state)).
 Definition ensure_workspace draft state:=match Draft.explicit_workspace draft with
 |None=>keep state
@@ -123,17 +127,16 @@ Definition current_voice_command state draft:=match current_preparation draft st
  |_=>Command.voice_command draft end.
 Definition command_availability (state:SS.state) command:EM.availability:=
  if SS.pending_command command state then EM.Unavailable "This command is already pending."
- else if Services.connected(SS.service_state state)then EM.Available
- else EM.Unavailable "Connect to continue.".
+ else match SS.card_command_obstruction command state with
+ |Some reason=>EM.Unavailable reason
+ |None=>if Services.connected(SS.service_state state)then EM.Available
+   else EM.Unavailable "Connect to continue." end.
 Definition new_voice_availability (state:SS.state) owner:=
  match current_voice_command state (SS.current_draft state owner) with
  |Some command=>command_availability state command
  |None=>EM.Unavailable "Create the cloud task before starting voice."end.
 Definition request_command state command:=
  if negb(Services.connected(SS.service_state state))then fail state "正在重新连接服务…" else
- if match SS.workflow_start_card command with
- |Some card=>match SS.pending_ticket_start card state with Some _=>true|None=>false end
- |None=>false end then fail state "正在等待这张卡片的启动回执。" else
  issue command SS.DirectSubmission state.
 Definition submission_obstruction snapshot draft state:option string:=
  if negb(Services.connected(SS.service_state state))then Some "Connect to continue."else
@@ -798,12 +801,9 @@ Definition input_command snapshot state input:option SS.public_command:=
  |None=>match Navigation.step snapshot input state with
   |Some decision=>fold_right(fun effect rest=>match effect with Navigation.Issue command _=>Some command|_=>rest end)None(Navigation.result_effects decision)
   |None=>None end end.
-Definition placement_pending input state := match input with
- |Input.CardPlaced card _ _ _ _=>SS.pending_placement card state|_=>false end.
 Definition input_availability snapshot state input:EM.availability:=
  match input with Input.SubmitHistorySearch _=>match Navigation.search_obstruction state with
  |None=>EM.Available|Some reason=>EM.Unavailable reason end|_=>
- if placement_pending input state then EM.Unavailable "This task movement is pending." else
  match input_command snapshot state input with
  |Some command=>command_availability state command
  |None=>EM.Available end end.

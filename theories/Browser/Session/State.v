@@ -128,6 +128,23 @@ Definition pending_editor owner state:=existsb(fun pending=>match purpose pendin
 |LanguageSubmission editor _ _ _=>same_editor owner editor
 |_=>false end)(awaiting(authoring_state state)).
 Definition pending_command command state:=existsb(fun pending=>CommandAssessment.same_command command(accepted_command pending))(awaiting(authoring_state state)).
+Definition card_command_target (command : public_command) :=
+ let source:=Schema.encode_command command in
+ (* Commands carrying a card revision share the same concurrency boundary. *)
+ match Codec.natural_field "revision" source with
+ |Some _=>Codec.natural_field "card_id" source
+ |None=>None end.
+Definition card_change_obstruction card state :=
+ match find (fun entry=>match card_command_target (accepted_command entry) with
+  |Some owner=>N.eqb owner card|None=>false end) (awaiting (authoring_state state)) with
+ |Some entry=>Some (match outcome_unknown entry with
+  |None=>"正在更新这张卡片，请稍候。"
+  |Some _=>"卡片更新结果待确认。请刷新看板查看当前状态。" end)
+ |None=>None end.
+Definition card_command_obstruction command state :=
+ match card_command_target command with
+ |Some card=>card_change_obstruction card state
+ |None=>None end.
 Definition pending_card_save owner state :=
  match owner with
  |Identity.Card (Some _) => find (fun entry=>match purpose entry with
@@ -138,6 +155,12 @@ Definition card_save_in_progress owner state :=
  match pending_card_save owner state with
  |Some entry=>match outcome_unknown entry with None=>true|Some _=>false end
  |None=>false end.
+Definition pending_side_returns state :=
+ flat_map (fun entry=>
+   let source:=Schema.encode_command(accepted_command entry)in
+   if String.eqb (Codec.text "op" source) "return_side_conversation" then
+     match Codec.natural_field "task_id" source with Some task=>[task]|None=>[]end
+   else []) (awaiting (authoring_state state)).
 Definition workflow_start_card (command : public_command) :=
  let source:=Schema.encode_command command in
  if String.eqb (Codec.text "op" source) "start_ticket_workflow"
@@ -147,11 +170,6 @@ Definition pending_ticket_start card state :=
   |Some owner=>N.eqb owner card|None=>false end)(awaiting(authoring_state state)).
 Definition pending_search state:=existsb(fun pending=>match purpose pending with
  |SearchSubmission _ _ _ _=>true|_=>false end)(awaiting(authoring_state state)).
-Definition pending_placement card state:=existsb(fun pending=>
- let raw:=Schema.encode_command(accepted_command pending)in
- String.eqb (Codec.text "op" raw) "move_card" &&
- match Codec.natural_field "card_id" raw with Some current=>N.eqb card current|None=>false end)
- (awaiting(authoring_state state)).
 Definition initial := State
   (Navigation Start None [] AutomaticNavigation true 0 [])
   (Authoring [] 0 [] (Search "" None None None None None) [] [] false)

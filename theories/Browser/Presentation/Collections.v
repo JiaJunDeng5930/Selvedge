@@ -93,7 +93,7 @@ Definition card_movement_control snapshot s board_parent targets value : meaning
    command<-ObjectActions.command descriptor;;
    if Model.available (domain_availability (Authoring.command_availability s command))
    then Some (Input.Command command) else None in
-  (* All stage ends share the source card's connection and pending-movement checks. *)
+  (* All stage ends share the source card's connection and pending-change checks. *)
   let enabled:=match move (CardDecisions.EndOfStage BoardDomain.Backlog) with
    |Some _=>true|None=>match archive tt with Some _=>true|None=>false end end in
   MovableCard enabled (fun raw=>key<-as_string raw;;
@@ -425,7 +425,8 @@ Definition ticket_workflow_controls snapshot s parent (card : Read.card) :=
      let progress := "正在提交…" in
      let control := if pending then Control key progress Secondary request (Busy "")
        else if negb connected then Control key caption Secondary request (Unavailable "正在重新连接服务…")
-       else Control key caption Secondary request Available in
+       else Control key caption Secondary request
+         (domain_availability (Authoring.command_availability s command)) in
      [declared parent Roles.Button control]
    | None => [] end in
  let configured : list (node Input.input) := match link with

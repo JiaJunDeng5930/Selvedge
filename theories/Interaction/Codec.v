@@ -23,9 +23,11 @@ Definition command_failure (outcome:sum string json):json:=match outcome with
 |inl reason=>JString reason
 |inr reply=>UserCommand.refusal reply end.
 Definition diagnostic_message (diagnostic:json):string:=
- if String.eqb (text "code" diagnostic) "card_conflict" then
- "卡片已更新。请查看当前卡片后再操作。" else
+ match text "code" diagnostic with
+ |"card_conflict"=>"卡片已更新。请查看当前卡片后再操作。"
+ |"fork_unavailable"=>"原对话状态或可用分支数已变化。请查看当前状态后再试。"
+ |_=>
  match string_field "message" diagnostic with
  |Some message=>match string_field "code" diagnostic with
   |Some code=>code++": "++message|None=>message end
- |None=>match diagnostic with JString message=>message|_=>TextJson.render_json diagnostic end end.
+ |None=>match diagnostic with JString message=>message|_=>TextJson.render_json diagnostic end end end.

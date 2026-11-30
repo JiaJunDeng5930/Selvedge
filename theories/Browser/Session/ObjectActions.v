@@ -98,10 +98,15 @@ Definition find_choice snapshot clock card decision key :=
  selected<-find(fun candidate=>String.eqb key(choice_key candidate))(CardDecisions.choices decision opportunity);;
  choice_declaration snapshot opportunity now selected.
 Definition availability (s:State.state) value :=match command value with
-|None=>Available
+|None=>match action_operation value with
+ |Editor (Card (Some card))=>match State.card_change_obstruction card s with
+   |Some reason=>Unavailable reason|None=>Available end
+ |_=>Available end
 |Some command=>if State.pending_command command s then InFlight
- else if Services.connected(State.service_state s)then Available
- else Unavailable "Connect to continue" end.
+ else match State.card_command_obstruction command s with
+ |Some reason=>Unavailable reason
+ |None=>if Services.connected(State.service_state s)then Available
+   else Unavailable "Connect to continue" end end.
 Definition observe s value :=Action(action_key value)(action_label value)(action_operation value)
  (action_confirmation value)(availability s value).
 Definition items snapshot s subject :=map(observe s)(declarations snapshot(State.now s)subject).

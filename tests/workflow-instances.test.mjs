@@ -19,6 +19,51 @@ function requestFor(fixture, text, after = -1) {
   `Expected a model request containing ${text}`);
 }
 
+test('a card can select a workflow entrance as soon as an unpin is published', { timeout: 60000 }, async t => {
+  const { command, page, profile } = await browserFixture(t);
+  const name = 'Card workflow entrance';
+  await command({ op: 'create_workflow', name,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'work', kind: 'task', profile, creation: 'once' },
+      { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'begin', source: 'start', target: 'work' },
+      { key: 'complete', source: 'work', target: 'finish' }] });
+  const title = 'Card that changes before selecting an entrance';
+  await command({ op: 'create_card', title });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.getByRole('button', { name: `打开 ${title}`, exact: true }).click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  const unpin = details.getByRole('button', { name: '取消置顶', exact: true });
+  const select = details.getByRole('button', { name: `选择 ${name} · start`, exact: true });
+  await details.getByRole('button', { name: '置顶卡片', exact: true }).click();
+  await unpin.and(page.locator(':enabled')).waitFor();
+  const committed = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route('**/api/browser/command', async route => {
+    const { command } = route.request().postDataJSON();
+    if (command.op !== 'pin_card' || command.pinned) return route.continue();
+    const response = await route.fetch();
+    committed.resolve({ command, reply: (await response.json()).reply });
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await unpin.click();
+  const unpinned = await committed.promise;
+  assert.equal(unpinned.reply.ok, true, JSON.stringify(unpinned.reply));
+  await details.getByRole('status', { name: '正在更新这张卡片，请稍候。', exact: true }).waitFor();
+  assert.equal(await select.isDisabled(), true);
+  assert.equal(await details.getByRole('button', { name: '移动卡片', exact: true }).isDisabled(), true);
+  release.resolve();
+  const selected = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
+    && response.request().postDataJSON()?.command?.op === 'configure_ticket_workflow');
+  await select.click();
+  const receipt = await selected;
+  const { reply } = await receipt.json();
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  assert.ok(receipt.request().postDataJSON().command.revision > unpinned.command.revision);
+  await details.getByText(`${name} · start`, { exact: true }).waitFor();
+});
+
 test('a ticket waits for every exit, with a fresh reviewer and a reused implementer', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { command, page, profile } = fixture;
