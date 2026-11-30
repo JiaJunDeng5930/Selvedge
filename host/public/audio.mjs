@@ -125,7 +125,8 @@ export class AudioRuntime {
   }
   async connect(effect) {
     const entry = this.resources.get(effect.ticket) ?? this.entry(effect.ticket);
-    entry.timer = setTimeout(() => this.fail(entry, new Error('Voice connection timed out')), this.limits.connect_timeout_ms);
+    entry.timer = setTimeout(() => this.fail(entry, new Error('语音连接超时，请重新开始语音通话。')),
+      this.limits.connect_timeout_ms);
     try {
       entry.stream ??= await this.microphone();
       if (!this.current(entry)) { this.stopTracks(entry); return; }
