@@ -516,9 +516,8 @@ dialog[data-semantic-key="model-picker"] {
     font-size: 1rem !important;
     font-weight: 600 !important;
     min-inline-size: 0 !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
   }
   & [data-semantic-key="current-effort"] {
     inline-size: auto !important;

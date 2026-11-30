@@ -273,7 +273,7 @@
 /* Keep the dock from using the whole reading viewport when an operation has
    long arguments. Its decisions remain outside the argument scrollport. */
 [data-page-region="approval-decisions"] [data-semantic-key="approval-queue"] {
-  max-block-size: min(44dvh, 19rem);
+  max-block-size: min(46dvh, 19rem);
   overscroll-behavior: contain;
 }
 [data-surface-role="approval"] {
@@ -303,6 +303,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .35rem .65rem !important;
   min-block-size: 0 !important;
+  max-block-size: clamp(3lh, calc(46dvh - 6lh), 13rem);
+  overflow: auto !important;
+  align-content: start;
+  scrollbar-width: thin;
 }
 [data-semantic-key="approval-details"] > :is([data-semantic-key="argument/command"], [data-semantic-key="argument/justification"], [data-semantic-key="directory"]) {
   grid-column: 1 / -1;

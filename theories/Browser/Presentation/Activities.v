@@ -198,8 +198,7 @@ Definition required_expression {e} parent draft (expression:Observation.subject_
   [Node key "required-information" ""(match Observation.expression_information expression with UX.RequiredAbsence _=>Roles.Alert|_=>Roles.Section end)(ActivityRow SupportingRow)
     [read_only key "observation"(Parameters.label(UX.subject_declaration subject))
       (information_value(Observation.expression_information expression))]]end.
-Definition configuration_source_label e :=
- match e with Identity.Project _=>"配置来源"|_=>"Configuration source"end.
+Definition configuration_source_label := "配置来源".
 Definition inherited_permission_controls s e parent :=
  match Selvedge.Browser.Session.Observation.draft_context(State.current_draft s e)with
  |None=>[]|Some configuration=>
@@ -232,7 +231,7 @@ Definition picker_root {e} (activity:Act.activity e) :=
      |Fields.ModelProfile=>true|_=>false end
   |_=>false end)(Act.activity_relations activity).
 Definition model_settings owner occurrence parent :=
- declared parent Roles.Button(secondary "model-picker-settings" "Model settings"(Input.TogglePropertySource owner occurrence)).
+ declared parent Roles.Button(secondary "model-picker-settings" "模型设置"(Input.TogglePropertySource owner occurrence)).
 Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
    occurrence parent behavior (compact:bool) query (focus:option(UX.subject e)) : node Input.input :=
  let '(root, dependencies):=match picker_root activity with
@@ -250,12 +249,12 @@ Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
    |_,Some subject=>match UX.subject_declaration subject with Fields.ModelProfile=>true|_=>false end
    |_,None=>false end in
  let summary:=negb catalog in
- let close:=if compact then [declared parent Roles.Button(secondary "close" "Close model picker" Input.ClosePanel)]else [] in
+ let close:=if compact then [declared parent Roles.Button(secondary "close" "关闭模型选择器" Input.ClosePanel)]else [] in
  let switch_key:=part parent "model-picker-switch"in
  let nav:=if summary then match root with
   |Some decision=>match UX.decision_alternatives decision with
     |[]=>[settings]
-    |_=>let label:=value_or "Choose model"(selected_label decision)in
+    |_=>let label:=value_or "选择模型"(selected_label decision)in
       let effort_label:=match effort with Some decision=>selected_label decision|None=>None end in
       [Node switch_key "model-picker-summary" label Roles.Button
         (Activate(secondary "model-picker-summary" ("选择模型 · "++label++
@@ -321,13 +320,13 @@ Fixpoint relation_nodes {e} snapshot (s:State.state) occurrence parent query req
      ((match e with Identity.Project _=>
         [read_only key "scope" "Scope" "Applies to future tasks; existing working directories and explicit overrides are unchanged"]
        |_=>[]end)++
-       [declared key Roles.Button(secondary "source/open" (configuration_source_label e++"…")(Input.InspectSource e request(part key "source/open")))]++
+       [declared key Roles.Button(secondary "source/open" (configuration_source_label++"…")(Input.InspectSource e request(part key "source/open")))]++
       match UX.property_kind_of property with
       |UX.PermissionsProperty=>inherited_permission_controls s e key|_=>[]end)]
    |Act.CompoundView=>match e with Identity.Project None=>[]|_=>
      [Node key "supporting-value" ""Roles.Section(ActivityRow InspectionRow)
      ((match e with Identity.Project _=>[]|_=>Composer.property_information key property end)++[declared key Roles.Button
-       (secondary "source/open" (configuration_source_label e++"…")(Input.InspectSource e request(part key "source/open")))])]end
+       (secondary "source/open" (configuration_source_label++"…")(Input.InspectSource e request(part key "source/open")))])]end
    |_=>[]end
  |Observation.CompoundContent,Act.CollectionMembers members=>
    workspace_nodes snapshot s occurrence(part parent "workspace")members::
@@ -362,10 +361,10 @@ Definition activity_fields snapshot s {e} (occurrence:N) parent (activity:Act.ac
  |_=>[]end.
 Definition current_layer s occurrence:=find(fun layer=>N.eqb occurrence(State.layer_occurrence layer))(State.layers(State.navigation_state s)).
 Definition inspection_label kind:=match kind with
-|UX.ModelProperty=>"Model settings…"|UX.PermissionsProperty=>"自定义权限…"|UX.DeliveryProperty=>"发送方式详情…"|_=>"Configuration source…"end.
+|UX.ModelProperty=>"模型设置…"|UX.PermissionsProperty=>"自定义权限…"|UX.DeliveryProperty=>"发送方式详情…"|_=>"配置来源…"end.
 Definition view_title {e}(activity:Act.activity e)(view:Act.view e):string:=match view with
 |Act.DependentView subject|Act.InspectionView(Some subject)=>Parameters.label(UX.subject_declaration subject)
-|Act.InspectionView None=>match UX.property_kind_of(Act.activity_property activity)with UX.ModelProperty=>"Model settings"|_=>UX.property_label(Act.activity_property activity)end
+|Act.InspectionView None=>match UX.property_kind_of(Act.activity_property activity)with UX.ModelProperty=>"模型设置"|_=>UX.property_label(Act.activity_property activity)end
 |_=>match activity with Act.EditingActivity _ _ _=>Editors.editor_title e|_=>UX.property_label(Act.activity_property activity)end end.
 Definition navigation_header parent caption back (action:Input.input):node Input.input:=
  Node(part parent "navigation")"navigation" ""Roles.Toolbar(ActivityRow NavigationRow)

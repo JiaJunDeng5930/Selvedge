@@ -261,7 +261,7 @@ Definition skill_nodes snapshot s e parent :=
   [information parent "skills-status" Information.Status
    (match Selvedge.Browser.Session.Authoring.skill_error view with
     |Some reason=>"Could not load skills: "++reason
-    |None=>if Selvedge.Browser.Session.Authoring.skill_loading view||Selvedge.Browser.Session.Authoring.skill_unrequested view then "Loading skills…"else"No matching skills"end)]end in
+    |None=>if Selvedge.Browser.Session.Authoring.skill_loading view||Selvedge.Browser.Session.Authoring.skill_unrequested view then "正在读取技能…"else"没有匹配的技能"end)]end in
  [Node(part parent "skill-completion")"skill-completion" "Skills"Roles.Menu
    (SkillSuggestions(part parent "message")true active)(List.app entries empty)]
  |_=>[Node(part parent "skill-completion")"skill-completion" "Skills"Roles.Menu

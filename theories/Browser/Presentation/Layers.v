@@ -358,33 +358,32 @@ Definition information_panel snapshot (s:State.state) kind parent :=match kind w
 |State.WorkflowHistory workflow=>Collections.workflow_history snapshot parent workflow
 |State.ConversationRelays=>Collections.relay_contents snapshot s parent
 |State.PropertySource e request=>
- let label (project other:string):=match e with Identity.Project _=>project|_=>other end in
  match Observation.property_for_request snapshot s e request with
- |None=>[read_only parent "unavailable" (label "来源" "Source")
-   (label "未能读取当前项目设置。" "The original settings observation is unavailable")]
+ |None=>[read_only parent "unavailable" "来源"
+   "未能读取当前设置。"]
  |Some property=>
-  [Activities.navigation_header parent (Activities.configuration_source_label e) (label "返回" "Back") Input.ClosePanel;
-   read_only parent "owner" (label "设置" "Settings")(label "项目"(UX.property_label property));
-   read_only parent "configuration-source" (label "来源" "Source")
+  [Activities.navigation_header parent (Activities.configuration_source_label) "返回" Input.ClosePanel;
+   read_only parent "owner" "设置"(match e with Identity.Project _=>"项目"|_=>UX.property_label property end);
+   read_only parent "configuration-source" "来源"
     (Observation.property_source_description snapshot s property)]end end.
 Definition side_actions snapshot s task parent hide_details :=
  let return_control:=match ObjectActions.return_action snapshot s task with
  |Some action=>match ObjectActions.command action with
   |Some command=>[declared parent Roles.Button(Control "return"(ObjectActions.action_label action)Secondary
     (Input.Command command)(status_availability(ObjectActions.action_status action)))]|None=>[]end|None=>[]end in
- region parent "side/actions" "Side conversation actions" Roles.Toolbar
+ region parent "side/actions" "侧对话操作" Roles.Toolbar
    ((match Read.find_task task snapshot with
      |Some entry=>Pages.task_run_controls snapshot s entry parent|None=>[]end)++
     Pages.task_details_controls s task parent hide_details++
     [Collections.more parent(TaskActions task)]++return_control).
 Definition side_heading snapshot task parent : node Input.input :=
  let heading:=match Read.find_task task snapshot with
- |Some entry=>Read.task_title entry|None=>"Side conversation unavailable"end in
+ |Some entry=>Read.task_title entry|None=>"侧对话不可用"end in
  region parent "side/heading" "" Roles.Toolbar
    [title parent heading;declared parent Roles.Button(secondary "close" "关闭" Input.ClosePanel)].
 Definition side_source snapshot task parent : list (node Input.input) :=
  match bind(Read.task_side_parent snapshot task)(fun source=>Read.find_task source snapshot)with
- |Some entry=>[information parent "side/parent" Information.Description ("Branched from "++Read.task_title entry)]
+ |Some entry=>[information parent "side/parent" Information.Description ("分支自 "++Read.task_title entry)]
  |None=>[]end.
 Definition side_content snapshot s task parent hide_details :=
  [dialog_header parent [side_heading snapshot task parent];
@@ -404,7 +403,7 @@ Definition panel_title panel := match panel with
  |State.InformationPanel(State.WorkflowInstanceDetails instance)=>Collections.workflow_instance_label instance
  |State.InformationPanel(State.WorkflowHistory _)=>"运行记录"
  |State.InformationPanel State.ConversationRelays=>"对话转发"
- |State.InformationPanel(State.PropertySource e _)=>Activities.configuration_source_label e
+ |State.InformationPanel(State.PropertySource e _)=>Activities.configuration_source_label
  |State.BoardSettingsPanel=>"看板设置"|State.BoardFiltersPanel=>"筛选卡片"
  |State.ArchivedCardsPanel=>"归档卡片"|State.Confirmation _ caption _=>caption
  |State.PropertyPanel _ _=>"Settings"end.

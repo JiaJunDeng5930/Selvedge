@@ -1176,7 +1176,7 @@ main:has(> [data-page-region="creation-introduction"]) {
 }
 @media (min-height: 640px) {
   :where(#surface:has(main > [data-page-region="creation-introduction"]))
-    [data-composer-menu]:not([data-anchor-available="false"]) {
+    [data-composer-menu]:not([data-anchor-available="false"], [data-semantic-key="activity"]) {
     position-area: bottom span-left !important;
     align-self: start !important;
     inset: calc(var(--layer-gap) - var(--layer-clearance)) calc(0px - var(--layer-clearance)) auto auto !important;

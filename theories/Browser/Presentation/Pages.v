@@ -123,7 +123,7 @@ Definition worktree_details snapshot s task parent:=match Read.task_workspace ta
     |Some command=>[declared parent Roles.Button(Control(ObjectActions.action_key action)(ObjectActions.action_label action)Secondary(Input.Command command)(approval_availability action))]
    |None=>[]end|None=>[]end)))end.
 Definition show_side_control parent task : node Input.input :=
- declared parent Roles.Button(secondary "side/show" "Open side conversation"
+ declared parent Roles.Button(secondary "side/show" "打开侧对话"
    (Input.ShowSide task(part parent "side/show"))).
 Definition task_side_controls snapshot s task parent:=match ObjectActions.return_action snapshot s task with
 |None=>match Read.side_children snapshot task with

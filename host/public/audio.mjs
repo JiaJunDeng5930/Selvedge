@@ -44,7 +44,7 @@ export class AudioRuntime {
   }
   microphone() {
     // DEFENSE: Browsers omit mediaDevices when a remote Selvedge page is served over an insecure HTTP origin.
-    if (!this.mediaDevices?.getUserMedia) throw new Error('此页面无法使用麦克风。请通过 HTTPS 或本机地址打开 Selvedge。');
+    if (!this.mediaDevices?.getUserMedia) throw new Error('当前地址无法使用麦克风。请使用部署方提供的 HTTPS 地址，或通过 SSH 转发在本机打开。');
     return this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).catch(error => {
       // DEFENSE: The browser can reject an explicit microphone request before returning a stream.
       if (error.name === 'NotAllowedError') throw new Error('麦克风权限未开启。请在浏览器的网站设置中允许使用麦克风后重试。');
