@@ -541,6 +541,24 @@ dialog[data-semantic-key="card-details"] {
   overflow-wrap: anywhere;
 }
 
+[data-semantic-key="card-details"] button[data-semantic-key^="workflow-choice/"] {
+  display: block !important;
+  flex: none !important;
+  block-size: auto !important;
+  white-space: normal !important;
+  text-align: start;
+
+  & [data-overflow-label] {
+    overflow: visible;
+    white-space: normal;
+  }
+
+  & [data-single-line-content] {
+    inline-size: auto;
+    overflow-wrap: anywhere;
+  }
+}
+
 [data-semantic-key="card-detail-actions"] {
   display: flex !important;
   flex-flow: row wrap !important;

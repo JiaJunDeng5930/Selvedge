@@ -491,6 +491,7 @@ dialog[data-semantic-key="model-picker"] {
     flex-direction: row !important;
     align-items: center !important;
     gap: .25rem !important;
+    container: model-picker-header / inline-size;
   }
   & [data-semantic-key="model-picker-header"] h2 {
     flex: 1 1 auto !important;
@@ -527,6 +528,17 @@ dialog[data-semantic-key="model-picker"] {
   & [data-semantic-key="current-effort"][data-effort-preview] {
     font-size: 0 !important;
     &::after { content: attr(data-effort-preview); font-size: .875rem; }
+  }
+  @container model-picker-header (max-width: 12rem) {
+    & [data-semantic-key="model-picker-summary"] {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) auto;
+      justify-items: start;
+      text-align: start;
+    }
+    & [data-semantic-key="model-name"] { grid-column: 1 / -1; }
+    & [data-semantic-key="current-effort"] { grid-column: 1; }
+    & [data-semantic-key="model-picker-summary"] > svg { grid-column: 2; }
   }
   & > [role="menu"] > :is([data-surface-role="dialog-header"], [data-surface-role="dialog-body"]) {
     padding: 0 !important;
