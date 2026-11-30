@@ -477,12 +477,12 @@ Definition title_prompt_help e parent : list (node Input.input) := match e with
  [information parent "title-prompts/help" Information.Description
    "新建时勾选模型整理，会生成标题和描述。重新生成标题时保留描述。"]
 |_=>[]end.
-Definition reconnect_notice (s:Session.state) parent : list (node Input.input) :=
+Definition reconnect_notice (s:Session.state) parent name : list (node Input.input) :=
  match Services.connection_failure (Services.connection (Session.service_state s)) with
  |None=>[]
  |Some _=>
-   let key:=part parent "editor-reconnect" in
-   [region parent "editor-reconnect" "服务连接" Roles.Section
+   let key:=part parent name in
+   [region parent name "服务连接" Roles.Section
      [information key "connection-status" Information.Status Settings.connection_failure_message;
       declared key Roles.Button (secondary "connect" Settings.reconnect_label (Input.ServiceInput Services.Connect))]]
  end.
@@ -558,7 +558,7 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  |WorkflowStart _,Draft.Rejected _ diagnostic=>
    if busy then None else Some(value_or (Codec.diagnostic_message diagnostic) (string_field "message" diagnostic))
  |_,_=>draft_feedback draft end in
- let body : list (node Input.input) := (reconnect_notice s parent ++ title_prompt_help e parent ++
+ let body : list (node Input.input) := (reconnect_notice s parent "editor-reconnect" ++ title_prompt_help e parent ++
    fields ++
    assessment_feedback ++
    Composer.action_feedback parent unit feedback)%list in

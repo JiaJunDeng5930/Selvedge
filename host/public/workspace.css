@@ -94,6 +94,15 @@ main > [data-page-region="collection-actions"]:has(> [data-semantic-key="history
   align-items: end !important;
   gap: .5rem !important;
 }
+[data-semantic-key="history-reconnect"] {
+  flex: 0 0 100% !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: .25rem .65rem !important;
+  & > [data-semantic-key="connection-status"] { inline-size: auto !important; }
+}
 
 [data-page-region="collection-actions"] > [data-semantic-key="history-query"] {
   flex: 1 1 14rem !important;

@@ -270,11 +270,15 @@
   background: var(--selvedge-hover) !important;
 }
 
-/* Keep the dock from using the whole reading viewport when an operation has
-   long arguments. Its decisions remain outside the argument scrollport. */
+/* The approval decision follows the full request in the same scrollport. */
 [data-page-region="approval-decisions"] [data-semantic-key="approval-queue"] {
   max-block-size: min(54dvh, 21rem);
+  overflow-y: auto !important;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--selvedge-connector) var(--selvedge-inset);
+  overflow-anchor: none;
+  scroll-padding-block: .35rem;
 }
 @media (max-width: 29rem) {
   [data-page-region="approval-decisions"] [data-semantic-key="approval-queue"] {
@@ -296,7 +300,10 @@
   justify-content: space-between !important;
   gap: .25rem .6rem !important;
 }
-[data-semantic-key="approval-actions"] { justify-content: flex-end !important; }
+[data-semantic-key="approval-actions"] {
+  justify-content: flex-end !important;
+  & > [data-semantic-key="approval-status"] { flex-basis: 100% !important; }
+}
 [data-surface-role="approval"] button[aria-busy="true"]::after { display: none !important; }
 [data-semantic-key="approval-heading"] > [data-semantic-key="heading"] {
   flex: 1 1 auto !important;
@@ -310,23 +317,12 @@
   display: grid !important;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .35rem .65rem !important;
-  min-block-size: 0 !important;
-  max-block-size: clamp(3lh, calc(54dvh - 5lh), 13rem);
-  overflow: auto !important;
+  flex: none !important;
+  overflow: visible !important;
   align-content: start;
-  scrollbar-width: thin;
-  scrollbar-color: var(--selvedge-connector) transparent;
-  background:
-    linear-gradient(var(--approval-surface) 55%, transparent) top / 100% .9rem local no-repeat,
-    linear-gradient(transparent, var(--approval-surface) 45%) bottom / 100% .9rem local no-repeat,
-    linear-gradient(color-mix(in srgb, var(--selvedge-warning) 24%, transparent), transparent) top / 100% .45rem scroll no-repeat,
-    linear-gradient(transparent, color-mix(in srgb, var(--selvedge-warning) 24%, transparent)) bottom / 100% .45rem scroll no-repeat;
 }
 [data-semantic-key="approval-scroll-hint"] { display: none !important; }
 @container approval (max-width: 12rem) {
-  [data-semantic-key="approval-details"] {
-    max-block-size: clamp(3lh, calc(60dvh - 6lh), 13rem);
-  }
   [data-semantic-key="approval-scroll-hint"] {
     display: block !important;
     color: var(--selvedge-muted) !important;
@@ -350,6 +346,12 @@
   flex-direction: row !important;
   align-items: baseline !important;
   gap: .45rem !important;
+}
+@container approval (max-width: 12rem) {
+  [data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
 }
 [data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] > [data-semantic-key="label"] {
   flex: none;

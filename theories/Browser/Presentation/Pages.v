@@ -78,13 +78,15 @@ Definition approval_node s task parent operation :=
  let id:=Read.operation_id operation in
  let key:=part parent("approval/"++show_natural id)in
  let human:=Read.operation_human operation in
- let status:=match State.pending_operation_decision task id s with
+ let pending:=State.pending_operation_decision task id s in
+ let status:=match pending with
  |Some entry=>match State.outcome_unknown entry with
    |Some _=>"审批结果待确认"
    |None=>"正在提交审批决定…"
    end
  |None=>if human then"需要审批"else"自动审批中"
  end in
+ let status_node:=information key "approval-status" Information.Status status in
  let decisions:=if human then flat_map(fun allow=>match ObjectActions.approval_action s task id allow with
     |Some action=>match ObjectActions.command action with
      |Some command=>[declared key(if allow then Roles.PrimaryButton else Roles.Button)
@@ -92,7 +94,13 @@ Definition approval_node s task parent operation :=
      |None=>[]end|None=>[]end)[false;true] else [] in
  Node key "approval" status Roles.Approval Region
   ([region key "approval-heading" "" Roles.Section
-     [group_title key(Read.operation_tool operation);information key "approval-status" Information.Status status];
+     (group_title key(Read.operation_tool operation)::match pending with None=>[status_node]|Some _=>[]end)]
+   ++ (if human then
+       match bind (Read.operation_arguments operation) (field "command") with
+       |Some _=>[information key "approval-scroll-hint" Information.Description "向下查看完整命令及审批操作。"]
+       |None=>[]end
+      else [])
+   ++ [
     region key "approval-details" "申请理由和命令" Roles.Section
      (approval_arguments key operation ++
       (match Read.operation_environment operation with
@@ -100,17 +108,15 @@ Definition approval_node s task parent operation :=
       (match Read.operation_directory operation with
        |Some directory=>[read_only key "directory" "工作目录" directory]|None=>[]end) ++
       if human then [] else [read_only key "reviewer" "审批模型"
-       (value_or "审批模型暂不可用"(Read.operation_reviewer operation))])]
-   ++ (if human then
-       match bind (Read.operation_arguments operation) (field "command") with
-       |Some _=>[information key "approval-scroll-hint" Information.Description "可向下滚动查看完整命令和申请理由。"]
-       |None=>[]end
-      else [])
-   ++ [region key "approval-actions" "Approval decision" Roles.Toolbar
-       (decisions++operation_cancel_control s task key id)])%list.
+       (value_or "审批模型暂不可用"(Read.operation_reviewer operation))]);
+    region key "approval-actions" "审批决定" Roles.Toolbar
+       ((match pending with Some _=>[status_node]|None=>[]end)++
+        decisions++operation_cancel_control s task key id)])%list.
 Definition approvals s task parent operations :=
- match Read.pending_approvals operations with []=>[]|pending=>[page_region parent Composition.ApprovalDecisions Composition.DockPosition
-  [region parent "approval-queue" "Approvals"Roles.ApprovalQueue(map(approval_node s task parent)pending)]]end.
+ match Read.pending_approvals operations with []=>[]|first::rest=>
+  [page_region parent Composition.ApprovalDecisions Composition.DockPosition
+   [Node (part parent("approval-queue/"++show_natural(Read.operation_id first))) "approval-queue" "待审批请求"
+     Roles.ApprovalQueue Region (map(approval_node s task parent)(first::rest))]]end.
 Definition reader_disclosures task s :=State.disclosures(SessionNavigation.reader_for s task).
 Definition reading_actions := AuditReading.ReadingActions Input.SetDisclosure Input.Interactive Input.RetainedOutput.
 Definition worktree_feedback {A} snapshot task parent:list(node A):=match Read.task_workspace task snapshot with
@@ -346,6 +352,7 @@ Definition history_page snapshot s parent :=
  let results_parent:=match page with None=>parent|Some result=>
    part parent("search-page/"++show_natural(State.search_page_ticket result))end in
  let pending:=State.pending_search s in
+ let reconnect:=Editors.reconnect_notice s parent "history-reconnect" in
  let availability input:=if pending then Busy "" else
    domain_availability(Selvedge.Browser.Session.Authoring.input_availability snapshot s input)in
  let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch 0))in
@@ -354,11 +361,11 @@ Definition history_page snapshot s parent :=
  [browse_heading parent
    (page_region parent Composition.CollectionTitle Composition.HeadingPosition[title parent "搜索对话"]) [];
   page_region parent Composition.CollectionActions Composition.HeadingPosition
-   [Node(part parent "history/query")"history-query" "标题或消息关键词"Roles.Field
+   ([Node(part parent "history/query")"history-query" "标题或消息关键词"Roles.Field
      (HistorySearchQuery(State.keyword search)(fun value=>option_map Input.WriteHistoryQuery(as_string value))submit)[];
     history_scope true(State.project_filter search)project_choices parent;
     history_scope false(State.work_filter search)work_choices parent;
-    declared parent Roles.PrimaryButton submit];
+    declared parent Roles.PrimaryButton submit]++reconnect);
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
    (if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
     match page with
@@ -380,8 +387,9 @@ Definition history_page snapshot s parent :=
           (secondary "history/previous" "上一页"(Input.SubmitHistorySearch(N.sub after 20))))])++
       match HistoryObservation.next_after result with
       |Some next=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch next)))]|None=>[]end)%list
-    |inl reason=>[information parent "search-error" Information.Status
-       ("未能完成搜索，请重试。 "++reason)]end end)].
+    |inl _=>match reconnect with
+     |[]=>[information parent "search-error" Information.Status "未能完成搜索，请重试。"]
+     |_=>[]end end end)].
 Definition shared_page snapshot s work parent :=
  match find_work work snapshot with
  |None=>missing parent "This Work no longer exists"

@@ -441,7 +441,8 @@ body:has(> #surface[data-viewport-clipped]) {
 [data-semantic-key="connection-notice"] button[data-feedback="failed"] {
   --feedback-foreground: var(--selvedge-on-accent);
 }
-body:has(dialog[open] [data-semantic-key="editor-reconnect"]) [data-semantic-key="connection-notice"] {
+body:has(dialog[open] [data-semantic-key="editor-reconnect"], [data-semantic-key="history-reconnect"])
+  [data-semantic-key="connection-notice"] {
   display: none !important;
 }
 @media (max-width: 640px) {
@@ -981,6 +982,10 @@ dialog[data-semantic-key="side-conversation"] {
   border-radius: 9px;
   background: var(--selvedge-surface) !important;
   box-shadow: 0 6px 20px #0002;
+  & :is(button, [data-semantic-key="speech-microphone-unavailable"], [data-semantic-key="speech/status"]) {
+    font-size: var(--rich-support-size, .8125rem) !important;
+    line-height: var(--rich-support-line, 1.4) !important;
+  }
 }
 @supports (anchor-scope: --voice-trigger) and (top: anchor(top)) {
   [data-voice-controls] { anchor-scope: --voice-trigger; }

@@ -908,6 +908,20 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
   flex-flow: row wrap !important;
   gap: .25rem !important;
 }
+@media (max-width: 29rem) {
+  [data-semantic-key="board-filters"] > [data-surface-role="dialog-header"] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: .25rem !important;
+  }
+  [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .125rem !important;
+  }
+  [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] > h3 {
+    padding-block: .2rem !important;
+  }
+}
 [data-semantic-key="board-filters"] button[data-semantic-key="filter-option"] {
   inline-size: fit-content !important;
   min-inline-size: 2rem !important;
@@ -921,6 +935,11 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 [data-semantic-key="board-filters"] button[data-semantic-key="filter-option"][aria-checked="true"] {
   background: var(--selvedge-selection) !important;
   border-color: var(--selvedge-accent) !important;
+}
+@media (max-width: 29rem) {
+  [data-semantic-key="board-filters"] button[data-semantic-key="filter-option"] {
+    padding-inline: .25rem !important;
+  }
 }
 [data-semantic-key="board-filters"] [data-semantic-key="filter-choices"] > button > span[aria-hidden="true"]:last-child {
   display: none !important;

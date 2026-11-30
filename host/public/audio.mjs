@@ -21,7 +21,7 @@ export class AudioRuntime {
       const body = await this.request('/api/audio/capabilities');
       this.observe('Capabilities', { connections: body.connections });
       if (body.connections.length === 0) this.observe('CapabilitiesFailed', {
-        reason: 'Sign in with ChatGPT to use dictation and voice.',
+        reason: '连接 ChatGPT 后即可使用听写和语音。',
       });
     } catch (error) {
       // DEFENSE: The authenticated capabilities request may fail after account removal or a network disconnect.

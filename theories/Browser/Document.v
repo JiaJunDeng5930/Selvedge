@@ -880,6 +880,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  (match meaning with S.ActionUnit _ _=>[("data-focus-owner","aggregate")]|_=>[]end) ++
  (match role with
   | Roles.Timeline => [("tabindex","0")]
+  | Roles.ApprovalQueue => [("role","region");("tabindex","0")]
   | Roles.UserMessage | Roles.AssistantMessage | Roles.MonitoredMessage | Roles.Activity =>
     [("data-reading-anchor","true");("data-reading-identity",reading_identity value)]
   | Roles.Composer => [("data-composer-dock","true");("data-focus-owner","aggregate")]

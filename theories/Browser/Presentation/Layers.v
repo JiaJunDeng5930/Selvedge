@@ -453,7 +453,7 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
        [Node(part parent "feedback")"confirmation-feedback" "操作失败"Roles.Alert(ReadOnly(Codec.diagnostic_message reason))[]]
      end in
    ([dialog_header parent [title parent caption]] ++
-    (match Editors.reconnect_notice s parent ++ feedback ++
+    (match Editors.reconnect_notice s parent "editor-reconnect" ++ feedback ++
       (match ObjectActions.delete_card_obstruction snapshot command with
        |Some reason=>[information parent "confirmation-obstruction" Information.Description reason]
        |None=>[]end) with
