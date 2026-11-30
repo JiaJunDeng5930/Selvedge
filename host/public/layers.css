@@ -169,25 +169,24 @@ dialog[data-semantic-key="workflow-instance-details"] {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start !important;
-  position: relative;
-
-  & > details { grid-column: 1 / -1; }
+  & > details { min-inline-size: 0 !important; }
   & > details > summary {
-    padding-inline-end: 2.25rem !important;
     min-block-size: 2rem;
     align-content: center;
     cursor: pointer;
   }
   & > details > summary > [data-overflow-label] {
     display: inline-block !important;
-    inline-size: calc(100% - 1.25em);
-    vertical-align: bottom;
+    inline-size: max(0px, calc(100% - 1.25em));
+    vertical-align: top;
   }
-  & > button {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
+  & > details > summary :is([data-overflow-label], [data-single-line-content]) {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    overflow: visible !important;
+    mask-image: none !important;
   }
+  & > details > summary [data-single-line-content] { inline-size: auto !important; }
 }
 [data-semantic-key="directory-path-value"] {
   display: block;
@@ -201,13 +200,9 @@ dialog[data-semantic-key="workflow-instance-details"] {
   max-block-size: 8lh;
   overflow-y: auto;
 }
-:is([data-semantic-key="directory-path-value"], [data-semantic-key="full-path"]) {
+[data-semantic-key="full-path"] {
   max-block-size: 2lh;
   overflow-y: auto;
-}
-[data-semantic-key="workspace-directories"] [data-semantic-key="directory-path-value"] {
-  max-block-size: none;
-  overflow: visible;
 }
 :is([data-page-region="project-guidance"] [data-semantic-key="value"],
     details[data-semantic-key="project-guidance"] [data-semantic-key="value"]) {
@@ -737,6 +732,13 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
   inline-size: 1px !important;
   block-size: 1px !important;
   clip-path: inset(50%);
+}
+[data-semantic-key="object-actions"] [data-semantic-key="menu-feedback"] {
+  border-radius: .35rem;
+  padding: .4rem .55rem !important;
+  background: var(--selvedge-inset) !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
 }
 [data-semantic-key="object-actions"] > [role="menu"] > [data-surface-role="destructive-button"] {
   position: relative;

@@ -162,6 +162,18 @@ dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"]
   font-size: var(--rich-body-size) !important;
   font-weight: 600 !important;
 }
+dialog[data-semantic-key="task-navigation"] [data-project-id] > [data-navigation-owner] {
+  & > button[data-semantic-key="open"] {
+    block-size: auto !important;
+    & :is([data-overflow-label], [data-single-line-content]) {
+      inline-size: auto !important;
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+      overflow: visible !important;
+      mask-image: none !important;
+    }
+  }
+}
 
 dialog[data-semantic-key="task-navigation"] [data-task-tree-entry] {
   --task-row-height: var(--navigation-touch-target);
@@ -182,6 +194,13 @@ dialog[data-semantic-key="task-navigation"] [data-navigation-slot="auxiliary"] {
 dialog[data-semantic-key="task-navigation"] [data-navigation-slot="auxiliary"] > button {
   inline-size: var(--navigation-touch-target) !important;
   min-block-size: var(--navigation-touch-target) !important;
+}
+dialog[data-semantic-key="task-navigation"] [data-project-id] > [data-navigation-owner] {
+  --navigation-touch-target: 44px;
+  & > [data-navigation-slot="disclosure"] > button {
+    inline-size: var(--navigation-touch-target) !important;
+    min-block-size: var(--navigation-touch-target) !important;
+  }
 }
 
 dialog[data-semantic-key="work-overview"] {

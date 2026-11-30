@@ -276,6 +276,11 @@
   max-block-size: min(54dvh, 21rem);
   overscroll-behavior: contain;
 }
+@media (max-width: 29rem) {
+  [data-page-region="approval-decisions"] [data-semantic-key="approval-queue"] {
+    max-block-size: min(60dvh, 21rem);
+  }
+}
 [data-surface-role="approval"] {
   flex: none !important;
   padding: .5rem .7rem !important;
@@ -292,6 +297,7 @@
   gap: .25rem .6rem !important;
 }
 [data-semantic-key="approval-actions"] { justify-content: flex-end !important; }
+[data-surface-role="approval"] button[aria-busy="true"]::after { display: none !important; }
 [data-semantic-key="approval-heading"] > [data-semantic-key="heading"] {
   flex: 1 1 auto !important;
   inline-size: auto !important;
@@ -318,6 +324,9 @@
 }
 [data-semantic-key="approval-scroll-hint"] { display: none !important; }
 @container approval (max-width: 12rem) {
+  [data-semantic-key="approval-details"] {
+    max-block-size: clamp(3lh, calc(60dvh - 6lh), 13rem);
+  }
   [data-semantic-key="approval-scroll-hint"] {
     display: block !important;
     color: var(--selvedge-muted) !important;
