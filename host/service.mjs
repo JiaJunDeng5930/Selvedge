@@ -1068,10 +1068,10 @@ export class Service extends EventEmitter {
     session.timer.unref();
   }
 
-  #ownedAudio(id, browser_id) {
+  #ownedAudio(id, browser_id, kind = 'session') {
     const session = this.#audioSessions.get(id);
     const ownership = session ? session.control('status') : { owner: null, exists: false };
-    this.#audioAdmission('session', { browser_id, ...ownership, elapsed_ms: session ? Date.now() - session.started : 0 });
+    this.#audioAdmission(kind, { browser_id, ...ownership, elapsed_ms: session ? Date.now() - session.started : 0 });
     return session;
   }
 
@@ -1092,7 +1092,7 @@ export class Service extends EventEmitter {
   }
 
   async audioStop(id, browser_id) {
-    this.#ownedAudio(id, browser_id);
+    this.#ownedAudio(id, browser_id, 'stop');
     await this.#stopAudio(id);
     return null;
   }

@@ -315,11 +315,13 @@ test('one browser owns one live voice session and can reconnect after disconnect
     return true;
   });
   assert.equal(requests.length, 1, 'Refusal must not open a second external session');
+  await assert.rejects(service.audioStop(first.session_id, 'another-browser'), /unavailable to this browser/);
   await service.audioDisconnect(first.session_id, input.browser_id);
+  await service.audioStop(first.session_id, input.browser_id);
   const second = await service.audioCreate(input);
   assert.notEqual(second.session_id, first.session_id);
   assert.equal(requests.length, 2);
-  assert.ok(stopped.includes(first.session_id));
+  assert.deepEqual(stopped, [first.session_id]);
 });
 
 test('closing the full service aborts an unanswered extension hook and reaps its peer', async t => {
