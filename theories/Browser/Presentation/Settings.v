@@ -114,6 +114,8 @@ Definition copy path : string * string :=
  | ["max_descendants"] => ("分支总数上限", "从同一根对话派生的全部分支数。")
  | ["cloud"] => ("云端工作区", "通过腾讯云为对话创建工作区。")
  | ["execution_environments"] => ("远程执行连接", "连接变更在本机服务重启后生效。")
+ | ["execution_receiver"] => ("远程执行接收器", "让已配对的 Selvedge 主机在这台机器上执行任务。")
+ | ["shared_mcp"] => ("远程 MCP 工具", "从已连接的执行环境引入对方导出的 MCP 服务器。")
  | ["compaction"; "enabled"] => ("自动压缩", "接近模型的上下文上限时，摘要较早的内容。")
  | ["compaction"; "background_percent"] => ("后台压缩阈值（%）", "达到阈值后在后台压缩，对话可继续运行。")
  | ["compaction"; "blocking_percent"] => ("等待压缩阈值（%）", "达到阈值后，等压缩完成再发送下一次请求。")
@@ -191,7 +193,10 @@ Definition can_edit path services :=
 Definition write_status parent view : list (node Input.input) :=
  match Configuration.writing view with
  | Loading _ _ => [information parent "saving" Information.Status "正在保存…"]
- | Failed _ _ reason => [information parent "save-error" Information.Status reason]
+ | Failed _ _ reason => [information parent "save-error" Information.Status
+    (if String.prefix "remote requires only relay_url:" reason then
+      "请输入 HTTPS 中继源地址，例如 https://relay.example.com。地址不能包含路径、查询参数、片段或登录凭据，端口须为默认的 443。"
+     else reason)]
  | Loaded _ _ _ => [information parent "saved" Information.Status "设置已保存"]
  | Dormant => []
  end.

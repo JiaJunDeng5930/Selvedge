@@ -120,7 +120,7 @@ Definition explicit_choices_for snapshot state {e}(subject:Model.subject e)(obse
    (retain_observed_choice snapshot subject(Values.reviewer_profiles snapshot(Draft.contents(EC.current_draft state e))))
  |Fields.ReasoningEffort=>let value:=observe tt in
    match value with Fields.ModelValue profile _=>map(fun effort=>Fields.ChoiceValue effort
-      (if String.eqb effort "default"then "Default"else effort))(match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
+      (if String.eqb effort "default"then "默认"else effort))(match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
  |Fields.TaskEnvironment=>[Fields.ChoiceValue "current" "使用当前工作目录";
       Fields.ChoiceValue(WorkspaceBackend.name WorkspaceBackend.Local)"新建 Git 工作树"]++
    (if match FieldsObservation.workspace_for snapshot (EC.current_draft state e) with

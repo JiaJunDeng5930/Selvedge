@@ -14,8 +14,12 @@ Definition lower (s : string) := String.string_of_list_ascii
 Fixpoint contains (query text : string) :=
  if String.prefix query text then true else
  match text with EmptyString => false | String _ rest => contains query rest end.
-Definition take_text (limit : nat) (text : string) :=
- match Utf8.take limit text with Some value => value | None => "" end.
+Fixpoint context_prefix (limit : nat) (text : string) : string :=
+ match limit, text with
+ | S remaining, String _ _ => match Utf8.decode_one text with
+   | Some chunk => Utf8.encoded chunk ++ context_prefix remaining (Utf8.remaining chunk)
+   | None => "" end
+ | _, _ => "" end.
 Fixpoint match_offset (query text : string) (offset : nat) : nat :=
  if String.prefix query text then offset else match text with
  | EmptyString => offset
@@ -31,27 +35,32 @@ Definition readable (message : message) :=
  match json_message_role wire,as_string (json_message_content wire) with
  | Some role,Some text => if existsb (String.eqb role) ["user";"assistant"] then Some (role,text) else None
  | _,_ => None end.
-Fixpoint newer_context (messages : list message) : list (message * string) * string :=
+Definition searchable_message message :=
+ option_map (fun '(role,text) => (role,text,context_prefix 180 text)) (readable message).
+Fixpoint newer_context (messages : list message) : list (option (string * string * string) * string) * string :=
  match messages with
  | [] => ([],"")
  | message :: rest => let '(annotated,newer) := newer_context rest in
-   ((message,newer) :: annotated,match readable message with Some (_,text) => take_text 180 text | None => newer end)
+   match searchable_message message with
+   | Some (role,text,prefix) =>
+     ((Some (role,text,prefix),newer) :: annotated,prefix)
+   | None => ((None,newer) :: annotated,newer) end
  end.
-Definition scan_message (query : string) (summary : json)
- (state : N * string * list json) (annotation : message * string) :=
-   let '(index,before,hits) := state in let '(message,after) := annotation in
-   match readable message with
+Definition scan_message (query lowered : string) (summary : json)
+ (state : N * string * list json) (annotation : option (string * string * string) * string) :=
+   let '(index,before,hits) := state in let '(readable_text,after) := annotation in
+   match readable_text with
    | None => (N.succ index,before,hits)
-   | Some (role,text) =>
-     (N.succ index,take_text 180 text,
-      if contains (lower query) (lower text) then
+   | Some (role,text,prefix) =>
+     (N.succ index,prefix,
+      if contains lowered (lower text) then
       JObject [("task",summary);("message_index",number index);
        ("role",JString role);("snippet",JString (snippet query text));
        ("before",JString before);("after",JString after)] :: hits else hits)
    end.
 Definition history_hits (query : string) (id : N) (task : task) (features : Features.Domain.state) :=
  let '(annotations,_) := newer_context (task_history task) in
- let '(_,_,hits) := fold_left (scan_message query (Publication.task_summary id task features)) annotations (0%N,"",[]) in hits.
+ let '(_,_,hits) := fold_left (scan_message query (lower query) (Publication.task_summary id task features)) annotations (0%N,"",[]) in hits.
 Definition selected (project work : option N) (id : N) (task : task) (value : world) :=
  (match project with None => true | Some id => match settings_project (task_current_settings task) with Some actual => N.eqb actual id | None => false end end) &&
  (match work with None => true | Some owner => match task_owner id task (world_features value) with Some actual => N.eqb actual owner | None => false end end).

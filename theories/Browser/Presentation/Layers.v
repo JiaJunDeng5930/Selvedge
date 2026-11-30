@@ -438,13 +438,15 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
    |archived=>map(Collections.card_node snapshot s parent (Collections.board_drop_targets parent candidates) parent)archived end
   |State.Confirmation command caption destination=>
    ([dialog_header parent [title parent caption]] ++
-    (match State.layer_feedback layer with
+    (if State.layer_pending layer then
+      [dialog_body parent [information parent "confirmation-pending" Information.Status "正在删除，请稍候…"]]
+     else match State.layer_feedback layer with
      |None=>[]|Some reason=>[dialog_body parent
-       [Node(part parent "feedback")"confirmation-feedback" "Action failed"Roles.Alert(ReadOnly(Codec.diagnostic_message reason))[]]]end) ++
+       [Node(part parent "feedback")"confirmation-feedback" "操作失败"Roles.Alert(ReadOnly(Codec.diagnostic_message reason))[]]]end) ++
     [dialog_actions parent
-    [declared parent Roles.Button(secondary "cancel" "Cancel" Input.ClosePanel);
-     declared parent Roles.DestructiveButton(Control "confirm" "Confirm"Destructive Input.Confirm
-      (if State.layer_pending layer then Busy "This action is pending"else
+    [declared parent Roles.Button(secondary "cancel" "取消" Input.ClosePanel);
+     declared parent Roles.DestructiveButton(Control "confirm" "删除"Destructive Input.Confirm
+      (if State.layer_pending layer then Busy "正在删除"else
        domain_availability(Selvedge.Browser.Session.Authoring.command_availability s command)))]])%list
   |_=>[]end in
   let content:=match State.layer_panel layer with

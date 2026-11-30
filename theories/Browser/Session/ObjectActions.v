@@ -38,9 +38,18 @@ Definition singleton {A} (value:option A) := match value with Some value=>[value
 Definition confirmation_destination subject := match subject with
 |ProjectActions _=>Projects |CardActions _=>Board |GraphActions _=>Graphs
 |TaskActions task=>Conversation task end.
-Definition from_decision subject value :=
+Definition confirmation_caption snapshot subject (caption:string) :=
+ let name:=match subject with
+ |ProjectActions id=>option_map Read.project_name(Read.find_project id snapshot)
+ |CardActions id=>option_map Read.card_title(Read.find_card id snapshot)
+ |GraphActions id=>option_map Read.graph_name(Read.find_graph id snapshot)
+ |TaskActions id=>option_map Read.task_title(Read.find_task id snapshot)
+ end in
+ match name with Some name=>(caption++"「"++name++"」")%string|None=>caption end.
+Definition from_decision label_confirmation subject value :=
  native (Decisions.decision_key value) (Decisions.decision_label value)
-  (option_map (fun caption=>(caption,confirmation_destination subject))(Decisions.decision_confirmation value))
+  (option_map (fun caption=>(label_confirmation caption,confirmation_destination subject))
+    (Decisions.decision_confirmation value))
   (Decisions.decision_proposal value).
 Definition add_to_board_key := "board/add".
 Definition open_board_card_key := "board/card".
@@ -58,7 +67,8 @@ Definition task_board_action snapshot task :=
  end.
 Definition declarations snapshot clock subject :=
  if Decisions.subject_exists snapshot subject then
- let commands := flat_map (fun value=>singleton(from_decision subject value))(Decisions.decisions snapshot clock subject) in
+ let commands := flat_map (fun value=>singleton(from_decision (confirmation_caption snapshot subject) subject value))
+   (Decisions.decisions snapshot clock subject) in
  match subject with
  |TaskActions id=>local "compact" "压缩上下文"(Editor(Compact id))::
   (commands++[local "side" "侧边对话"(SideConversation id)])
@@ -140,7 +150,7 @@ Definition resolve snapshot s subject key :=
  option_map(observe s)declared.
 
 Definition observed_decision state task value :=
- option_map (observe state) (from_decision (TaskActions task) value).
+ option_map (observe state) (from_decision (fun caption=>caption) (TaskActions task) value).
 Definition return_action snapshot state task :=
  bind (Decisions.return_decision snapshot task) (observed_decision state task).
 Definition approval_action state task operation allow :=

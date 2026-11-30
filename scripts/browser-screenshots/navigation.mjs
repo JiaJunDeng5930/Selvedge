@@ -214,7 +214,7 @@ async function captureNavigation(page, viewport, { parent, nested }) {
   await closeDialog(page, editor);
 
   if (!compact) {
-    await button(page, 'Collapse Task sidebar').click();
+    await button(page, '收起对话侧栏').click();
     await button(page, 'Expand Task sidebar').waitFor();
     await captureState(page, 'desktop-collapsed', viewport);
   }
@@ -260,7 +260,7 @@ async function captureSidebarBreakpoint(fixture) {
   });
   await withPage(fixture, size(upper), async page => {
     await captureBreakpointState(page, `edge-${upper}-base`);
-    await button(page, 'Collapse Task sidebar').click();
+    await button(page, '收起对话侧栏').click();
     await button(page, 'Expand Task sidebar').waitFor();
     await captureBreakpointState(page, `edge-${upper}-collapsed`);
 
@@ -268,7 +268,7 @@ async function captureSidebarBreakpoint(fixture) {
     await taskTree(page).waitFor();
     const draft = page.getByRole('combobox', { name: 'Task', exact: true });
     await draft.fill(crossingDraft);
-    await button(page, 'Collapse Task sidebar').click();
+    await button(page, '收起对话侧栏').click();
     await button(page, 'Expand Task sidebar').waitFor();
     await setViewport(page, size(lower));
     const launcher = button(page, 'Open Task list');

@@ -19,6 +19,10 @@ main:has(> [data-semantic-key="workspace-browse-heading"]) {
   flex: 1 1 min(8rem, 100%) !important;
   overflow-wrap: anywhere;
 }
+main:has(> [data-page-region="task-graph-entries"]) > [data-semantic-key="workspace-browse-heading"]
+  > [data-page-region="collection-title"] {
+  min-inline-size: max-content !important;
+}
 
 [data-semantic-key="workspace-browse-heading"] > :is([data-page-region="project-actions"], [data-page-region="collection-actions"], [data-board-group]) {
   display: flex !important;

@@ -44,8 +44,14 @@ export class AudioRuntime {
   }
   microphone() {
     // DEFENSE: Browsers omit mediaDevices when a remote Selvedge page is served over an insecure HTTP origin.
-    if (!this.mediaDevices?.getUserMedia) throw new Error('Microphone access requires HTTPS or localhost');
-    return this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    if (!this.mediaDevices?.getUserMedia) throw new Error('此页面无法使用麦克风。请通过 HTTPS 或本机地址打开 Selvedge。');
+    return this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).catch(error => {
+      // DEFENSE: The browser can reject an explicit microphone request before returning a stream.
+      if (error.name === 'NotAllowedError') throw new Error('麦克风权限未开启。请在浏览器的网站设置中允许使用麦克风后重试。');
+      if (error.name === 'NotFoundError') throw new Error('没有找到麦克风。请连接麦克风后重试。');
+      if (error.name === 'NotReadableError') throw new Error('无法读取麦克风。请检查系统权限和麦克风是否可用。');
+      throw error;
+    });
   }
   async record(effect) {
     const entry = this.entry(effect.ticket);
@@ -106,9 +112,11 @@ export class AudioRuntime {
   async create(effect) {
     const entry = this.entry(effect.ticket);
     try {
+      entry.stream = await this.microphone();
+      if (!this.current(entry)) { this.stopTracks(entry); return; }
+      for (const track of entry.stream.getAudioTracks()) track.enabled = false;
       const task = await this.createTask(effect.command, entry.controller.signal);
       if (!this.current(entry)) return;
-      this.resources.delete(entry.ticket);
       this.observe('TaskCreated', { ticket: effect.ticket, task: BigInt(task) });
     } catch (error) {
       // DEFENSE: Task creation uses the ordinary command boundary and can reject the selected model or workspace.
@@ -116,10 +124,10 @@ export class AudioRuntime {
     }
   }
   async connect(effect) {
-    const entry = this.entry(effect.ticket);
+    const entry = this.resources.get(effect.ticket) ?? this.entry(effect.ticket);
     entry.timer = setTimeout(() => this.fail(entry, new Error('Voice connection timed out')), this.limits.connect_timeout_ms);
     try {
-      entry.stream = await this.microphone();
+      entry.stream ??= await this.microphone();
       if (!this.current(entry)) { this.stopTracks(entry); return; }
       for (const track of entry.stream.getAudioTracks()) track.enabled = false;
       entry.peer = new this.RTCPeerConnection();

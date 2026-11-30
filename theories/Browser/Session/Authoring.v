@@ -317,6 +317,10 @@ Definition adopt_navigation snapshot decision:=
  |Navigation.EnsureDraft owner=>keep(reopen_draft snapshot owner state)
  |Navigation.CancelEditor owner=>discard_editor owner state
  |Navigation.Issue command purpose=>issue command purpose state
+ |Navigation.PushHistoryResult task index trigger=>changed state[emit "push_history_result"
+   [("task_id",number task);("message_index",match index with Some id=>number id|None=>JNull end);
+    ("trigger",JString trigger)]]
+ |Navigation.LeaveHistoryResult=>changed state[emit "leave_history_result"[]]
  |Navigation.FollowTaskLatest task=>match find(fun view=>N.eqb task(NavigationIdentity.task_view_task view))(Navigation.visible_task_views state)with
    |Some view=>changed state[emit "follow_latest"[("key",JString(NavigationIdentity.task_view_key view "timeline"))]]|None=>keep state end
  |Navigation.LocateHistoryMessage task index query=>locate_history_message snapshot task index query state end))

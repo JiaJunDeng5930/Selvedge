@@ -45,17 +45,17 @@ test('the Task model picker switches between its model list and effort control a
   await page.reload();
   await page.getByRole('navigation', { name: 'Global navigation', exact: true }).waitFor();
   const trigger = page.getByRole('button', { name: /^Model:/ });
-  const picker = page.getByRole('dialog', { name: 'Model', exact: true });
+  const picker = page.getByRole('dialog', { name: '模型', exact: true });
   const draft = page.getByRole('combobox', { name: 'Task', exact: true });
   await draft.fill('Keep this draft while choosing a model.');
-  const search = picker.getByRole('searchbox', { name: 'Search models' });
+  const search = picker.getByRole('searchbox', { name: '搜索模型' });
   const model = name => picker.getByRole('menuitemradio', { name, exact: true });
   const catalogBox = picker.locator('[data-semantic-key="model-picker-models"]');
-  const summary = picker.getByRole('button', { name: /^Choose model:/ });
-  const effort = picker.getByRole('slider', { name: 'Reasoning effort' });
+  const summary = picker.getByRole('button', { name: /^选择模型 ·/ });
+  const effort = picker.getByRole('slider', { name: '推理强度' });
   const waitForClearTitle = () => page.waitForFunction(() => {
     const heading = document.querySelector('[data-semantic-key="creation/title"]');
-    const menu = document.querySelector('dialog[aria-label="Model"][open]')?.getBoundingClientRect();
+    const menu = document.querySelector('dialog[aria-label="模型"][open]')?.getBoundingClientRect();
     if (!heading || !menu) return false;
     const title = document.createRange();
     title.selectNodeContents(heading);
@@ -83,7 +83,7 @@ test('the Task model picker switches between its model list and effort control a
   await model('image-fixture').click();
   await summary.waitFor();
   await effort.waitFor();
-  assert.equal(await effort.getAttribute('aria-valuetext'), 'Default');
+  assert.equal(await effort.getAttribute('aria-valuetext'), '默认');
   assert.equal(await effort.getAttribute('max'), '5');
 
   for (const [width, height] of [[1280, 900], [760, 390], [320, 760], [390, 760]]) {
@@ -92,7 +92,7 @@ test('the Task model picker switches between its model list and effort control a
     await catalogBox.waitFor({ state: 'hidden' });
     const portrait = height > width;
     await page.waitForFunction(portrait => {
-      const box = document.querySelector('dialog[aria-label="Model"][open]')?.getBoundingClientRect();
+      const box = document.querySelector('dialog[aria-label="模型"][open]')?.getBoundingClientRect();
       return box && box.left >= 0 && box.right <= innerWidth + 1 && box.top >= 0 &&
         box.height < 190 && (portrait
           ? box.width > innerWidth - 36 && innerHeight - box.bottom < 24
@@ -114,9 +114,9 @@ test('the Task model picker switches between its model list and effort control a
   await page.mouse.down();
   await page.mouse.move(bounds.x + 15, y, { steps: 5 });
   await page.waitForFunction(() =>
-    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === 'Default');
+    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === '默认');
   await page.mouse.up();
-  await summary.getByText('Default', { exact: true }).waitFor();
+  await summary.getByText('默认', { exact: true }).waitFor();
 
   await summary.click();
   await catalogBox.waitFor();
@@ -129,7 +129,7 @@ test('the Task model picker switches between its model list and effort control a
   assert.deepEqual(await search.boundingBox(), searchBeforeScroll, 'The search stays above the scrolling list');
   await picker.getByRole('button', { name: 'Back to reasoning effort' }).click();
   await summary.waitFor();
-  assert.equal(await effort.getAttribute('aria-valuetext'), 'Default');
+  assert.equal(await effort.getAttribute('aria-valuetext'), '默认');
   await summary.click();
   await search.fill('model-fixture-12');
   await model('model-fixture-1').waitFor({ state: 'hidden' });

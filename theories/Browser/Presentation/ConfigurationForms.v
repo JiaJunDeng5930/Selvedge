@@ -203,7 +203,7 @@ Definition relay_form parent source enabled : list (node Input.input) :=
  [input parent "relay-url" "中继网址" (Common.get source "relay_url") enabled
     (fun raw => assign ["remote"] (if String.eqb raw "" then JBool false else JObject [("relay_url", JString raw)]));
   description parent "relay-help"
-    "填写中继的 HTTPS 源地址。留空可移除中继。重启服务后，用 remote 命令配对控制设备。"].
+    "填写中继的 HTTPS 源地址，例如 https://relay.example.com。留空可移除中继。重启服务后，用 remote 命令配对控制设备。"].
 
 Definition cloud_form parent saved source view enabled : list (node Input.input) :=
  let path := ["cloud"] in
@@ -281,11 +281,42 @@ Definition targets_form parent source enabled : list (node Input.input) :=
   ++ [button parent "add-value" "添加配置项" enabled
        (assign path (JArray (targets ++ [JObject [("profile", JString "")]])))])%list.
 
+Definition receiver_form parent source enabled :=
+ let commit:=assign ["execution_receiver"] in
+ let open_form:=match source with JObject _=>true|_=>false end in
+ if open_form then
+  [description parent "receiver-help" "证书、私钥、令牌和回执目录均使用接收器所在机器上的绝对路径。";
+   text_field parent "host" "监听地址" source enabled commit;
+   optional_field parent "port" "端口" source enabled optional_number commit;
+   text_field parent "cert_file" "TLS 证书文件" source enabled commit;
+   text_field parent "key_file" "TLS 私钥文件" source enabled commit;
+   text_field parent "token_file" "访问令牌文件" source enabled commit;
+   optional_field parent "receipt_home" "回执目录（可选）" source enabled empty_text commit;
+   list_member parent "mcp_servers" "导出的 MCP 服务器" "服务器名称" (JString "") source enabled JString commit;
+   button parent "disable-receiver" "关闭接收器" enabled (commit (JBool false))]
+ else [description parent "receiver-disabled" "接收器已关闭。启用时需填写本机的监听地址、端口和身份验证文件。";
+       button parent "enable-receiver" "配置接收器" enabled (commit (JObject [("mcp_servers",JArray [])]))].
+
+Definition shared_mcp_form parent source enabled :=
+ let entries:=Common.items source in
+ let commit:=fun entries=>assign ["shared_mcp"] (JArray entries) in
+ (description parent "shared-mcp-help" "填写连接列表中的执行环境标识，以及该环境导出的服务器名称。" ::
+  map (fun '(index,value)=>
+   let save:=fun next=>commit (replace_at index next entries) in
+   field_row parent ("shared-mcp/"++index_label index) (fun row=>[
+    text_field row "name" "本地名称" value enabled save;
+    text_field row "environment" "执行环境标识" value enabled save;
+    text_field row "server" "远程服务器名称" value enabled save;
+    button row "remove" "移除此服务器" enabled (commit (remove_at index entries))])) (indexed entries) ++
+  [button parent "add-shared-mcp" "添加远程 MCP 服务器" enabled (commit (entries++[JObject []]))])%list.
+
 Definition structured_form path parent saved source view enabled : list (node Input.input) :=
  match path with
  | ["chatgpt"] => account_form parent saved source view enabled
  | ["remote"] => relay_form parent source enabled
  | ["cloud"] => cloud_form parent saved source view enabled
+ | ["execution_receiver"] => receiver_form parent source enabled
+ | ["shared_mcp"] => shared_mcp_form parent source enabled
  | ["compaction"; "targets"] => targets_form parent source enabled
  | _ => [value_list parent "paths" "文件和目录" "路径" (JString "")
            (Common.items source) enabled JString (assign path)]

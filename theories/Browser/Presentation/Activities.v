@@ -258,7 +258,7 @@ Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
     |_=>let label:=value_or "Choose model"(selected_label decision)in
       let effort_label:=match effort with Some decision=>selected_label decision|None=>None end in
       [Node switch_key "model-picker-summary" label Roles.Button
-        (Activate(secondary "model-picker-summary" ("Choose model: "++label++
+        (Activate(secondary "model-picker-summary" ("选择模型 · "++label++
           (match effort_label with Some text=>", "++text|None=>""end))
           (Input.ActivityFocus occurrence e(Some(UX.decision_subject decision)))))
         (information switch_key "model-name" Information.OptionLabel label::
@@ -266,26 +266,26 @@ Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
     end
   |None=>[settings]end
   else match effort with Some _=>
-    [Node switch_key "model-picker-back" "Back to reasoning effort" Roles.Button
-      (Activate(secondary "model-picker-back" "Back to reasoning effort"(Input.ActivityFocus occurrence e None))) []]
+    [Node switch_key "model-picker-back" "返回推理强度" Roles.Button
+      (Activate(secondary "model-picker-back" "返回推理强度"(Input.ActivityFocus occurrence e None))) []]
   |None=>[]end in
  let pending:=UX.action_pending(Observation.action_unit_for s e)in
  let models:=if summary then [] else match root with
   |None=>[]
   |Some decision=>
     let search:=if negb(String.eqb query "") || Nat.leb 6 (List.length(UX.decision_alternatives decision)) then
-      [Node(part parent "search")"search" "Search models"Roles.Field
+      [Node(part parent "search")"search" "搜索模型"Roles.Field
         (SearchChoices query(fun value=>option_map(Input.ActivitySearch occurrence)(as_string value)))[]]else[] in
     (search++[region parent "model-picker-models" "" Roles.Section [decision_node pending false occurrence parent query None decision]])%list
   end in
  let effort_controls:=if catalog then [] else match effort with
-   |Some decision=>[Node(part parent "model-picker-effort")"model-picker-effort" "Reasoning effort" Roles.Field
+   |Some decision=>[Node(part parent "model-picker-effort")"model-picker-effort" "推理强度" Roles.Field
       (EffortRange(map(fun alternative=>(UX.alternative_selected alternative,candidate_control pending occurrence decision alternative))
          (UX.decision_alternatives decision)))[]]
    |None=>[]end in
  let content:=(models++effort_controls++(if summary then [] else [settings]))%list in
- Node parent "model-picker" "Model" Roles.Dialog(ActivityGroup e activity Act.PrincipalView behavior)
-  ([dialog_header parent [region parent "model-picker-header" "" Roles.Toolbar (nav++[title parent "Model"]++close)%list]]++
+ Node parent "model-picker" "模型" Roles.Dialog(ActivityGroup e activity Act.PrincipalView behavior)
+  ([dialog_header parent [region parent "model-picker-header" "" Roles.Toolbar (nav++[title parent "模型"]++close)%list]]++
    match content with []=>[]|_=>[dialog_body parent content]end)%list.
 Fixpoint relation_nodes {e} snapshot (s:State.state) occurrence parent query request
  (activity:Act.activity e)(view:Act.view e)(relation:Act.relation e):list(node Input.input):=
@@ -510,7 +510,7 @@ Definition activity_view snapshot (s:State.state) e request occurrence source_ex
     |_=>[]end) ++ flat_map(relation_nodes snapshot s occurrence parent query request activity view)
     (filter terminal relations))%list in
   let body:=((if Observation.search_required activity view then
-     [Node(part parent "search")"search" "Search models"Roles.Field
+     [Node(part parent "search")"search" "搜索模型"Roles.Field
       (SearchChoices query(fun value=>option_map(Input.ActivitySearch occurrence)(as_string value)))[]]else[])++
     activity_fields snapshot s occurrence parent activity++
     flat_map(relation_nodes snapshot s occurrence parent query request activity view)(filter(fun relation=>negb(terminal relation))relations)++

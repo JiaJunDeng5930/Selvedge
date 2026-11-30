@@ -3,7 +3,7 @@ From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Features Require Domain BoardFacts Titles.
 From Selvedge.Kernel Require Domain.
-From Selvedge.Browser.Session Require Services.
+From Selvedge.Browser.Session Require Services Speech.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Context SkillMention.
 From Selvedge.Browser.Session Require Import Input.
@@ -287,7 +287,11 @@ Definition composer_view snapshot (s:Session.state) e parent :=
   |[]=>[]|items=>[region parent "attachments" "Attachments" Roles.Section items]end in
  let tools:=composer_tools snapshot s e parent in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
-  (attachments++[assessment_nodes parent assessment]++skill_nodes snapshot s e parent)%list
+  (attachments++[assessment_nodes parent assessment]++skill_nodes snapshot s e parent++
+   (let notice:=Speech.notice(Session.speech_state s) in
+    if String.eqb notice "" then [] else
+      [region parent "speech-notice" "语音提示" Roles.Alert
+        [information parent "speech-message" Information.Status notice]]))%list
   [ServiceControls.file_picker e parent s "Attach files";
    ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent(Session.speech_state s)]
   tools assessment commit feedback)end.

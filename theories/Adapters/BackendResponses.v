@@ -99,10 +99,15 @@ Definition step (event : json) (state : response_stream) : response_stream * str
     (state,if String.eqb (str (get event "response") "status") "completed" then terminal_action event state
       else StreamFailure "Terminal model response is not completed" false)
   else if existsb (String.eqb kind) ["error";"response.failed";"response.incomplete"] then
-    (state,StreamFailure ("Model stream ended with " ++ kind)
+    let problem:=if String.eqb kind "error" then event else get (get event "response") "error" in
+    let code:=str problem "code" in
+    let message:=if existsb (fun prefix=>String.prefix prefix code) ["invalid_image";"image_";"unsupported_image"]
+      then "模型未能读取图片。请尝试将图片另存为 PNG 或 JPEG 后重新上传。"
+      else if String.eqb kind "response.incomplete" then "模型回复没有完成。你可以继续对话或重新发送。"
+      else "模型未能完成回复。请重试。如果只有带图的消息失败，请另存并重新上传图片。" in
+    (state,StreamFailure message
       (negb state.(output_started) && negb (String.eqb kind "response.incomplete") &&
-       String.eqb (str (if String.eqb kind "error" then event else get (get event "response") "error") "code")
-         "context_length_exceeded"))
+       String.eqb code "context_length_exceeded"))
   else (state,Continue).
 Definition stream_step source :=
   let '(state,action) := step (get source "event") (decode_stream (get source "state")) in

@@ -32,6 +32,9 @@ Definition decode_runtime value:option Input.input:=
    Some(if String.eqb(text "code"(value_or JNull(field "error" body)))"command_not_submitted"
      then Input.Completed ticket(inr body)else Input.CompletionUnknown ticket reason)
  |"native_failed"=>option_map Input.NativeFailed(string_field "error" value)
+ |"browser_history_back"=>Some Input.ReturnToHistorySearch
+ |"browser_history_forward"=>task<-natural_field "task_id" value;;trigger<-string_field "trigger" value;;
+   Some(Input.OpenHistoryResult task (natural_field "message_index" value) trigger)
  |"directories_completed"=>ticket<-natural_field "ticket" value;;outcome<-Services.decode_outcome(fun value=>Some value)value;;Some(Input.DirectoriesCompleted ticket outcome)
  |"skill_catalog"=>ticket<-natural_field "ticket" value;;catalog<-field "skills" value;;Some(Input.SkillsLoaded ticket(inr catalog))
  |"skills_loaded"|"skill_catalog_loaded"=>ticket<-natural_field "ticket" value;;catalog<-field "value" value;;Some(Input.SkillsLoaded ticket(inr catalog))

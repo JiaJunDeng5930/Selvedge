@@ -311,7 +311,7 @@ test('conversation rows keep one resting dot and identify execution that needs a
   const disclosure = activity.getByRole('button', { name: '执行错误', exact: true });
   await disclosure.waitFor();
   if (await activity.getAttribute('data-expanded') === 'false') await disclosure.click();
-  await activity.getByText('Model stream ended with response.failed', { exact: true }).waitFor();
+  await activity.getByText('模型未能完成回复。请重试。如果只有带图的消息失败，请另存并重新上传图片。', { exact: true }).waitFor();
   assert.equal(await activity.getByText('执行错误', { exact: true }).count(), 1);
 
   const { task_id: approvalTask } = await command({ op: 'create', profile, message: 'Wait for approval.',

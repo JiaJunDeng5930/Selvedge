@@ -218,9 +218,10 @@ Definition desktop_task_navigation snapshot s :=
     [declared "/global-navigation" (Roles.NavigationEntry false)
       (secondary home_key home_label(Input.Navigate home_route));
      declared(part "/navigation" "header") Roles.Button
-      (secondary "toggle" "Collapse Task sidebar"(Input.TaskListVisible false))];
-   work_picker snapshot s "/work-tabs" "work/overview"]++
-   work_destinations s (rename_work s)++[
+      (secondary "toggle" "收起对话侧栏"(Input.TaskListVisible false))];
+   region "/navigation" "work-scope-controls" "对话范围" Roles.NavigationHeader
+     (work_picker snapshot s "/work-tabs" "work/overview"::rename_work s)]++
+   work_destinations s []++[
    task_collection snapshot s;
    global_navigation s])%list.
 Definition work_overview snapshot s parent :=
@@ -259,7 +260,7 @@ Definition compact_header snapshot s :=
    (if SessionNavigation.expanded_for false s then [] else
      [new_task "/compact-header" (fun selected=>Roles.GlobalNavigationEntry selected true)
        (State.location(State.navigation_state s))]) ++
-   [declared "/compact-header" Roles.Button(secondary "tasks" (if SessionNavigation.expanded_for false s then "Back to conversation"else"Open Task list")(Input.NavigationExpanded(negb(SessionNavigation.expanded_for false s))))])%list.
+   [declared "/compact-header" Roles.Button(secondary "tasks" (if SessionNavigation.expanded_for false s then "返回对话"else"Open Task list")(Input.NavigationExpanded(negb(SessionNavigation.expanded_for false s))))])%list.
 Definition navigation_base snapshot s capacity :=
  let expanded:=SessionNavigation.expanded_for(navigation_beside_content capacity)s in
  if navigation_beside_content capacity then

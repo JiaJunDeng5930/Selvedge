@@ -18,14 +18,16 @@ Proof. intros; unfold Search.title_hits; rewrite H; reflexivity. Qed.
 (* Counting happens before visibility filtering: the returned offset addresses
    the committed history, rather than a list of searchable messages. *)
 Theorem every_original_record_advances_the_position : forall query summary index before hits message newer,
- fst (fst (Search.scan_message query summary (index,before,hits) (message,newer))) = N.succ index.
+ fst (fst (Search.scan_message query (Search.lower query) summary (index,before,hits)
+   (Search.searchable_message message,newer))) = N.succ index.
 Proof.
  intros; unfold Search.scan_message.
- destruct (Search.readable message) as [[role text]|]; reflexivity.
+ destruct (Search.searchable_message message) as [[[role text] prefix]|]; reflexivity.
 Qed.
 
 Theorem hidden_context_keeps_the_original_position : forall query summary index before hits change newer,
- Search.scan_message query summary (index,before,hits) (ContextObservation change,newer) =
+ Search.scan_message query (Search.lower query) summary (index,before,hits)
+  (Search.searchable_message (ContextObservation change),newer) =
  (N.succ index,before,hits).
 Proof. reflexivity. Qed.
 
@@ -33,15 +35,16 @@ Theorem a_matching_visible_record_has_its_original_position : forall query summa
  Search.readable message = Some (role,text) ->
  Search.contains (Search.lower query) (Search.lower text) = true ->
  exists hit,
- Search.scan_message query summary (index,before,hits) (message,newer) =
-   (N.succ index,Search.take_text 180 text,hit :: hits) /\
+ Search.scan_message query (Search.lower query) summary (index,before,hits)
+  (Search.searchable_message message,newer) =
+   (N.succ index,Search.context_prefix 180 text,hit :: hits) /\
  field "task" hit = Some summary /\
  JsonObjects.equivalent hit
    (JObject [("task",summary);("message_index",number index);("role",JString role);
      ("snippet",JString (Search.snippet query text));
      ("before",JString before);("after",JString newer)]) = true.
 Proof.
- intros; unfold Search.scan_message; rewrite H, H0.
+ intros; unfold Search.scan_message, Search.searchable_message; rewrite H; cbn [option_map]; rewrite H0.
  eexists; split; [reflexivity|]. split; [reflexivity|apply equivalent_is_reflexive].
 Qed.
 

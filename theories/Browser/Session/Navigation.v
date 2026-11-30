@@ -21,7 +21,8 @@ Open Scope string_scope.
 Inductive effect := Attend (target:string) | EnsureDraft (owner:editor)
 | CancelEditor (owner:editor)
 | Issue (command:State.public_command)(purpose:State.pending_purpose)
-| LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N).
+| LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N)
+| PushHistoryResult(task:N)(index:option N)(trigger:string) | LeaveHistoryResult.
 Record result := Result {
  result_state:State.state;
  result_effects:list effect;
@@ -299,6 +300,10 @@ Definition begin_side snapshot task trigger state:=
 Definition side_message_target task:=NavigationIdentity.message_key(SideTask task).
 Definition open_side_window task trigger state:=
  let state:=new_visit task state in
+ let navigation:=State.navigation_state state in
+ let layers:=filter (fun layer=>match State.layer_panel layer with
+   |State.InformationPanel(State.TaskDetails _)=>false|_=>true end)(State.layers navigation) in
+ let state:=State.with_navigation(set State.layers(fun _=>layers)navigation)state in
  let opened:=open_panel(State.SideConversationPanel task)trigger state in
  changed(result_state opened)[EnsureDraft(Message task);Attend(side_message_target task)].
 Definition show_side snapshot task trigger state:=
@@ -339,12 +344,13 @@ Definition open_history_result snapshot task index trigger state:=
    match result_error visited with Some _=>visited|None=>
      let origin:=State.SearchOrigin(State.active_work navigation)trigger None in
      let state:=set_search_return(Some origin)(result_state visited)in
+     let effects:=List.app(result_effects visited)[PushHistoryResult task index trigger] in
      match index with
-     |None=>changed state(result_effects visited)
+     |None=>changed state effects
      |Some message=>
        let query:=Search.lower(Search.trim(State.keyword(search_state state)))in
        changed(store_reader(set State.reader_position(fun _=>State.ReadingHistory)(reader_for state task))state)
-         (List.app(result_effects visited)[LocateHistoryMessage task message query])
+         (List.app effects [LocateHistoryMessage task message query])
      end
    end
  |_=>keep state end.
@@ -358,7 +364,7 @@ Definition return_to_history_search snapshot state:=
    let state:=if work_available snapshot work then
      State.with_navigation(select_scope work navigation)state else state in
    let returned:=visit snapshot HistorySearch state in
-   set result_effects(fun _=>[Attend(State.search_origin_hit origin)])returned
+   set result_effects(fun _=>[LeaveHistoryResult;Attend(State.search_origin_hit origin)])returned
  |_,_=>keep state end.
 (** DEFENSE: a scroll observer can finish after its task viewport was closed
     or revisited; only its still-visible visit owns the reading choice. *)

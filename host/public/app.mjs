@@ -1007,7 +1007,7 @@ function renderCode(entry, decision) {
     }
   }
   for (const effect of decision.effects) {
-    if (effect.type === 'clipboard') navigator.clipboard.writeText(effect.text).then(
+    if (effect.type === 'clipboard') copyText(effect.text).then(
       () => { if (codeBlocks.get(entry.key) === entry) codeStep(entry, { type: 'copied', ticket: effect.ticket, ok: true }); },
       () => { if (codeBlocks.get(entry.key) === entry) codeStep(entry, { type: 'copied', ticket: effect.ticket, ok: false }); });
     else if (effect.type === 'expiry') {
@@ -1902,6 +1902,18 @@ async function execute(effect) {
       retryFocus();
       return;
     }
+    case 'push_history_result': {
+      const entry = { selvedgeSearchResult: { namespace, task_id: effect.task_id,
+        message_index: effect.message_index, trigger: effect.trigger } };
+      if (history.state?.selvedgeSearchResult?.namespace !== namespace) {
+        history.pushState(entry, '');
+      } else history.replaceState(entry, '');
+      return;
+    }
+    case 'leave_history_result': {
+      if (history.state?.selvedgeSearchResult?.namespace === namespace) history.back();
+      return;
+    }
     case 'follow_latest': {
       const node = renderer.resolveTarget(effect.key, { modal: false });
       if (node) { retireHistoryLocation(node); readingStep(node.dataset.key, node, 'follow'); }
@@ -1974,7 +1986,7 @@ async function execute(effect) {
     }
     case 'interactive_clipboard': {
       let ok = true, message = '';
-      try { await navigator.clipboard.writeText(effect.text); }
+      try { await copyText(effect.text); }
       catch (error) {
         // DEFENSE: Clipboard permission and browser activation requirements can reject a declared copy effect.
         ok = false; message = error.message;
@@ -2007,6 +2019,12 @@ function selectionChanged() {
   dispatch({ ...renderer.input(record, binding.action), gesture: 'selection', value: selection });
 }
 document.addEventListener('selectionchange', selectionChanged);
+
+window.addEventListener('popstate', event => {
+  const result = event.state?.selvedgeSearchResult;
+  if (result?.namespace === publication.namespace) dispatch({ ...result, type: 'browser_history_forward' });
+  else dispatch({ type: 'browser_history_back' });
+});
 
 window.addEventListener('pageshow', event => {
   if (event.persisted) dispatch({ type: 'connect' });

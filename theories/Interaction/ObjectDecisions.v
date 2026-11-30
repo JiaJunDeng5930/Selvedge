@@ -55,7 +55,7 @@ Definition decisions snapshot clock subject :=
  |ProjectActions id=>[confirmed "delete" "删除项目" (G.Cmd_delete_project(G.Build_delete_project id))]
  |CardActions id=>match Read.find_card id snapshot with
   |Some card=>card_decisions snapshot clock card|None=>[] end
- |GraphActions id=>[confirmed "delete" "Delete task graph" (G.Cmd_delete_task_graph(G.Build_delete_task_graph id))]
+ |GraphActions id=>[confirmed "delete" "删除对话转发" (G.Cmd_delete_task_graph(G.Build_delete_task_graph id))]
  end else [].
 
 Definition return_decision snapshot task :=
@@ -66,10 +66,10 @@ Definition approval_decision task operation (allow:bool) :=
  let decision : denote(KEnum "allow" ["deny"]) := if allow then exist _ "allow"(or_introl eq_refl)
   else exist _ "deny"(or_intror(or_introl eq_refl)) in
  immediate ((if allow then "approve/" else "deny/")++show_natural operation)%string
-   (if allow then "Approve once" else "Deny")
+   (if allow then "批准一次" else "拒绝")
    (G.Cmd_review_approval(G.Build_review_approval task operation decision None)).
 Definition cancellation_decision task operation :=
- immediate ("cancel/"++show_natural operation)%string "Cancel tool call"
+ immediate ("cancel/"++show_natural operation)%string "取消工具调用"
    (G.Cmd_cancel_operation(G.Build_cancel_operation task operation)).
 Definition worktree_retry_decision snapshot task :=
  value<-Read.task_workspace task snapshot;;

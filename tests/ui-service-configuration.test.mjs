@@ -62,7 +62,7 @@ test('Settings applies configuration edits and shows their saved values after re
   await configureRelay.click();
   await relayUrl.fill('http://invalid.example');
   await relayEditor.getByRole('button', { name: '保存', exact: true }).click();
-  await relayEditor.getByRole('status').filter({ hasText: 'HTTPS origin' }).waitFor();
+  await relayEditor.getByRole('status').filter({ hasText: '请输入 HTTPS 中继源地址' }).waitFor();
   assert.equal(await relayUrl.inputValue(), 'http://invalid.example');
   await relayEditor.getByRole('button', { name: '放弃更改', exact: true }).click();
   await relayEditor.waitFor({ state: 'hidden' });

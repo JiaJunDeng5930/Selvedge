@@ -63,6 +63,16 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
   flex-basis: auto !important;
 }
 
+@media (max-width: 27rem) {
+  [data-surface-role="compact-header"] > [data-surface-role="compact-work-scope"] > svg:first-child {
+    display: none;
+  }
+  [data-surface-role="compact-header"] > button:not([data-surface-role="compact-work-scope"]) {
+    min-inline-size: min(3rem, 16vw) !important;
+    padding-inline: .25rem !important;
+  }
+}
+
 [data-surface-role="compact-header"] > [data-surface-role="compact-work-scope"][aria-expanded="true"] {
   --control-rest-background: var(--selvedge-selection) !important;
 }

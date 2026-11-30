@@ -29,7 +29,7 @@ Module Experience := Selvedge.Interaction.Experience.Observation.
 
 Definition speech_button parent id label (enabled:bool) event :=
  declared parent Roles.Button(Control("speech/"++id)label Secondary(Input.SpeechInput event)
-  (if enabled then Available else Unavailable "Audio is busy")).
+  (if enabled then Available else Unavailable "音频功能正在使用中")).
 Definition speech_status parent text:node Input.input:=information parent "speech/status" Information.Status text.
 Definition can_begin_voice speech realtime:=Speech.free speech&&match Speech.eligible realtime speech with Some _=>true|None=>false end.
 Definition speech_controls s e revision parent (speech:Speech.speech) :=
@@ -40,32 +40,32 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
    declared parent(if selected then Roles.SelectedButton else Roles.Button)
     (Control(String.append "speech/connection/"(Speech.connection_id connection))(Speech.connection_label connection)Secondary
       (Input.SpeechInput(Speech.Select(Speech.connection_id connection)))
-      (if free&&(Speech.asr connection||Speech.voice connection)then Available else Unavailable "The audio connection is unavailable")))values end in
+      (if free&&(Speech.asr connection||Speech.voice connection)then Available else Unavailable "音频连接暂不可用")))values end in
  let cancel label:=speech_button parent "cancel"label true Speech.Cancel in
  let activity:=match Speech.current speech with
- |Speech.Idle=>List.app[speech_button parent "dictate" "Dictate"(can_begin_voice speech false)(Speech.BeginDictation e revision)]
+ |Speech.Idle=>List.app[speech_button parent "dictate" "听写"(can_begin_voice speech false)(Speech.BeginDictation e revision)]
    (match e with
-    |Message task=>[speech_button parent "start-voice" "Start voice"(can_begin_voice speech true)(Speech.BeginVoice task)]
-    |NewTask _=>[declared parent Roles.Button(Control "speech/start-voice" "Start voice"Secondary(Input.BeginVoiceNew e)
+    |Message task=>[speech_button parent "start-voice" "开始语音对话"(can_begin_voice speech true)(Speech.BeginVoice task)]
+    |NewTask _=>[declared parent Roles.Button(Control "speech/start-voice" "开始语音对话"Secondary(Input.BeginVoiceNew e)
       (if can_begin_voice speech true then domain_availability(Authoring.new_voice_availability s e)
-       else Unavailable "Select a connection with live voice"))]|_=>[]end)
- |Speech.Acquiring _ _ _=>[speech_status parent "Requesting microphone access…";cancel "Cancel"]
- |Speech.Recording _ _=>[speech_status parent "Recording…";speech_button parent "finish" "Finish dictation"true Speech.FinishDictation;cancel "Cancel"]
- |Speech.Transcribing _ _=>[speech_status parent "Transcribing…";cancel "Cancel"]
- |Speech.Retained _ transcript=>[read_only parent "speech/transcript" "Draft changed; transcript retained"transcript;
-   speech_button parent "insert" "Append to original draft"true Speech.InsertTranscript;
-   speech_button parent "dismiss" "Discard transcript"true Speech.DismissTranscript]
- |Speech.CreatingTask _ _ _ _=>[speech_status parent "Creating voice task…";cancel "Cancel voice"]
- |Speech.ConnectingVoice _ _=>[speech_status parent "Connecting voice…";cancel "Cancel voice"]
- |Speech.Voice _ _ input_muted output_muted=>[speech_status parent "Voice connected";
-   speech_button parent "microphone"(if input_muted then "Unmute microphone"else"Mute microphone")true Speech.ToggleInputMute;
-   speech_button parent "speaker"(if output_muted then "Unmute speaker"else"Mute speaker")true Speech.ToggleOutputMute;
-   speech_button parent "end" "End voice"true Speech.Cancel]end in
- region parent "speech-controls" "Speech input"Roles.Toolbar
+       else Unavailable "请选择支持实时语音的连接"))]|_=>[]end)
+ |Speech.Acquiring _ _ _=>[speech_status parent "正在请求麦克风权限…";cancel "取消"]
+ |Speech.Recording _ _=>[speech_status parent "正在录音…";speech_button parent "finish" "结束听写"true Speech.FinishDictation;cancel "取消"]
+ |Speech.Transcribing _ _=>[speech_status parent "正在转写…";cancel "取消"]
+ |Speech.Retained _ transcript=>[read_only parent "speech/transcript" "草稿有改动，已保留转写"transcript;
+   speech_button parent "insert" "追加到原草稿"true Speech.InsertTranscript;
+   speech_button parent "dismiss" "丢弃转写"true Speech.DismissTranscript]
+ |Speech.CreatingTask _ _ _ _=>[speech_status parent "正在准备麦克风和语音对话…";cancel "取消语音对话"]
+ |Speech.ConnectingVoice _ _=>[speech_status parent "正在连接语音…";cancel "取消语音对话"]
+ |Speech.Voice _ _ input_muted output_muted=>[speech_status parent "语音已连接";
+   speech_button parent "microphone"(if input_muted then "取消麦克风静音"else"麦克风静音")true Speech.ToggleInputMute;
+   speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
+   speech_button parent "end" "结束语音对话"true Speech.Cancel]end in
+ region parent "speech-controls" "语音输入"Roles.Toolbar
   (List.app choices(List.app activity(List.app
-   (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "Voice"(Speech.notice speech)])
-   (List.app(if String.eqb(Speech.live_text speech)""then[]else[read_only parent "speech-live" "Voice"(Speech.live_text speech)])
-    [speech_button parent "refresh" "Refresh audio connections"free Speech.Refresh])))).
+   (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
+   (List.app(if String.eqb(Speech.live_text speech)""then[]else[read_only parent "speech-live" "语音"(Speech.live_text speech)])
+    [speech_button parent "refresh" "刷新音频连接"free Speech.Refresh])))).
 Definition attachment_node e parent (file:Domain.attachment) :=
  let id:=Domain.attachment_id file in
  let key:=part parent("attachment/"++id)in
@@ -75,21 +75,21 @@ Definition attachment_node e parent (file:Domain.attachment) :=
       (Image("/api/board/attachments/"++id)(Domain.attachment_name file))[]]
    else [])++
   [information key "attachment-name" Information.OptionLabel (Domain.attachment_name file);
-  declared key Roles.Button(secondary "preview" "Preview"(Input.ServiceInput(Services.OpenPreview file(part key "preview"))));
-  declared key Roles.Button(secondary "download" "Download"(Input.ServiceInput(Services.Download file)));
-  declared key Roles.Button(secondary "remove" "Remove"(Input.RemoveAttachment e id))]).
+  declared key Roles.Button(secondary "preview" "预览"(Input.ServiceInput(Services.OpenPreview file(part key "preview"))));
+  declared key Roles.Button(secondary "download" "下载"(Input.ServiceInput(Services.Download file)));
+  declared key Roles.Button(secondary "remove" "移除"(Input.RemoveAttachment e id))]).
 Definition draft_files d :=match Draft.contents d with
 |Draft.NewTaskBody message _ _ _ _ _|Draft.MessageBody _ message _=>Draft.text_images message
 |Draft.CardBody _ _ card _ _ _=>Domain.draft_attachments card|_=>[]end.
 Definition upload_node (connected:bool) parent (upload:resource Services.upload_request Domain.attachment) :=match upload with
-|Resource.Loading ticket request=>Some(region parent("upload/"++show_natural ticket)"Uploading"Roles.Activity
- [read_only parent("upload/"++show_natural ticket++"/name")"Uploading"(file_name(Services.upload_file request));
-  declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"Cancel upload"(Input.ServiceInput(Services.CancelUpload ticket)))])
-|Resource.Failed ticket request reason=>Some(region parent("upload/"++show_natural ticket)"Upload failed"Roles.Alert
- [read_only parent("upload-error/"++show_natural ticket)"Upload failed"reason;
-  declared parent Roles.Button(Control("retry-upload/"++show_natural ticket)"Retry upload" Secondary
-    (Input.ServiceInput(Services.RetryUpload ticket))(if connected then Available else Unavailable "Reconnect to retry the upload"));
-  declared parent Roles.Button(secondary("remove-upload/"++show_natural ticket)"Remove failed upload"(Input.ServiceInput(Services.CancelUpload ticket)))])
+|Resource.Loading ticket request=>Some(region parent("upload/"++show_natural ticket)"正在上传"Roles.Activity
+ [read_only parent("upload/"++show_natural ticket++"/name")"正在上传"(file_name(Services.upload_file request));
+  declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传"(Input.ServiceInput(Services.CancelUpload ticket)))])
+|Resource.Failed ticket request reason=>Some(region parent("upload/"++show_natural ticket)"上传失败"Roles.Alert
+ [read_only parent("upload-error/"++show_natural ticket)"上传失败"reason;
+  declared parent Roles.Button(Control("retry-upload/"++show_natural ticket)"重试上传" Secondary
+    (Input.ServiceInput(Services.RetryUpload ticket))(if connected then Available else Unavailable "重新连接后重试上传"));
+  declared parent Roles.Button(secondary("remove-upload/"++show_natural ticket)"移除上传失败的附件"(Input.ServiceInput(Services.CancelUpload ticket)))])
 |_=>None end.
 Definition file_picker e parent s caption :=
  Node(part parent "attach")"attach" caption Roles.Field
@@ -130,8 +130,8 @@ Definition account_login_view s : list(node Input.input) :=
         region parent "browser-method" "" Roles.Section
          [choose "browser" "Continue in a browser tab" Secondary Speech.BrowserTab;
           description "browser-help" "Use this when Selvedge runs on this computer or its callback port is forwarded."]]],
-     [button "cancel" "Cancel" Secondary Speech.CloseLogin])
-   |Speech.StartingLogin _ _=>([status "Starting sign-in…"],[button "cancel" "Cancel" Secondary Speech.CloseLogin])
+     [button "cancel" "取消" Secondary Speech.CloseLogin])
+   |Speech.StartingLogin _ _=>([status "Starting sign-in…"],[button "cancel" "取消" Secondary Speech.CloseLogin])
    |Speech.BrowserOpened _=>(
      [status "Complete sign-in in the ChatGPT tab, then return here."],
      [button "close" "Close" Secondary Speech.CloseLogin;methods])
@@ -149,7 +149,7 @@ Definition account_login_view s : list(node Input.input) :=
           |Some true=>"Code copied."
           |Some false=>"Copy the selected code, or enter it manually."
           |None=>"" end)])%list,
-     [button "cancel" "Cancel" Secondary Speech.CloseLogin;methods])
+     [button "cancel" "取消" Secondary Speech.CloseLogin;methods])
    |Speech.SignInFailed method reason=>(
      [status reason],
      [button "close" "Close" Secondary Speech.CloseLogin;
@@ -183,23 +183,23 @@ Definition directory_backend snapshot owner := match Identity.editor_task owner 
    bind(string_field "backend" value)WorkspaceBackend.decode
   end
  end.
-Definition directory_git_status (label:string->string->string) preview := match preview with
+Definition directory_git_status preview := match preview with
  |None=>None
- |Some SO.AwaitingDirectory=>Some(label "按 Enter 或点「前往」打开输入的目录。" "Press Enter or click Go to open the entered directory.")
+ |Some SO.AwaitingDirectory=>Some("按 Enter 或点「前往」打开输入的目录。")
  |Some(SO.PreviewDirectory _ primary problem)=>Some(
-  (if primary then "" else label "将作为辅助目录添加。" "This will be added as an additional directory. ")++
+  (if primary then "" else "将作为辅助目录添加。")++
   match problem with
-  |None=>label "可作为 Git 工作树的主目录。" "This directory can be the primary for a Git worktree."
-  |Some Submission.GitCheckPending=>label "正在检查此目录是否支持 Git 工作树…" "Checking this directory for Git worktrees…"
-  |Some Submission.GitCheckFailed=>label "无法检查此目录是否支持 Git 工作树。" "Could not check this directory for Git worktrees."
-  |Some _=>if primary then label "主目录须位于包含提交的 Git 仓库中。" "The primary directory must be in a Git repository with a commit."
-    else label "此目录不能用作 Git 工作树的主目录。" "This directory cannot be the primary for a Git worktree." end)
+  |None=>"可作为 Git 工作树的主目录。"
+  |Some Submission.GitCheckPending=>"正在检查此目录是否支持 Git 工作树…"
+  |Some Submission.GitCheckFailed=>"无法检查此目录是否支持 Git 工作树。"
+  |Some _=>if primary then "主目录须位于包含提交的 Git 仓库中。"
+    else "此目录不能用作 Git 工作树的主目录。" end)
  end.
-Definition directory_error_message (label:string->string->string) code := match code with
- |"ENOENT"=>label "找不到这个目录，请检查路径。" "Directory not found. Check the path."
- |"ENOTDIR"=>label "这个路径不是目录。" "This path is not a directory."
- |"EACCES"|"EPERM"=>label "无法访问此目录，请检查权限。" "Cannot access this directory. Check permissions."
- |_=>label "无法读取目录，请检查路径或稍后再试。" "Cannot read this directory. Check the path or try again."
+Definition directory_error_message code := match code with
+ |"ENOENT"=>"找不到这个目录，请检查路径。"
+ |"ENOTDIR"=>"这个路径不是目录。"
+ |"EACCES"|"EPERM"=>"无法访问此目录，请检查权限。"
+ |_=>"无法读取目录，请检查路径或稍后再试。"
  end.
 Definition directory_view snapshot s :=
  let services:=State.service_state s in
@@ -208,36 +208,35 @@ Definition directory_view snapshot s :=
  |resource=>match resource_ticket resource,resource_request resource with
   |Some ticket,Some request=>let parent:="/directory-browser"in
    let owner:=Services.directory_editor request in
-   let label (chinese english:string):=match owner with Identity.Project _=>chinese|_=>english end in
    let preview:=SO.directory_preview snapshot s in
-   let git_status:=directory_git_status label preview in
+   let git_status:=directory_git_status preview in
    let draft:=State.current_draft s owner in
    let source:=if SO.cloud_workspace_configured snapshot && SO.cloud_workspace_requested draft then
     [information parent "cloud-workspace-source" Information.Description(Experience.cloud_source_caption snapshot draft)]
     else[]in
    let caption:=match Services.directory_environment request with
-    |Some id=>label ("选择 "++id++" 上的目录") ("Choose a directory on "++id)
-    |None=>label "选择 Selvedge 主机上的目录" (match directory_backend snapshot owner with
-      |Some WorkspaceBackend.Local=>"Choose a directory on the Selvedge host"
-      |Some WorkspaceBackend.TencentCvm=>"Choose a directory in the conversation's cloud workspace"
-      |None=>"Choose a directory" end) end in
-   let loading:=label "正在读取目录…" "Loading directories…" in
+    |Some id=>"选择 "++id++" 上的目录"
+    |None=>match directory_backend snapshot owner with
+      |Some WorkspaceBackend.Local=>"选择 Selvedge 主机上的目录"
+      |Some WorkspaceBackend.TencentCvm=>"选择对话云端工作区中的目录"
+      |None=>"选择目录" end end in
+   let loading:="正在读取目录…" in
    let content:=match resource with
     |Resource.Loading _ _=>[information parent "loading" Information.Status loading]
     |Resource.Failed _ _ code=>
-      region parent "failure" "" Roles.Alert [information parent "failure-detail" Information.Description(directory_error_message label code)]::
+      region parent "failure" "" Roles.Alert [information parent "failure-detail" Information.Description(directory_error_message code)]::
       (match Services.directory_previous request with None=>[]|Some path=>
-       [declared parent Roles.Button(secondary "previous" (label "返回上一个可用目录" "Back to previous directory")
+       [declared parent Roles.Button(secondary "previous" ("返回上一个可用目录")
         (Input.ServiceInput(Services.VisitDirectory path)))]end)
     |Resource.Loaded _ _ catalog=>let entries:=Selvedge.Interaction.Codec.items "entries" catalog in
       (map(fun entry=>declared parent Roles.Button(secondary("directory/"++text "path" entry)(text "name" entry)
        (Input.ServiceInput(Services.VisitDirectory(text "path" entry)))))entries++
       (if flag "truncated" catalog then[information parent "truncated" Information.Description
-        (label "目录列表仅显示部分结果。" "The directory listing is truncated.")]else
+        ("目录列表仅显示部分结果。")]else
         match entries,preview with
         |[],Some SO.AwaitingDirectory=>[]
         |[],_=>[information parent "empty-folders" Information.Status
-          (label "此目录没有子目录。" "This directory has no subdirectories.")]
+          ("此目录没有子目录。")]
         |_,_=>[]end))%list
     |_=>[]end in
    let current_folder:=match resource with Resource.Loaded _ _ catalog=>
@@ -250,7 +249,7 @@ Definition directory_view snapshot s :=
      |Resource.Loaded _ _ catalog=>string_field "parent" catalog
      |_=>None end in
    let parent_action:=declared parent Roles.Button
-    (Control "parent" (label "上一级" "Up") Secondary
+    (Control "parent" ("上一级") Secondary
      (Input.ServiceInput(match parent_path with Some path=>Services.VisitDirectory path|None=>Services.GoDirectory end))
      (match parent_path with Some _=>Available|None=>Unavailable "" end)) in
    let choose_availability:=match resource with
@@ -258,28 +257,28 @@ Definition directory_view snapshot s :=
       then Available else Unavailable ""
      |Resource.Loading _ _=>Busy ""
      |Resource.Failed _ _ _|Resource.Dormant=>Unavailable "" end in
-   let navigation:=region parent "directory-location-actions" (label "目录导航" "Folder navigation") Roles.Section
+   let navigation:=region parent "directory-location-actions" ("目录导航") Roles.Section
         [parent_action;
-         Node(part parent "location")"directory-location" (label "目录路径" "Directory") Roles.Field
+         Node(part parent "location")"directory-location" ("目录路径") Roles.Field
           (EnterDirectory owner (Services.directory_location services)
            (fun value=>option_map(fun path=>Input.ServiceInput(Services.WriteDirectoryLocation path))(as_string value))
            (Some(Input.ServiceInput Services.GoDirectory)))[];
-         declared parent Roles.Button(secondary "go" (label "前往" "Go")(Input.ServiceInput Services.GoDirectory))] in
+         declared parent Roles.Button(secondary "go" ("前往")(Input.ServiceInput Services.GoDirectory))] in
    let checks:=((match resource,git_status with Resource.Loaded _ _ _,Some status=>
     [information parent "directory-git-status" Information.Status status]|_,_=>[]end)++
     (match preview with Some(SO.PreviewDirectory _ _ (Some Submission.GitCheckFailed))=>
-     [declared parent Roles.Button(secondary "retry-git" (label "重试 Git 检查" "Retry Git check")(Input.ServiceInput Services.GoDirectory))]|_=>[]end))%list in
+     [declared parent Roles.Button(secondary "retry-git" ("重试 Git 检查")(Input.ServiceInput Services.GoDirectory))]|_=>[]end))%list in
    [Node parent "directory-browser" caption Roles.Dialog
     (LayerRegion(LayerBehavior ModalDialog false ticket (part parent "location")
      (Services.directory_trigger request)"/main"(Services.directory_trigger request)
      (Input.ServiceInput Services.CloseDirectory)true true))
     [dialog_header parent [title parent caption];
      dialog_body parent((source++navigation::
-      [region parent "folders" (label "子目录" "Folders") Roles.Section (current_folder++content);
+      [region parent "folders" ("子目录") Roles.Section (current_folder++content);
        region parent "directory-check" "" Roles.Section checks])%list);
      dialog_actions parent
-      [declared parent Roles.Button(secondary "cancel" (label "取消" "Cancel")(Input.ServiceInput Services.CloseDirectory));
-       declared parent Roles.PrimaryButton(Control "choose" (label "使用此目录" "Use this directory") Secondary
+      [declared parent Roles.Button(secondary "cancel" ("取消")(Input.ServiceInput Services.CloseDirectory));
+       declared parent Roles.PrimaryButton(Control "choose" ("使用此目录") Secondary
         (Input.ServiceInput Services.ChooseDirectory) choose_availability)]]]
   |_,_=>[]end end.
 Definition preview_view s :=match Services.preview(State.service_state s)with
@@ -287,7 +286,7 @@ Definition preview_view s :=match Services.preview(State.service_state s)with
 |resource=>match resource_ticket resource,resource_request resource with
  |Some ticket,Some request=>let parent:="/file-preview"in
   let body:=match resource with
-    |Resource.Loading _ _=>[read_only parent "loading" "Preview" "Loading preview…"]
+    |Resource.Loading _ _=>[read_only parent "loading" "预览" "Loading preview…"]
     |Resource.Failed _ _ reason=>[read_only parent "failure" "Preview failed"reason]
     |Resource.Loaded _ _ url=>if String.prefix "image/"(asset_mime(Services.preview_file request))then
       [Node(part parent "image")"preview-image" ""Roles.Content(Image url(asset_name(Services.preview_file request)))[]]else []
@@ -299,6 +298,6 @@ Definition preview_view s :=match Services.preview(State.service_state s)with
      declared parent Roles.Button(secondary "close" "Close preview"(Input.ServiceInput Services.ClosePreview))]] ++
     (match body with []=>[]|_=>[dialog_body parent body]end) ++
     [dialog_actions parent[declared parent Roles.Button
-      (Control "download" "Download" Secondary(Input.ServiceInput(Services.Download(Services.preview_file request)))
+      (Control "download" "下载" Secondary(Input.ServiceInput(Services.Download(Services.preview_file request)))
        (match resource with Resource.Loaded _ _ _=>Available|_=>Unavailable "The preview is not ready"end))]])%list]
  |_,_=>[]end end.

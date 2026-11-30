@@ -187,7 +187,7 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   editor = await requestWork(page);
   await pending.started;
   await editor.getByRole('button', { name: '取消', exact: true }).click();
-  await page.getByRole('button', { name: 'Collapse Task sidebar', exact: true }).click();
+  await page.getByRole('button', { name: '收起对话侧栏', exact: true }).click();
   await pending.release();
   assert.equal(await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).isVisible(), true,
     'Collapsing navigation while creation is pending keeps the selected conversation');
@@ -214,7 +214,7 @@ test('collapsed desktop navigation can search and start a conversation with the 
   const { page, command, profile } = fixture;
   const { task_id } = await command({ op: 'create_idle', profile });
   await selectTask(fixture, task_id);
-  const collapse = page.getByRole('button', { name: 'Collapse Task sidebar', exact: true });
+  const collapse = page.getByRole('button', { name: '收起对话侧栏', exact: true });
   await collapse.focus();
   await page.keyboard.press('Enter');
   const shortcuts = page.getByRole('navigation', { name: '快捷操作', exact: true });

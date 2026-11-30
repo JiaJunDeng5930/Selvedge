@@ -303,17 +303,14 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .35rem .65rem !important;
   min-block-size: 0 !important;
-  max-block-size: min(22dvh, 10rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 [data-semantic-key="approval-details"] > :is([data-semantic-key="argument/command"], [data-semantic-key="argument/justification"], [data-semantic-key="directory"]) {
   grid-column: 1 / -1;
 }
 [data-semantic-key="approval-details"] > * { gap: .15rem !important; }
-[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] { order: -2; }
-[data-semantic-key="approval-details"] > [data-semantic-key="directory"] { order: -1; }
+[data-semantic-key="approval-details"] > [data-semantic-key="argument/justification"] { order: -3; }
+[data-semantic-key="approval-details"] > [data-semantic-key="directory"] { order: -2; }
+[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] { order: -1; }
 [data-semantic-key="approval-details"] [data-semantic-key="label"] {
   color: var(--selvedge-muted) !important;
   font-size: var(--rich-support-size) !important;

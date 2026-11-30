@@ -70,6 +70,38 @@ Definition reading {A} source value retained : S.meaning A :=
       (document_epoch stamp) (document_source stamp) (document_ending stamp))
    |None=>S.RichText source value end
  |_=>S.RichText source value end.
+Definition returned_side_text task message : option string :=
+ match string_field "role" message, array_field "content" message with
+ |Some "user", Some (first::attachments) =>
+   raw<-string_field "text" first;;
+   let prefix:=Conversation.side_return_prefix in
+   let suffix:=Conversation.side_return_suffix in
+   if String.prefix prefix raw then
+     let start:=String.length prefix in
+     let body_length:=(String.length raw - start - String.length suffix)%nat in
+     if String.eqb (String.substring (start + body_length)%nat (String.length suffix) raw) suffix then
+       value<-TextJson.parse_json (String.substring start body_length raw);;
+       source<-natural_field "side_task_id" value;;
+       parent<-natural_field "parent_task_id" value;;
+       messages<-array_field "messages" value;;
+       if N.eqb parent task then
+         let lines:=flat_map (fun item=>
+           let role:=Conversation.json_message_role item in
+           match role, Conversation.json_message_text item with
+           |Some "user",Some content=>["**用户**";content]
+           |Some "assistant",Some content=>["**助手**";content]
+           |Some "error",Some content=>["**执行错误**";content]
+           |_,_=>[] end) messages in
+         let label:=("**从侧边对话 #"++show_natural source++" 追加**")%string in
+         Some (String.concat "
+
+" (label::
+           (match lines with []=>["已追加执行上下文。"]|_=>lines end) ++
+           [value_or "" (Conversation.public_markdown (JArray attachments))])%list)
+       else None
+     else None
+   else None
+ |_,_=>None end.
 Definition speech {A} action context retained interactive task occurrence message : S.node A :=
  let source:=source_for (context_namespace context) task occurrence message in
  let key:=CodeSource.source_key source in
@@ -77,7 +109,8 @@ Definition speech {A} action context retained interactive task occurrence messag
   (if Conversation.json_message_assistant message ||
     String.eqb (value_or "" (Conversation.json_message_role message)) "assistant"
    then R.AssistantMessage else R.UserMessage)
-  (reading source (value_or "" (Conversation.json_message_text message)) retained)
+  (reading source (value_or (value_or "" (Conversation.json_message_text message))
+    (returned_side_text task message)) retained)
   (attachments action context retained interactive source).
 Definition group {A} (action:actions A) context retained interactive task disclosures history (entry:Audit.group) : S.node A :=
  match entry with
@@ -231,10 +264,13 @@ Definition task_history_node {A} (action:actions A) context retained interactive
    |Some id=>monitored_node context task (N.of_nat index) message id previous next
    |None=>speech action.(reading_interactive) context retained interactive task (N.of_nat index) message end
  |TaskHistory.Process index steps ended=>
+   let failed:=existsb (fun step=>match step with
+    |TaskHistory.Supporting first rest=>existsb (fun item=>String.eqb (text "role" (snd item)) "error") (first::rest)
+    | _=>false end) steps in
    let waiting:=negb ended && waiting_for_input task (context_world context) in
    let running:=negb ended && negb waiting && value_or false
      (option_map (flag "working") (DocumentState.find_task task (context_world context))) in
-   let title:=if waiting then "等待输入" else if running then "处理中…" else "处理完成" in
+   let title:=if waiting then "等待输入" else if running then "处理中…" else if failed then "处理失败" else "处理完成" in
    let key:="task-process/"++show_nat index in
    let '(expanded,toggle):=history_card_control action task key title index 0%N (negb ended) disclosures in
    let latest:=if running then option_map (invocation_face context task) (latest_tool (flat_map step_invocations steps)) else None in

@@ -134,6 +134,16 @@ test('Search groups an interleaved title and message hits and returns to each se
   });
   for (const card of [first, second]) assert.ok(await checkActionRows(card));
 
+  await titleHit.click();
+  await main.getByText(firstReply, { exact: true }).waitFor();
+  await page.goBack();
+  await titleHit.and(page.locator(':focus')).waitFor();
+  assert.equal(await query.inputValue(), '发布前');
+  await page.goForward();
+  await main.getByText(firstReply, { exact: true }).waitFor();
+  await main.getByRole('button', { name: '返回搜索结果', exact: true }).click();
+  await titleHit.and(page.locator(':focus')).waitFor();
+
   const openAndReturn = async (hit, located) => {
     await hit.press('Enter');
     await located();

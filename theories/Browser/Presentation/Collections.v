@@ -65,7 +65,10 @@ Definition card_face_from snapshot s activity project value :=
   (Read.card_priority value)(Read.card_pinned value)(activity value)
   (Read.card_project_name project (Read.card_project value))(Read.card_labels value)
   (match Read.card_owner value with BoardDomain.Unassigned=>""|owner=>Read.card_owner_label snapshot owner end)
-  (match State.now s with Some now=>elapsed_label(BoardFilter.elapsed now(Read.card_updated value))|None=>"更新时间待观测"end).
+  (match State.now s with
+   |Some now=>let updated:=Read.card_updated value in
+     if N.eqb updated 0 then "更新时间未知" else elapsed_label(BoardFilter.elapsed now updated)
+   |None=>"更新时间待观测"end).
 Definition card_face snapshot s :=
  card_face_from snapshot s (Read.card_activity_from (fun id=>World.find_task id snapshot) (Read.ticket_instance snapshot))
    (fun id=>Read.find_project id snapshot).

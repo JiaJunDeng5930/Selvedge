@@ -63,7 +63,7 @@ Definition approval_availability value:=match ObjectActions.action_status value 
 |ObjectActions.Available=>Available|ObjectActions.InFlight=>Busy "This action is pending"
 |ObjectActions.Unavailable reason=>Unavailable reason end.
 Definition approval_argument_label name := match name with
-| "command" => "Command" | "justification" => "Reason" | other => other end.
+ | "command" => "命令" | "justification" => "申请理由" | other => other end.
 Definition approval_arguments {A} parent operation:list(node A):=match Read.operation_arguments operation with
 |Some(JObject arguments)=>map(fun '(name,value)=>read_only parent("argument/"++name)(approval_argument_label name)
  (match value with JString value=>value|_=>TextJson.render_json value end))arguments
@@ -78,7 +78,7 @@ Definition approval_node s task parent operation :=
  let id:=Read.operation_id operation in
  let key:=part parent("approval/"++show_natural id)in
  let human:=Read.operation_human operation in
- let status:=if human then"Approval required"else"Automatic review"in
+ let status:=if human then"需要审批"else"自动审批中"in
  let decisions:=if human then flat_map(fun allow=>match ObjectActions.approval_action s task id allow with
     |Some action=>match ObjectActions.command action with
      |Some command=>[declared key(if allow then Roles.PrimaryButton else Roles.Button)
@@ -90,11 +90,11 @@ Definition approval_node s task parent operation :=
     region key "approval-details" "" Roles.Section
      (approval_arguments key operation ++
       (match Read.operation_environment operation with
-       |Some environment=>[read_only key "workspace-machine" "Workspace machine" environment]|None=>[]end) ++
+       |Some environment=>[read_only key "workspace-machine" "执行机器" environment]|None=>[]end) ++
       (match Read.operation_directory operation with
-       |Some directory=>[read_only key "directory" "Default working directory" directory]|None=>[]end) ++
-      if human then [] else [read_only key "reviewer" "Reviewer model"
-       (value_or "Reviewer observation unavailable"(Read.operation_reviewer operation))])]
+       |Some directory=>[read_only key "directory" "工作目录" directory]|None=>[]end) ++
+      if human then [] else [read_only key "reviewer" "审批模型"
+       (value_or "审批模型暂不可用"(Read.operation_reviewer operation))])]
    ++ [region key "approval-actions" "Approval decision" Roles.Toolbar
        (decisions++operation_cancel_control s task key id)])%list.
 Definition approvals s task parent operations :=
@@ -341,7 +341,7 @@ Definition history_page snapshot s parent :=
     history_scope false(State.work_filter search)work_choices parent;
     declared parent Roles.PrimaryButton submit];
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
-   (if pending then [] else
+   (if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
     match page with
    |None=>[]
    |Some result=>match HistoryObservation.search_result(State.search_reply result)with

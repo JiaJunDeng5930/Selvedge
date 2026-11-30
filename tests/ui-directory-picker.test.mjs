@@ -18,9 +18,9 @@ test('the workspace directory browser identifies host directories and supports k
   const browse = workspace.getByRole('button', { name: '浏览…', exact: true });
   await browse.press('Enter');
 
-  const picker = page.getByRole('dialog', { name: 'Choose a directory on the Selvedge host', exact: true });
-  const location = picker.getByRole('textbox', { name: 'Directory', exact: true });
-  const unvisited = picker.getByRole('status').filter({ hasText: 'Press Enter or click Go to open the entered directory.' });
+  const picker = page.getByRole('dialog', { name: '选择 Selvedge 主机上的目录', exact: true });
+  const location = picker.getByRole('textbox', { name: '目录路径', exact: true });
+  const unvisited = picker.getByRole('status').filter({ hasText: '按 Enter 或点「前往」打开输入的目录。' });
   const folderButton = picker.getByRole('button', { name: folder, exact: true });
   await folderButton.waitFor();
   assert.equal(await location.inputValue(), root);
@@ -30,10 +30,10 @@ test('the workspace directory browser identifies host directories and supports k
   await nested.waitFor();
   assert.equal(await location.inputValue(), directory);
   await nested.press('Enter');
-  const empty = picker.getByRole('status').filter({ hasText: 'This directory has no subdirectories.' });
+  const empty = picker.getByRole('status').filter({ hasText: '此目录没有子目录。' });
   await empty.waitFor();
   assert.equal(await location.inputValue(), path.join(directory, 'Nested folder'));
-  assert.equal(await picker.getByRole('button', { name: 'Use this directory', exact: true }).isEnabled(), true);
+  assert.equal(await picker.getByRole('button', { name: '使用此目录', exact: true }).isEnabled(), true);
 
   await location.fill(directory);
   await unvisited.waitFor();
@@ -41,10 +41,10 @@ test('the workspace directory browser identifies host directories and supports k
   await location.press('Enter');
   await nested.waitFor();
   assert.equal(await empty.count(), 0);
-  await picker.getByRole('button', { name: 'Up', exact: true }).press('Enter');
+  await picker.getByRole('button', { name: '上一级', exact: true }).press('Enter');
   await folderButton.waitFor();
   assert.equal(await location.inputValue(), root);
-  const choose = picker.getByRole('button', { name: 'Use this directory', exact: true });
+  const choose = picker.getByRole('button', { name: '使用此目录', exact: true });
   await location.fill(directory);
   await unvisited.waitFor();
   assert.equal(await choose.isDisabled(), true);
@@ -90,12 +90,12 @@ test('a local worktree picker checks the visited directory before selecting a pr
   const browse = workspace.getByRole('button', { name: '浏览…', exact: true });
   await browse.click();
 
-  const picker = page.getByRole('dialog', { name: 'Choose a directory on the Selvedge host', exact: true });
-  const location = picker.getByRole('textbox', { name: 'Directory', exact: true });
-  const choose = picker.getByRole('button', { name: 'Use this directory', exact: true });
+  const picker = page.getByRole('dialog', { name: '选择 Selvedge 主机上的目录', exact: true });
+  const location = picker.getByRole('textbox', { name: '目录路径', exact: true });
+  const choose = picker.getByRole('button', { name: '使用此目录', exact: true });
   const status = message => picker.getByRole('status').filter({ hasText: message });
-  const rejected = status('The primary directory must be in a Git repository with a commit.');
-  const eligible = status('This directory can be the primary for a Git worktree.');
+  const rejected = status('主目录须位于包含提交的 Git 仓库中。');
+  const eligible = status('可作为 Git 工作树的主目录。');
   await rejected.waitFor();
   assert.equal(await choose.isDisabled(), true);
 
@@ -116,12 +116,12 @@ test('a local worktree picker checks the visited directory before selecting a pr
   });
 
   await location.fill(repository);
-  await status('Press Enter or click Go to open the entered directory.').waitFor();
+  await status('按 Enter 或点「前往」打开输入的目录。').waitFor();
   assert.equal(await rejected.count(), 0);
   assert.equal(await choose.isDisabled(), true);
   await location.press('Enter');
   assert.equal((await requested.promise).available, true);
-  await status('Checking this directory for Git worktrees…').waitFor();
+  await status('正在检查此目录是否支持 Git 工作树…').waitFor();
   assert.equal(await choose.isDisabled(), true);
 
   await location.fill(ordinary);
@@ -137,9 +137,9 @@ test('a local worktree picker checks the visited directory before selecting a pr
   await eligible.waitFor();
   assert.equal(gitChecks, 2);
   await location.press('Enter');
-  await status('Could not check this directory for Git worktrees.').waitFor();
+  await status('无法检查此目录是否支持 Git 工作树。').waitFor();
   assert.equal(await choose.isDisabled(), true);
-  await picker.getByRole('button', { name: 'Retry Git check', exact: true }).click();
+  await picker.getByRole('button', { name: '重试 Git 检查', exact: true }).click();
   await eligible.waitFor();
   await choose.click();
   await picker.waitFor({ state: 'hidden' });
