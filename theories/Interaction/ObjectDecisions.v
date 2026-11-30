@@ -29,7 +29,8 @@ Definition task_decisions task := [
  immediate "freeze" "暂停对话" (G.Cmd_freeze(G.Build_freeze task));
  immediate "unfreeze" "恢复对话" (G.Cmd_unfreeze(G.Build_unfreeze task));
  immediate "stop" "工具完成后停止" (G.Cmd_stop(G.Build_stop task));
- immediate "archive" "归档对话" (G.Cmd_archive(G.Build_archive task))].
+ immediate "archive" "归档对话" (G.Cmd_archive(G.Build_archive task));
+ immediate "restore_task" "恢复到工作区" (G.Cmd_restore_task(G.Build_restore_task task))].
 Definition card_decisions snapshot clock (card:Read.card) :=
  match clock with None=>[] | Some now=>
   let id:=Read.card_id card in

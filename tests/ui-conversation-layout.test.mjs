@@ -326,7 +326,7 @@ test('conversation rows keep one resting dot and identify execution that needs a
   await assertNotice(await conversationEntry(fixture, approvalTask), '等待审批');
 });
 
-test('a paused conversation can be resumed from its status and archived conversations can be read in Settings', async t => {
+test('the status menu resumes a paused conversation and its archive restores the original conversation', async t => {
   const title = '可重新打开的归档讨论';
   const fixture = await browserFixture(t, { taskTitle: () => title });
   const { page, command, profile } = fixture;
@@ -362,4 +362,36 @@ test('a paused conversation can be resumed from its status and archived conversa
   assert.equal(await main.getByRole('combobox', { name: 'Message', exact: true }).count(), 0);
   await main.getByRole('button', { name: '返回已归档会话', exact: true }).click();
   assert.equal(await search.inputValue(), title);
+  await settings.getByRole('button', { name: title, exact: true }).click();
+  await settings.waitFor({ state: 'hidden' });
+  await main.getByRole('button', { name: '恢复到工作区', exact: true }).click();
+  await entry.waitFor();
+  await main.locator(`[data-view="main-task/${task_id}"]`).waitFor();
+  await main.getByText('This reply is preserved in the archive.', { exact: true }).waitFor();
+  const composer = main.getByRole('combobox', { name: 'Message', exact: true });
+  await composer.waitFor();
+  assert.equal(fixture.requests.length, 1, 'Restoring a conversation alone starts no inference');
+  await composer.fill('Continue from the same conversation.');
+  await composer.press('Enter');
+  const followup = await modelRequest(fixture, 1);
+  assert.match(JSON.stringify(followup.input), /This reply is preserved in the archive/u);
+  fixture.finish(followup.index, { text: 'Continued in the original conversation.' });
+  await main.getByText('Continued in the original conversation.', { exact: true }).waitFor();
+});
+
+test('a user-initiated stop is visible as an interruption in the conversation history', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: 'Request to stop from the conversation.' });
+  await modelRequest(fixture, 0);
+  await (await conversationEntry(fixture, task_id)).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '停止当前执行', exact: true }).click();
+  await main.getByText('已停止', { exact: true }).waitFor();
+  const process = main.getByRole('button', { name: '处理已停止', exact: true });
+  await process.waitFor();
+  if (await process.getAttribute('aria-expanded') === 'false') await process.click();
+  await main.getByText('执行已停止', { exact: true }).first().waitFor();
+  assert.equal(await main.getByText('处理失败', { exact: true }).count(), 0);
+  assert.equal(await main.getByText('执行错误', { exact: true }).count(), 0);
 });

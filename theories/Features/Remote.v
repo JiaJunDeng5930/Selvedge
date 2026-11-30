@@ -90,6 +90,7 @@ Definition required_rights command : option Selvedge.Features.Domain.rights := m
  | Selvedge.Generated.Commands.Cmd_delete_task_graph _ => Some (Selvedge.Features.Domain.Rights false true true false)
  | Selvedge.Generated.Commands.Cmd_retry_worktree_archive _ | Selvedge.Generated.Commands.Cmd_send _ | Selvedge.Generated.Commands.Cmd_steer _ | Selvedge.Generated.Commands.Cmd_cancel_operation _
  | Selvedge.Generated.Commands.Cmd_freeze _ | Selvedge.Generated.Commands.Cmd_unfreeze _ | Selvedge.Generated.Commands.Cmd_stop _ | Selvedge.Generated.Commands.Cmd_interrupt _ | Selvedge.Generated.Commands.Cmd_archive _
+ | Selvedge.Generated.Commands.Cmd_restore_task _
  | Selvedge.Generated.Commands.Cmd_compact _ | Selvedge.Generated.Commands.Cmd_create_card _ | Selvedge.Generated.Commands.Cmd_update_card _ | Selvedge.Generated.Commands.Cmd_move_card _
  | Selvedge.Generated.Commands.Cmd_archive_card _ | Selvedge.Generated.Commands.Cmd_restore_card _ | Selvedge.Generated.Commands.Cmd_delete_card _ | Selvedge.Generated.Commands.Cmd_run_card _
  | Selvedge.Generated.Commands.Cmd_link_card _ | Selvedge.Generated.Commands.Cmd_regenerate_card_title _ | Selvedge.Generated.Commands.Cmd_pin_card _ => Some control_rights

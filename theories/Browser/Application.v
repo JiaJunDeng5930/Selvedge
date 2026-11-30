@@ -506,7 +506,7 @@ Definition task_actions_projection_changed task before after :=
  let child_id entry := match natural_field "side_parent" entry with
    | Some id => if N.eqb task id then value_or JNull (field "id" entry) else JNull
    | None => JNull end in
- task_field_changed ["status";"status_label";"working";"side_parent";"work_id"] task before after ||
+ task_field_changed ["status";"status_label";"working";"side_parent";"work_id";"archive_restore"] task before after ||
  existsb (fun '(old, current) => negb (Json.equal (child_id old) (child_id current)))
    (World.changed_task_rows (prepared_world before) (prepared_world after)).
 Definition reply_projection_changed task before after :=
@@ -558,7 +558,11 @@ Definition overlay_projection_dirty before after incoming snapshot layer :=
  |V.DirectoryOverlay=>section_changed "services" ["directory";"directory_location";"preparations";"workspace_git"] before after ||
    section_changed "authoring" ["drafts"] before after
  |V.SettingsOverlay|V.ConfigurationOverlay|V.PreviewOverlay|V.LoginOverlay=>
-   snapshot || match incoming with Some (Input.ServiceInput _) |Some (Input.SpeechInput _) => true|_=>false end end.
+   snapshot ||
+   (match layer with
+    |V.SettingsOverlay|V.ConfigurationOverlay=>section_changed "services" ["settings_return"] before after
+    |_=>false end) ||
+   match incoming with Some (Input.ServiceInput _) |Some (Input.SpeechInput _) => true|_=>false end end.
 Definition planned_regions (context : prepared) : option region_plan :=
  controls<-prepared_controls context;; env<-prepared_environment context;; size<-capacity (current_route context) env;;
  let previous:=previous_context context in

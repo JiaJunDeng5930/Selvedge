@@ -24,6 +24,7 @@ Definition handlers : G.handler_table handler := {|
  G.handle_stop := fun payload context value => Selvedge.Kernel.CommandExecution.handle_stop payload context value;
  G.handle_interrupt := fun payload context value => Selvedge.Kernel.CommandExecution.handle_interrupt payload context value;
  G.handle_archive := fun payload context value => Selvedge.Kernel.CommandExecution.handle_archive payload context value;
+ G.handle_restore_task := fun payload context value => Selvedge.Kernel.CommandExecution.handle_restore_task payload context value;
  G.handle_fork := fun payload context value => Selvedge.Kernel.CommandExecution.handle_fork payload context value;
  G.handle_monitor_task := fun payload context =>
    TaskMonitoring.monitor (option_map Tasks.native_owner context) (G.monitor_task_task_id payload);

@@ -540,7 +540,7 @@ function refreshPageLayout(previous, offset, routeChanged) {
   const track = surface.querySelector('[data-page-region="board-stages"]');
   const query = surface.querySelector('[data-semantic-key="board-search"]')?.value.trim() ?? '';
   if (track && (track !== boardTrack || query !== boardQuery) && track.scrollWidth > track.clientWidth) {
-    const lane = query ? track.querySelector('[data-board-stage]:has([data-card-id])') : track.firstElementChild;
+    const lane = track.querySelector('[data-board-stage]:has([data-card-id])');
     if (lane) track.scrollLeft += lane.getBoundingClientRect().left - track.getBoundingClientRect().left - track.clientLeft;
   }
   boardQuery = query;

@@ -172,6 +172,8 @@ export function installWorkflowViewport(surface) {
     current.fitted = true;
     workspace.dataset.workflowFrame = current.frame;
     workspace.toggleAttribute('data-workflow-reading', !all && current.reading);
+    workspace.toggleAttribute('data-workflow-focused-canvas', !all && !current.reading &&
+      parseFloat(getComputedStyle(document.documentElement).fontSize) >= 24);
     if (!all && current.reading) {
       closePreview();
       viewport.scrollTop = 0;

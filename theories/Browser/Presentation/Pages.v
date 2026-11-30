@@ -190,12 +190,22 @@ Definition task_run_controls snapshot s (task:Read.task) parent :=
  (if working then run_control snapshot s task parent "interrupt" else []))%list.
 Definition task_details_controls s task parent (hidden : bool) :=
  if hidden then [] else [task_details_control s task parent].
+Definition archive_restore_control snapshot s task parent :=
+ match Read.archive_restore snapshot (task_id task) with
+ | Some "available" => run_control snapshot s task parent "restore_task"
+ | Some "settling" => [information parent "archive-restore-status" Information.Status
+     "正在结束执行。完成后可以恢复会话。"]
+ | Some "workspace_unavailable" => [information parent "archive-restore-status" Information.Status
+     "原工作环境暂不可用。可以在这里阅读历史记录。"]
+ | _ => []
+ end.
 Definition task_actions_with_details snapshot s task parent hide_details :=
  let id:=task_id task in
  page_region parent Composition.TaskActions Composition.HeadingPosition
   (task_run_controls snapshot s task parent++
    task_details_controls s id parent hide_details++
    (if task_archived task then
+     archive_restore_control snapshot s task parent ++
      [declared parent Roles.Button (secondary "open-archived-settings" "返回已归档会话"
        (Input.ServiceInput (Services.OpenArchivedSettings (part parent "open-archived-settings"))))]
     else [Collections.more parent(TaskActions id)])++

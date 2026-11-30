@@ -96,6 +96,7 @@ Definition task_snapshot_with_payload (include_history include_tools include_con
  (if include_tools then [("tools", JArray (map tool_json (contract_tools (task_contract value))))] else []) ++
  [("lineage", JArray (map number (task_lineage value)));
  ("queued_messages", JArray (map content_json (task_queued value)));
+ ("archive_restore", JString (Tasks.archive_restore_status_name (Tasks.archive_restore_status_of value before)));
  ("guidance",Guidance.json (settings_guidance (task_current_settings value)))] ++
  (if include_context then [("context", JArray (map Context.snapshot_json context))] else []) ++
  (if include_history_facts then [("has_assistant_reply", JBool (existsb Conversation.message_has_assistant_reply history));

@@ -146,7 +146,8 @@ Definition command_declarations : list command_declaration := [
   DeclareCommand TaskGraphChange TaskAllowed (WireCommand "choose_workflow_connection" [req "connection" KText]);
   DeclareCommand BoardChange TaskExcluded (WireCommand "configure_ticket_workflow"
     (card_identity ++ [u32 (req "workflow_id" KNatural); req "entrance" KText]));
-  DeclareCommand BoardChange TaskExcluded (WireCommand "start_ticket_workflow" (card_identity ++ [opt "browser_launch_id" KText]))
+  DeclareCommand BoardChange TaskExcluded (WireCommand "start_ticket_workflow" (card_identity ++ [opt "browser_launch_id" KText]));
+  DeclareCommand KernelChange TaskExcluded (WireCommand "restore_task" task_identity)
 ].
 Definition command_specs := map declared_schema command_declarations.
 Definition task_command_allowed (name : string) :=
@@ -237,7 +238,8 @@ Definition command_descriptions : list (string * string) := [
   ("unfreeze", "Resume a frozen task.");
   ("stop", "Settle accepted tools without requesting another model reply.");
   ("interrupt", "Cancel current work without archiving. Retain queued messages; record unknown outcomes for already-dispatched tools. A new message resumes the task.");
-  ("archive", "Permanently archive a task and cancel external work.");
+  ("archive", "Archive a task and cancel external work. Its conversation history remains available.");
+  ("restore_task", "Return an archived task with an available workspace to the live task list without restarting cancelled work.");
   ("fork", "Fork an idle task, subject to every ancestor's descendant limit.");
   ("open_side_conversation", "Open a side conversation from the task's committed history while its work continues. An omitted message creates an idle side task.");
   ("return_side_conversation", "Append only this side conversation's new content to its parent, excluding side instructions and parent lifecycle updates. Current work continues.");

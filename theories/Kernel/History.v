@@ -67,12 +67,23 @@ Definition cancelled_call (value : call) := FunctionOutput (call_id value)
  (match call_origin value with
  | InitialAttempt => failure "cancelled_before_execution" "This tool was cancelled before dispatch"
  | RecoveryAttempt => failure "outcome_unknown" "This tool may already have run; cancellation does not undo it" end) true.
+Inductive user_interruption := ContextInterrupted | ModelInterrupted | ReasoningInterrupted.
+Definition user_interruption_message interruption :=
+ match interruption with
+ | ContextInterrupted => "Context observation interrupted by the user; no model request was sent"
+ | ModelInterrupted => "Model request interrupted by the user"
+ | ReasoningInterrupted => "Reasoning evaluation interrupted by the user; no model request was sent"
+ end.
+(* These receipts keep the existing conversation history representation. *)
+Definition read_user_interruption message :=
+ find (fun interruption => String.eqb message (user_interruption_message interruption))
+   [ContextInterrupted; ModelInterrupted; ReasoningInterrupted].
 Definition interrupted_phase (phase : activity) := match phase with
  | PendingCalls _ | ReadyForHooks _ _ _ | WaitingForInput _ _ => map cancelled_call (pending_invocations phase)
  | CheckingHook _ _ invocation _ remaining =>
    FunctionOutput (call_id invocation) (failure "hook_cancelled"
     "Authorization was interrupted; the tool was not dispatched. The plugin callback may already have run.") true :: map cancelled_call remaining
- | ObservingContext _ _ _ => [FailureMessage "Context observation interrupted by the user; no model request was sent"]
- | AskingModel _ _ _ => [FailureMessage "Model request interrupted by the user"]
- | EvaluatingReasoning _ _ => [FailureMessage "Reasoning evaluation interrupted by the user; no model request was sent"]
+ | ObservingContext _ _ _ => [FailureMessage (user_interruption_message ContextInterrupted)]
+ | AskingModel _ _ _ => [FailureMessage (user_interruption_message ModelInterrupted)]
+ | EvaluatingReasoning _ _ => [FailureMessage (user_interruption_message ReasoningInterrupted)]
  | Idle | WantsModel | ReadyForModel => [] end.

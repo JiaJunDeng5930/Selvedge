@@ -250,6 +250,7 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   gap: 0 !important;
 
   > button {
+    inline-size: 100% !important;
     min-block-size: max(44px, 2.5rem) !important;
     justify-content: start !important;
     text-align: start !important;

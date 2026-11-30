@@ -27,7 +27,7 @@ Definition command_purpose (command:SS.public_command):=let source:=Schema.encod
  |Some "interrupt"=>P.InterruptExecution|Some "cancel_operation"=>P.AbortOperation
  |Some "review_approval"=>P.ApprovalDecision(String.eqb (text "decision" source) "allow")
  |Some "archive"|Some "archive_card"|Some "delete_work"=>P.ArchiveItem false
- |Some "restore_card"=>P.ArchiveItem true
+ |Some "restore_card"|Some "restore_task"=>P.ArchiveItem true
  |Some "delete_project"|Some "delete_card"|Some "delete_task_graph"=>P.DeleteItem
  |Some "pin_card"=>P.PinItem(negb(flag "pinned" source))
  |Some "board_settings"=>P.AutomaticScheduling(negb(flag "automatic" source))

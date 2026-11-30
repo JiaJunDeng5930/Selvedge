@@ -215,6 +215,9 @@ Definition handle_interrupt (request : Selvedge.Generated.Commands.interrupt_pay
 Definition handle_archive (request : Selvedge.Generated.Commands.archive_payload)
  (context : option Tasks.native_call) (value : world) : decision :=
  control_command (Selvedge.Generated.Commands.archive_task_id request) Archive value.
+Definition handle_restore_task (request : Selvedge.Generated.Commands.restore_task_payload)
+ (context : option Tasks.native_call) (value : world) : decision :=
+ restore_archive (Selvedge.Generated.Commands.restore_task_task_id request) value.
 
 Definition handle_cancel_operation (request : Selvedge.Generated.Commands.cancel_operation_payload)
  (context : option Tasks.native_call) (value : world) : decision :=

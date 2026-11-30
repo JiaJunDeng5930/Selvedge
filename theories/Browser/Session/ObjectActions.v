@@ -130,6 +130,7 @@ Definition task_control_applies (task:Read.task) key :=
   |"freeze"=>String.eqb(Read.task_status task)"active"
   |"stop"=>String.eqb(Read.task_status task)"active" && Read.task_working task
   |"archive"=>negb(String.eqb(Read.task_status task)"archived")
+  |"restore_task"=>Read.task_archived task
   |_=>true end.
 Definition task_status_decisions task :=
  filter (fun value =>

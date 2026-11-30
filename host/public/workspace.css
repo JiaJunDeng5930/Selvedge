@@ -877,6 +877,14 @@ dialog[data-semantic-key="card-details"] {
     [data-semantic-key="workflow-instance-markers"]:empty { display: none !important; }
   }
 }
+main:has([data-workflow-focused-canvas]) > [data-semantic-key="workspace-browse-heading"],
+[data-workflow-focused-canvas] [data-workflow-actions] { display: none !important; }
+[data-workflow-frame="selected"][data-workflow-focused-canvas] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto var(--workflow-name-row-height) minmax(0, 1fr);
+  [data-workflow-node-detail] { grid-area: 2 / 1; }
+  [data-workflow-canvas] { grid-area: 3 / 1; }
+}
 @media (max-width: 440px) {
   [data-workflow-viewport-controls] { flex-wrap: wrap; }
   [data-workflow-selection] { flex-basis: 100%; }

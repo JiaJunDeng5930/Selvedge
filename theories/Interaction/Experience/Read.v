@@ -39,6 +39,8 @@ Definition task_history_loaded id snapshot :=
 Definition same_id lhs rhs := match lhs,rhs with
 |None,None=>true|Some lhs,Some rhs=>N.eqb lhs rhs|_,_=>false end.
 Definition task_archived (value:task) := String.eqb (task_status value) "archived".
+Definition archive_restore snapshot id :=
+ bind (World.find_task id snapshot) (string_field "archive_restore").
 Definition project_tasks selected := filter(fun value=>same_id selected(task_project value)).
 Definition work_tasks selected :=
  filter (fun value=>match selected with None=>true|Some work=>same_id(Some work)(task_work value)end).
