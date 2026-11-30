@@ -31,6 +31,26 @@ test('opening the browser reads a conversation history only when that conversati
     return (await opened).body();
   }
   const small = await loadSidebar();
+  const outline = JSON.parse(small);
+  assert.ok(outline.program.tasks.some(row => row.id === selected));
+  assert.ok(outline.program.tasks.every(row => !Object.hasOwn(row, 'context')));
+  const state = async headers => {
+    const response = await fetch(running.address + snapshotPath, {
+      headers: { authorization: `Bearer ${running.token}`, ...headers },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const complete = await state({});
+  assert.ok(Object.hasOwn(complete.program.tasks.find(row => row.id === selected), 'context'));
+  const { task_id: introduced } = await command({ op: 'create_idle', profile: 'demo' });
+  const introducedRow = observation => observation.updates.flatMap(update => update.tasks)
+    .find(row => Number(row.id) === introduced).value;
+  const cursor = { 'x-selvedge-browser-sequence': String(complete.sequence) };
+  assert.ok(Object.hasOwn(introducedRow(await state(cursor)), 'context'));
+  assert.ok(!Object.hasOwn(introducedRow(await state({
+    ...cursor, 'x-selvedge-browser-outline': 'true',
+  })), 'context'));
   const backgroundMessage = 'Unrelated transcript text. '.repeat(400);
   await command({ op: 'send', task_id: unrelated, message: backgroundMessage });
   await taskIdle(running.service, unrelated);
