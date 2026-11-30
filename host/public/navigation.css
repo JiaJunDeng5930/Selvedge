@@ -137,11 +137,6 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
   block-size: auto !important;
 }
 
-[data-workspace-sidebar] [data-task-tree-row] [data-navigation-slot="status"] {
-  inline-size: max(16px, 1rem) !important;
-  block-size: max(16px, 1rem) !important;
-}
-
 [data-workspace-sidebar] [data-task-tree-row] [data-navigation-slot="status"] svg {
   inline-size: .75rem !important;
   block-size: .75rem !important;

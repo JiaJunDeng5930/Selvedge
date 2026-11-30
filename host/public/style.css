@@ -649,7 +649,7 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   --task-row-height: 32px;
   --task-marker-width: 24px;
   container: task-entry / inline-size;
-  --task-branch-gap: 12px;
+  --task-branch-gap: 0px;
   row-gap: var(--task-branch-gap) !important;
 }
 [data-task-tree-row] {
@@ -666,6 +666,15 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   padding-inline-end: 5px !important;
 }
 [data-task-tree-row] [data-navigation-slot="status"] svg { inline-size: 12px; block-size: 12px; }
+[data-task-tree-row] > button[data-navigation-slot="status"] {
+  display: grid !important;
+  place-items: center;
+  flex: none !important;
+  inline-size: var(--task-row-height) !important;
+  min-inline-size: var(--task-row-height) !important;
+  min-block-size: var(--task-row-height) !important;
+  padding: 0 !important;
+}
 [data-task-tree-row] :is([data-task-marker], [data-semantic-key="toggle-branches"]),
 [data-navigation-slot="disclosure"] > button {
   position: relative;
@@ -696,7 +705,6 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   z-index: 1;
 }
 [data-task-tree-row] > button[data-semantic-key="open"]:has(> [data-task-marker]) { column-gap: 0 !important; }
-[data-task-tree-row] > button[data-semantic-key="open"] > [data-navigation-slot="status"] { margin-inline-start: 4px; }
 :is([data-semantic-key="toggle-branches"], [data-navigation-slot="disclosure"] > button)[aria-expanded="false"]::after {
   outline: 1px solid var(--selvedge-connector);
   outline-offset: 2px;
@@ -753,6 +761,9 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   block-size: calc(var(--task-row-height) + var(--task-branch-gap) + 1px);
 }
 [data-task-branches] > [data-task-tree-entry]:not(:last-child)::after { inset-block: 0; }
+[data-task-tree-entry]:has(> [data-task-branches]) + [data-task-tree-entry] {
+  margin-block-start: .25rem;
+}
 
 [data-workspace-heading] {
   container: conversation-heading / inline-size;
@@ -1281,6 +1292,19 @@ main:has(> [data-page-region="creation-introduction"]) {
     position-area: bottom span-left !important;
     align-self: start !important;
     inset: calc(var(--layer-gap) - var(--layer-clearance)) calc(0px - var(--layer-clearance)) auto auto !important;
+  }
+}
+@media (orientation: landscape), (min-width: 601px) {
+  [data-composer-menu][data-semantic-key="model-picker"]:not([data-anchor-available="false"]) {
+    position-area: top span-right !important;
+    justify-self: start !important;
+    inset-inline: calc(0px - var(--layer-clearance)) auto !important;
+  }
+}
+@media (min-height: 640px) and (min-width: 601px) {
+  :where(#surface:has(main > [data-page-region="creation-introduction"]))
+    [data-composer-menu][data-semantic-key="model-picker"]:not([data-anchor-available="false"]) {
+    position-area: bottom span-right !important;
   }
 }
 [data-composer-menu]:is([data-semantic-key="creation-environment"], [data-semantic-key="project-selection"],

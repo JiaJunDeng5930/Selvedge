@@ -421,6 +421,10 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
 /* When the toolbar wraps or the keyboard opens, the page can scroll
    past the controls to a lane tall enough to read and operate a card. */
 main:has(> [data-page-region="board-stages"]) { overflow-y: auto !important; }
+@media (max-width: 700px) {
+  main:has(input[data-semantic-key="board-search"]:not(:placeholder-shown))
+    [data-semantic-key="board-scope"] { display: none !important; }
+}
 [data-page-region="board-stages"]:focus-visible {
   outline: 2px solid var(--selvedge-focus);
   outline-offset: -2px;
@@ -823,6 +827,56 @@ dialog[data-semantic-key="card-details"] {
 [data-workflow-actions] button {
   min-block-size: max(36px, 2.25rem) !important;
 }
+[data-semantic-key="workflow-relationships"],
+[data-workflow-zoom="diagram"],
+[data-workflow-frame="overview"] [data-workflow-zoom="list"],
+[data-workflow-reading] [data-workflow-zoom]:is([data-workflow-zoom="in"], [data-workflow-zoom="out"],
+  [data-workflow-zoom="fit"], [data-workflow-zoom="list"]) {
+  display: none !important;
+}
+[data-workflow-frame="selected"][data-workflow-reading] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  [data-workflow-node-detail] { display: none !important; }
+  [data-workflow-zoom="diagram"] { display: block !important; }
+  [data-workflow-canvas] {
+    grid-area: 3 / 1;
+    overflow: auto;
+    background: none;
+    cursor: auto;
+    touch-action: pan-y pinch-zoom;
+  }
+  [data-workflow-plane] {
+    position: static;
+    display: block;
+    inline-size: 100%;
+    transform: none;
+  }
+  [data-workflow-tile]:not([data-workflow-selected]) { display: none; }
+  [data-workflow-preview-body] > section {
+    display: block !important;
+    inline-size: 100% !important;
+    min-inline-size: 0;
+    > :not([data-semantic-key="workflow-relationships"]) { display: none !important; }
+  }
+  [data-semantic-key="workflow-relationships"] {
+    display: grid !important;
+    padding: 0 .75rem;
+    overflow-wrap: anywhere;
+  }
+  [data-semantic-key="workflow-relationship"] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: .5rem;
+    column-gap: .625rem;
+    row-gap: .125rem;
+    border-block-end: 1px solid var(--selvedge-border);
+    [data-semantic-key="heading"] { font-size: 1rem !important; }
+    [data-semantic-key="node-targets"],
+    [data-semantic-key="workflow-instance-markers"] { grid-column: 1 / -1; }
+    [data-semantic-key="workflow-instance-markers"]:empty { display: none !important; }
+  }
+}
 @media (max-width: 440px) {
   [data-workflow-viewport-controls] { flex-wrap: wrap; }
   [data-workflow-selection] { flex-basis: 100%; }
@@ -864,6 +918,12 @@ dialog[data-semantic-key="card-details"] {
   }
 }
 @media (orientation: landscape) and (max-height: 480px) and (min-width: 540px) and (max-width: 899px) {
+  [data-workflow-frame="selected"][data-workflow-reading] {
+    grid-template-columns: minmax(0, 1fr) clamp(9.25rem, 26%, 12rem);
+    grid-template-rows: auto minmax(0, 1fr);
+    [data-workflow-canvas] { grid-area: 2 / 1; }
+    [data-workflow-actions] { align-content: start; }
+  }
   [data-workflow-frame="selected"] {
     grid-template-columns: minmax(0, 1fr) clamp(9.25rem, 26%, 12rem);
     grid-template-rows: auto auto minmax(0, 1fr);

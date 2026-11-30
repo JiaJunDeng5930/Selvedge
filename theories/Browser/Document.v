@@ -915,7 +915,11 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  DOM.Element key tag (attrs++extra) (styles++field_styles) events metadata content in
  let button (submit:bool) action extra:=
  let purpose:=describe(Model.control_input action)in
- let focusable:=andb (icon_control purpose current_area role) (match role with Roles.NavigationEntry _=>false|_=>true end) in
+ let status_action:=match source,C.action_purpose purpose with
+   |S.TaskRow _ _ (Some notice) _,C.MoreActions _=>Some(task_notice_content notice)
+   |_,_=>None end in
+ let focusable:=match status_action with Some _=>true|None=>
+  andb (icon_control purpose current_area role) (match role with Roles.NavigationEntry _=>false|_=>true end)end in
  let available:=Model.available(Model.control_availability action) in
  let property_help:=match meaning with S.SettingEntry _ property _|S.SupportingControl _ _ property _=>Some(UX.property_help property)|_=>None end in
  let type_:=(if andb submit available then "submit" else "button") in
@@ -946,9 +950,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  let has_help:=negb(String.eqb help "") in
  let describe_help:=has_help && negb(String.eqb help (Model.control_label action)) in
  let extra:=match summary_choice with Some (_,selected)=>("aria-pressed",flag selected)::extra|_=>extra end in
- let extra:=match source,C.action_purpose purpose with
-  |S.TaskRow _ _ (Some _) _,C.NavigateTo _=>("aria-describedby",(key++"/status-slot")%string)::extra
-  |_,_=>extra end in
+ let extra:=match status_action with
+  |Some(kind,_,_)=>("data-navigation-slot","status")::("data-task-notice",kind)::extra
+  |None=>extra end in
  DOM.Element key "button" (attrs++[("type",type_)] ++control_attributes (focusable || negb available) action++
  (match property_help with Some name=>[("aria-label",name)]|None=>[]end)++
  (match role with Roles.WorkOverviewButton count=>[("aria-label",("Work overview · "++text_number count++" tab(s)")%string)]
@@ -969,13 +973,10 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  if N.eqb card(Model.card_identity face)then[DOM.Text(Model.card_title face)]
  else face_children purpose current_area role(Model.control_label action)children
  |S.WorkChoice _ _ _,_=>artwork "columns"++children
- |S.TaskRow _ _ notice _,C.NavigateTo _=>
- navigation_title (key++"/title-slot")%string (Model.control_label action) children ::
-  match notice with None=>[]|Some notice=>
-   let status_key:=(key++"/status-slot")%string in
-   let '(kind,symbol,caption):=task_notice_content notice in
-   [navigation_glyph status_key "status" [("id",status_key);("role","img");("aria-label",caption);
-     ("title",caption);("data-task-notice",kind)] (glyph symbol)] end
+ |S.TaskRow _ _ _ _,C.NavigateTo _=>
+   [navigation_title (key++"/title-slot")%string (Model.control_label action) children]
+ |S.TaskRow _ _ _ _,C.MoreActions _=>
+   match status_action with Some(_,symbol,_)=>glyph symbol|None=>[]end
  |_,_=>match linked_status with
   |Some _=>glyph "conversation"++
       [DOM.Element (key++"/caption")%string "span" [("data-linked-conversation-caption","")]
@@ -1428,7 +1429,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
            (map (fun '(target,name)=>DOM.Element (key++"/target/"++target)%string "option"
               [("value",target)] [] [] empty [DOM.Text name]) targets)];
         control "out" "−" "缩小画布"; control "in" "+" "放大画布"; control "fit" "适应" "适应工作流";
-        control "all" "总览" "查看所有工作流"];
+        control "all" "总览" "查看所有工作流";
+        control "list" "节点与连线" "节点与连线";
+        control "diagram" "画布" "返回工作流画布"];
      DOM.Element (key++"/actions")%string "div" [("data-workflow-actions","")] [] [] empty toolbars;
      node_name_panel (key++"/node-name")%string [("data-workflow-node-detail","")];
      DOM.Element canvas "div" [("data-workflow-canvas","");("role","region");("aria-label",label);("tabindex","0")]

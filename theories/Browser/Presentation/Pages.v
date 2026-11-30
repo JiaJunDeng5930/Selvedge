@@ -180,8 +180,12 @@ Definition task_run_controls snapshot s (task:Read.task) parent :=
  let status:=Read.task_status task in
  let working:=Read.task_working task && negb(String.eqb status "archived") in
  let paused:=String.eqb status "frozen" in
- ((if String.eqb status "active" then []
-   else[information parent "run-status" Information.Status(Read.task_caption task)])++
+ ((match status with
+   |"active"=>[]
+   |"frozen"=>[information parent "run-status" Information.Status "已暂停"]
+   |"stopped"=>[information parent "run-status" Information.Status "已停止"]
+   |"archived"=>[information parent "run-status" Information.Status "已归档"]
+   |_=>[information parent "run-status" Information.Status(Read.task_caption task)] end)++
  (if paused then run_control snapshot s task parent "unfreeze" else [])++
  (if working then run_control snapshot s task parent "interrupt" else []))%list.
 Definition task_details_controls s task parent (hidden : bool) :=
@@ -190,10 +194,18 @@ Definition task_actions_with_details snapshot s task parent hide_details :=
  let id:=task_id task in
  page_region parent Composition.TaskActions Composition.HeadingPosition
   (task_run_controls snapshot s task parent++
-   task_details_controls s id parent hide_details++[Collections.more parent(TaskActions id)]++
+   task_details_controls s id parent hide_details++
+   (if task_archived task then
+     [declared parent Roles.Button (secondary "open-archived-settings" "返回已归档会话"
+       (Input.ServiceInput (Services.OpenArchivedSettings (part parent "open-archived-settings"))))]
+    else [Collections.more parent(TaskActions id)])++
    task_side_controls snapshot s id parent).
-Definition task_has_composer s task :=negb(String.eqb(task_status task)"archived")||
- match Draft.find_draft(Message(task_id task))(State.drafts(State.authoring_state s))with Some _=>true|None=>false end.
+Definition task_has_composer s task :=negb(task_archived task)||
+ match option_map Draft.contents (Draft.find_draft(Message(task_id task))(State.drafts(State.authoring_state s))) with
+ |Some (Draft.MessageBody _ message _)=>
+   negb (String.eqb (Draft.text_value message) "") ||
+   match Draft.text_images message with []=>false|_=>true end
+ |_=>false end.
 Definition task_composer_mounted snapshot s view :=
  match find_task (NavigationIdentity.task_view_task view) snapshot with
  |Some task=>task_has_composer s task

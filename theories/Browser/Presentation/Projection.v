@@ -44,6 +44,7 @@ Definition forest (values:list task) :=
  if existsb (fun entry=>match task_parent entry with Some _=>true|None=>false end) values
  then fst (assemble_forest (TaskIdMap.empty unit) values)
  else map (fun entry=>TaskTree entry []) values.
+Definition current_tasks := filter (fun task=>negb(task_archived task)).
 Definition task_selected route value := match route with
 |Conversation id=>N.eqb id(task_id value)|SharedUI _ (Some id)=>N.eqb id(task_id value)|_=>false end.
 Definition task_details_observation snapshot id :=

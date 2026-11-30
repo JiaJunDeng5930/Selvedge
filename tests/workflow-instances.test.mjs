@@ -152,7 +152,7 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '任务图', exact: true }).click();
   const graph = page.getByRole('region', { name: 'Implement and review', exact: true });
-  const dots = graph.locator('[data-semantic-key="workflow-instance-dot"]');
+  const dots = graph.locator('[data-semantic-key="workflow-instance-dot"]:visible');
   await until(async () => await dots.count() === 2, 'The active instance appears at both nodes');
   const color = dot => dot.evaluate(el => getComputedStyle(el).backgroundColor);
   assert.notEqual(await color(dots.first()), 'rgba(0, 0, 0, 0)');

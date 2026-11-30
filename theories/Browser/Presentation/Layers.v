@@ -51,9 +51,16 @@ Definition card_decision_controls snapshot s subject parent :=
   else []
  |None=>[] end
  |_=>[]end.
-Definition menu_nodes snapshot s subject occurrence parent :=
+Definition menu_nodes snapshot s subject occurrence trigger parent :=
+ let actions:=match subject with
+ |TaskActions id=>
+   let part:=NavigationIdentity.key_payload Navigation.task_status_action_key in
+   if String.eqb (String.substring (String.length trigger - String.length part) (String.length part) trigger) part then
+     value_or [] (option_map (ObjectActions.task_status_items s) (Read.find_task id snapshot))
+   else ObjectActions.menu_items snapshot s subject
+ |_=>ObjectActions.menu_items snapshot s subject end in
  List.app (card_decision_controls snapshot s subject parent)
-   (action_nodes subject occurrence parent (ObjectActions.menu_items snapshot s subject)).
+   (action_nodes subject occurrence parent actions).
 Definition card_choice_nodes snapshot s card decision occurrence query parent :=
  let subject:=CardActions card in
  let search:=BoardFilter.lower_text(BoardFilter.trim query)in
@@ -434,7 +441,7 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
   |State.NavigationPanel TasksDrawer=>
     [dialog_header parent [title parent "Tasks"];
      dialog_body parent [Navigation.task_navigation snapshot s]]
-  |State.ObjectActionsPanel subject=>menu_nodes snapshot s subject(State.layer_occurrence layer)parent
+  |State.ObjectActionsPanel subject=>menu_nodes snapshot s subject(State.layer_occurrence layer)(State.layer_trigger layer)parent
   |State.CardDecisionPanel card decision=>card_choice_nodes snapshot s card decision(State.layer_occurrence layer)(State.layer_query layer)parent
   |State.InformationPanel kind=>information_panel snapshot s kind parent
   |State.BoardSettingsPanel=>board_settings snapshot s parent

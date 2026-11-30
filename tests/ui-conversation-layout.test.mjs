@@ -292,12 +292,12 @@ test('conversation rows keep one resting dot and identify execution that needs a
   await page.setViewportSize({ width: 1280, height: 900 });
 
   async function assertNotice(entry, caption) {
-    const notice = entry.getByRole('img', { name: caption, exact: true });
+    const row = entry.locator('xpath=..');
+    const notice = row.getByRole('button', { name: new RegExp('^' + caption + ' · ') });
     await notice.waitFor();
     assert.equal(await notice.locator('svg').count(), 1);
-    const description = await entry.getAttribute('aria-describedby');
-    assert.ok(description?.split(/\s+/).includes(await notice.getAttribute('id')),
-      'The conversation button includes its execution status in its accessible description');
+    assert.match(await notice.getAttribute('data-help'), /^.+ · .*归档对话$/u);
+    return notice;
   }
 
   const { task_id: runningTask } = await command({ op: 'create', profile, message: 'Hold this response open.' });
@@ -324,4 +324,42 @@ test('conversation rows keep one resting dot and identify execution that needs a
     name: 'bash', arguments: JSON.stringify({ command: 'printf "review"', sandbox_permissions: 'require_escalated',
       justification: 'Verify that a pending approval is visible.' }) }] });
   await assertNotice(await conversationEntry(fixture, approvalTask), '等待审批');
+});
+
+test('a paused conversation can be resumed from its status and archived conversations can be read in Settings', async t => {
+  const title = '可重新打开的归档讨论';
+  const fixture = await browserFixture(t, { taskTitle: () => title });
+  const { page, command, profile } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: 'Keep this discussion available.' });
+  const pending = await modelRequest(fixture, 0);
+  const entry = await conversationEntry(fixture, task_id);
+  await entry.waitFor();
+  await command({ op: 'freeze', task_id });
+  const status = entry.locator('xpath=..').getByRole('button', { name: /^已暂停 · 恢复对话/u });
+  await status.hover();
+  assert.match(await status.getAttribute('data-help'), /恢复对话、归档对话/u);
+  await status.click();
+  const actions = page.getByRole('menu', { name: '对话操作', exact: true });
+  assert.deepEqual(await actions.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
+    ['恢复对话', '归档对话']);
+  await actions.getByRole('button', { name: /恢复/u }).click();
+  await status.waitFor({ state: 'hidden' });
+  fixture.finish(pending.index, { text: 'This reply is preserved in the archive.' });
+  await taskIdle(fixture.running.service, task_id);
+  await command({ op: 'archive', task_id });
+  await entry.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('radio', { name: '已归档会话', exact: true }).click();
+  const search = settings.getByRole('searchbox', { name: '搜索已归档会话', exact: true });
+  await search.fill('没有匹配的词');
+  await settings.getByText('没有匹配的已归档会话。', { exact: true }).waitFor();
+  await search.fill(title);
+  await settings.getByRole('button', { name: title, exact: true }).click();
+  await settings.waitFor({ state: 'hidden' });
+  const main = page.getByRole('main');
+  await main.getByText('This reply is preserved in the archive.', { exact: true }).waitFor();
+  assert.equal(await main.getByRole('combobox', { name: 'Message', exact: true }).count(), 0);
+  await main.getByRole('button', { name: '返回已归档会话', exact: true }).click();
+  assert.equal(await search.inputValue(), title);
 });

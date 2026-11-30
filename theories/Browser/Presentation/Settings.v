@@ -1,6 +1,8 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Numbers TextJson.
 From Selvedge.Adapters Require Common ProviderCatalog.
+From Selvedge.Features Require BoardFilter.
+From Selvedge.Interaction.Experience Require Read.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Interaction.Submission Require Fields.
@@ -23,6 +25,7 @@ Definition section_label section :=
  | SettingsGeneral => "常规" | SettingsModels => "模型" | SettingsTools => "连接器"
  | SettingsExtensions => "扩展"
  | SettingsTasks => "任务" | SettingsContext => "上下文" | SettingsConnection => "服务"
+ | SettingsArchived => "已归档会话"
  end.
 Definition editor_context parent section : node Input.input :=
  information parent "settings-editor-context" Information.Description
@@ -67,6 +70,7 @@ Definition section_design section : settings_section_design :=
    [("connection", "", LocalService);
     ("binding", "本机监听", ConfigurationSettings [["host"]; ["port"]]);
     ("remote", "", ConfigurationSettings [["remote"]])]
+ | SettingsArchived => SectionDesign None []
  end.
 
 Definition primary_group design :=
@@ -600,7 +604,29 @@ Definition compact_navigation parent current :=
          (bind (as_string value) decode_settings_section))) []].
 (* Changing the category changes the scroll document. Editing a setting
    within it preserves the document and its scroll position. *)
-Definition content root parent section services speech :=
+Definition archived_conversations snapshot parent services :=
+ let id := part parent "archived-list" in
+ let raw := Services.archived_query services in
+ let query := BoardFilter.lower_text (BoardFilter.trim raw) in
+ let search := Node (part parent "archived-query") "archived-query" "搜索已归档会话" Roles.Field
+   (SearchChoices raw (fun value => option_map
+     (fun text => Input.ServiceInput (Services.WriteArchivedQuery text)) (as_string value))) [] in
+ search :: match Read.tasks snapshot with
+ | None => [information parent "archive-unavailable" Information.Status "暂时无法读取已归档会话。"]
+ | Some tasks =>
+   let rows := rev (filter (fun task => Read.task_archived task &&
+     BoardFilter.contains query (BoardFilter.lower_text (Read.task_title task))) tasks) in
+   match rows with
+   | [] => [information parent "archive-empty" Information.Status
+       (if String.eqb query "" then "还没有已归档会话。" else "没有匹配的已归档会话。")]
+   | _ => [Node id "archived-list" "已归档会话" Roles.Section Region
+       (map (fun task =>
+         declared id Roles.Button (secondary ("archived/" ++ show_natural (Read.task_id task))
+           (Read.task_title task) (Input.OpenArchivedConversation (Read.task_id task)))) rows)]
+   end
+ end.
+
+Definition content snapshot root parent section services speech :=
  let view := service_configuration services in
  let id := part parent ("settings-content/" ++ settings_section_name section) in
  let design := section_design section in
@@ -608,6 +634,7 @@ Definition content root parent section services speech :=
  let header := page_heading id services section in
  (* The primary collection shares the page heading and its controls. *)
  let body := match section, primary_group design, section_groups design with
+   | SettingsArchived, _, _ => header :: archived_conversations snapshot id services
    | SettingsGeneral, _, appearance_group :: other_groups =>
        (header :: overview root id section services speech (appearance_group :: other_groups) ++ status)%list
    | _, Some group, groups =>
@@ -619,7 +646,7 @@ Definition content root parent section services speech :=
    end in
  Node id "settings-content" "" Roles.Section Region body.
 
-Definition view s :=
+Definition view snapshot s :=
  let services := State.service_state s in
  match Services.settings_return services with
  | None => []
@@ -636,7 +663,7 @@ Definition view s :=
            [declared root Roles.Button (secondary "close" "关闭设置" (Input.ServiceInput Services.CloseSettings));
             title root Navigation.settings_label];
           compact_navigation root section];
-       dialog_body root (navigation body section ++ [content root body section services (State.speech_state s)])]]
+       dialog_body root (navigation body section ++ [content snapshot root body section services (State.speech_state s)])]]
  end.
 
 Definition configuration_action_with_status parent key caption label emphasis status input : node Input.input :=

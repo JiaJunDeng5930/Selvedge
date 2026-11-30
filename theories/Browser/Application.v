@@ -363,7 +363,7 @@ Definition task_relation_title_changed identity task before after :=
 Definition navigation_membership_fields entry :=
  let fields:=map (fun key=>value_or JNull(field key entry)) ["id";"work_id";"parent"] in
  let project:=bind (field "settings" entry) (field "project_id") in
- JArray (value_or JNull project::fields).
+ JArray (JBool(String.eqb(text "status" entry)"archived")::value_or JNull project::fields).
 Definition navigation_world_changed before after :=
  world_fields_changed ["works";"projects"] before after ||
  existsb (fun '(old, current) => negb (Json.equal
@@ -573,10 +573,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
  let layout:=shell_mode_changed before context in
  let invalidate:=first || connected || layout in
  let route_changed:=context_route_changed before context in
+ let history_connection_changed:=match current_route context with
+  |HistorySearch=>section_changed "services" ["connection"] before context
+  |_=>false end in
  let main:=invalidate || (snapshot && main_world_changed before context) ||
    (resized && match current_route context with Graphs=>true|_=>false end) ||
    route_changed || creation_changed before context ||
-   main_local context incoming || negb online ||
+   main_local context incoming || history_connection_changed || negb online ||
    state_changed ["board"] before context ||
    section_changed "authoring" ["search"] before context in
  let nav:=invalidate || resized || (snapshot && navigation_world_changed before context) ||

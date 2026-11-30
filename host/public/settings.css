@@ -238,6 +238,36 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   scroll-padding-block: .5rem;
 }
 [data-semantic-key="settings-content"] :is(section, footer) { min-inline-size: 0 !important; }
+
+[data-semantic-key="settings-content"] input[data-semantic-key="archived-query"] {
+  inline-size: 100% !important;
+  margin-block-end: .5rem;
+}
+
+[data-semantic-key="archived-list"] {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 !important;
+
+  > button {
+    min-block-size: max(44px, 2.5rem) !important;
+    justify-content: start !important;
+    text-align: start !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    border-radius: 0 !important;
+    border-block-end: 1px solid var(--selvedge-border) !important;
+
+    & :is([data-overflow-label], [data-single-line-content]) {
+      inline-size: auto !important;
+      min-inline-size: 0;
+      overflow: visible !important;
+      overflow-wrap: anywhere;
+      white-space: normal !important;
+      mask-image: none !important;
+    }
+  }
+}
 [data-semantic-key="settings-primary"] {
   align-items: stretch !important;
   gap: 0 !important;

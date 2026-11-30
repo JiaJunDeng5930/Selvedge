@@ -44,6 +44,7 @@ Inductive input :=
 | NativeFailed(reason:string)
 | CopyPath(value:string)
 | ServiceInput(input:service_input) | SpeechInput(input:speech_input)
+| OpenArchivedConversation(task:N)
 | TogglePropertySource(owner:editor)(occurrence:N)
 | InspectSource(owner:editor)(request:activity_request)(trigger:string)
 | ClosePanel | OpenInformation(kind:State.information_panel)(trigger:string) | Confirm

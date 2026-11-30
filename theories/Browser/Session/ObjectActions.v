@@ -123,13 +123,26 @@ Definition observe_in snapshot s value :=
  |Some reason=>Action(action_key value)(action_label value)(action_operation value)
    (action_confirmation value)(Unavailable reason) end.
 Definition items snapshot s subject :=map(observe_in snapshot s)(declarations snapshot(State.now s)subject).
-Definition task_menu_actions (task:Read.task) (actions:list action) :=
- filter (fun value=>match action_key value with
-  |"interrupt"|"unfreeze"=>false
+Definition task_control_applies (task:Read.task) key :=
+ match key with
+  |"interrupt"=>Read.task_working task
+  |"unfreeze"=>String.eqb(Read.task_status task)"frozen"
   |"freeze"=>String.eqb(Read.task_status task)"active"
   |"stop"=>String.eqb(Read.task_status task)"active" && Read.task_working task
   |"archive"=>negb(String.eqb(Read.task_status task)"archived")
-  |_=>true end) actions.
+  |_=>true end.
+Definition task_status_decisions task :=
+ filter (fun value =>
+   let key := Decisions.decision_key value in
+   task_control_applies task key &&
+   negb (String.eqb (Read.task_status task) "frozen" && String.eqb key "interrupt"))
+   (Decisions.task_decisions (Read.task_id task)).
+Definition task_status_labels task := map Decisions.decision_label (task_status_decisions task).
+Definition task_status_items s task :=
+ map (observe s) (flat_map (fun value => singleton
+   (from_decision (fun caption => caption) (TaskActions (Read.task_id task)) value)) (task_status_decisions task)).
+Definition task_menu_actions (task:Read.task) (actions:list action) :=
+ filter (fun value=>task_control_applies task (action_key value)) actions.
 Definition card_action_applies snapshot (card:Read.card) (value:action) :=
  let editable:=negb(Read.card_archived card) in
  match action_key value with

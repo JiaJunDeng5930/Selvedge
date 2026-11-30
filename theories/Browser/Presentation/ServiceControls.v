@@ -184,9 +184,9 @@ Definition account_login_view s : list(node Input.input) :=
     [dialog_header parent[title parent "Sign in with ChatGPT"];dialog_body parent body;dialog_actions parent actions]]
  end.
 
-Theorem settings_preserves_return_attention s trigger :
+Theorem settings_preserves_return_attention snapshot s trigger :
  Services.settings_return (State.service_state s) = Some trigger ->
- exists tree, settings s = [tree] /\
+ exists tree, settings snapshot s = [tree] /\
  option_map layer_return_attention (layer_region (node_meaning tree)) =
    Some (Services.settings_focus_target trigger).
 Proof.

@@ -516,13 +516,16 @@ dialog[data-semantic-key="model-picker"] {
     overflow-wrap: anywhere;
   }
   & [data-semantic-key="current-effort"] {
+    --current-effort-size: var(--rich-support-size, .8125rem);
     inline-size: auto !important;
     flex: 0 0 auto !important;
+    font-size: var(--current-effort-size) !important;
+    line-height: var(--rich-support-line, 1.4) !important;
     text-transform: capitalize;
   }
   & [data-semantic-key="current-effort"][data-effort-preview] {
     font-size: 0 !important;
-    &::after { content: attr(data-effort-preview); font-size: .875rem; }
+    &::after { content: attr(data-effort-preview); font-size: var(--current-effort-size); }
   }
   @container model-picker-header (max-width: 12rem) {
     & [data-semantic-key="model-picker-summary"] {

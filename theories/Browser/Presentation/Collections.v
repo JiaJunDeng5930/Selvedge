@@ -35,7 +35,7 @@ Definition projects_page snapshot s parent :=
    (match project_list,tasks snapshot with
    |Some [],_=>[region parent "project/empty" "" Roles.Section
       [information parent "project/empty-description" Information.Description "还没有项目。";create]]
-   |Some values,Some tasks=>map(Navigation.project_entry (selected_project snapshot s) s(State.location(State.navigation_state s))parent (tasks_by_project tasks))values
+   |Some values,Some tasks=>map(Navigation.project_entry (selected_project snapshot s) s(State.location(State.navigation_state s))parent (tasks_by_project(current_tasks tasks)))values
    |_,_=>[information parent "unavailable" Information.Description "项目列表不可用。"]end)].
 Definition project_page snapshot s parent project :=
  let id:=project_id project in
@@ -53,9 +53,9 @@ Definition project_page snapshot s parent project :=
    [read_only parent "guidance" "项目指引"(value_or "尚未设置"(project_instructions project))];
   page_region parent Composition.ProjectTasks Composition.BodyPosition
    (information parent "project/conversations" Information.GroupTitle "项目中的对话" ::
-    match Projection.project_members snapshot id with
+    match option_map current_tasks (Projection.project_members snapshot id) with
     |Some []=>[information parent "tasks-empty" Information.Description "这个项目还没有对话。"]
-    |Some values=>map(task_entry_tree(State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(forest values)
+    |Some values=>map(task_entry_tree(State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(List.rev(forest values))
     |None=>[information parent "tasks-unavailable" Information.Description "对话列表不可用。"]end)].
 Definition elapsed_label seconds:=
  if N.ltb seconds 60 then "刚刚"else if N.ltb seconds 3600 then show_natural(N.div seconds 60)++"分钟前"
@@ -169,6 +169,9 @@ Definition board_page snapshot s parent :=
  let cards:=Projection.visible_cards snapshot s in
  let empty_working:=match cards,BoardFilter.filter_tab(State.board_selection s)with
   |Some [],BoardFilter.Working=>true|_,_=>false end in
+ let empty_query:=match cards with
+   |Some []=>negb (String.eqb (BoardFilter.normalized_query (State.board_selection s)) "")
+   |_=>false end in
  ([browse_heading parent
    (page_region parent Composition.BoardTitle Composition.HeadingPosition
      [title parent "卡片看板";
@@ -176,7 +179,8 @@ Definition board_page snapshot s parent :=
    [board_group parent "primary-action" PrimaryAction
      [declared parent Roles.PrimaryButton(primary "card/new" "新建卡片"(Input.NewCard BoardDomain.Backlog(part parent "card/new")))]];
   page_region parent Composition.BoardControls Composition.HeadingPosition(board_toolbar snapshot s parent empty_working)] ++
- (if empty_working then [information parent "board/working-empty" Information.Status "没有正在执行的卡片"] else
+ (if empty_query then [information parent "board/search-empty" Information.Status "没有匹配的卡片。"] else
+ if empty_working then [information parent "board/working-empty" Information.Status "没有正在执行的卡片"] else
  [page_region parent Composition.BoardStages Composition.BodyPosition
    (match cards with
     |None=>[information parent "pending" Information.Description "正在加载看板。"]
@@ -388,6 +392,25 @@ Definition workflow_controls parent definition :=
      (Input.OpenEditor (Identity.WorkflowStart id) (part key "start-workflow")));
    declared key Roles.Button (secondary "workflow-history" "运行记录"
      (Input.OpenInformation (State.WorkflowHistory id) (part key "workflow-history")))].
+Definition workflow_relationships snapshot parent definition :=
+ let key := part parent "workflow-relationships" in
+ let links := workflow_list "connections" definition in
+ region parent "workflow-relationships" "节点与连线" Roles.Section
+  (map (fun '(index, node) =>
+     let row := part key ("node/" ++ show_natural (N.of_nat index)) in
+     let name := workflow_field "key" node in
+     let kind := match workflow_field "kind" node with
+       |"entrance"=>"入口"|"exit"=>"出口"|_=>"任务" end in
+     let targets := map (workflow_field "target")
+       (filter (fun edge => String.eqb name (workflow_field "source" edge)) links) in
+     Node row "workflow-relationship" "" Roles.Section Region
+       ([group_title row name; information row "node-kind" Information.Description kind] ++
+        (match targets with
+        | [] => []
+        | _ => [information row "node-targets" Information.Description
+                  ("流向 " ++ String.concat "、" targets)]
+        end) ++ [workflow_markers snapshot definition name row])%list)
+   (combine (seq 0 (List.length (workflow_list "nodes" definition))) (workflow_list "nodes" definition))).
 Definition workflow_section snapshot parent compact definition :=
  let id := value_or 0%N (natural_field "workflow_id" definition) in
  let section := workflow_section_key definition in
@@ -400,6 +423,7 @@ Definition workflow_section snapshot parent compact definition :=
    | None => collected end) [] active_runs in
  region parent section (workflow_field "name" definition) Roles.Section
   ([workflow_canvas snapshot key (TaskGraphCanvas.workflow_geometry compact) true definition;
+    workflow_relationships snapshot key definition;
     region key "workflow-preview" "" Roles.Section
      [workflow_canvas snapshot (part key "workflow-preview")
        (TaskGraphCanvas.workflow_preview_geometry (compact && (2 <? List.length (workflow_list "nodes" definition))%nat))

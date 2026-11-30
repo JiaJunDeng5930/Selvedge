@@ -103,11 +103,14 @@ test('the Task model picker switches between its model list and effort control a
     assert.ok(track && track.width > 200 && track.height >= (portrait ? 44 : 30));
   }
 
+  await page.setViewportSize({ width: 1440, height: 900 });
   await effort.focus();
   await page.keyboard.press('End');
   await page.waitForFunction(() =>
     document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === 'xhigh');
   assert.match(await summary.innerText(), /image-fixture\s*xhigh/i);
+  const readout = summary.locator('[data-semantic-key="current-effort"]');
+  const currentSize = await readout.evaluate(node => getComputedStyle(node).fontSize);
   const bounds = await effort.boundingBox();
   const y = bounds.y + bounds.height / 2;
   await page.mouse.move(bounds.x + bounds.width - 15, y);
@@ -115,8 +118,22 @@ test('the Task model picker switches between its model list and effort control a
   await page.mouse.move(bounds.x + 15, y, { steps: 5 });
   await page.waitForFunction(() =>
     document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === '默认');
+  assert.equal(await readout.evaluate(node => getComputedStyle(node, '::after').fontSize), currentSize);
   await page.mouse.up();
   await summary.getByText('默认', { exact: true }).waitFor();
+  const settled = await effort.boundingBox();
+  assert.ok(Math.abs(settled.x - bounds.x) <= 1 && Math.abs(settled.y - bounds.y) <= 1,
+    'Changing reasoning effort keeps the slider under the pointer');
+
+  // Returning to the current value can end a drag without a native change event.
+  const current = settled.x + 15;
+  await page.mouse.move(current, y);
+  await page.mouse.down();
+  await page.mouse.move(settled.x + settled.width - 15, y, { steps: 5 });
+  await page.mouse.move(current, y, { steps: 5 });
+  await page.mouse.up();
+  await readout.and(page.locator(':not([data-effort-preview])')).waitFor();
+  assert.equal(await effort.getAttribute('aria-valuetext'), '默认');
 
   await summary.click();
   await catalogBox.waitFor();

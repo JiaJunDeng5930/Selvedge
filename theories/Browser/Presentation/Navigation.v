@@ -5,7 +5,7 @@ From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Identity Codec.
 From Selvedge.Interaction.Experience Require Read.
 From Selvedge.Browser.Session Require Import Input Services.
-From Selvedge.Browser.Session Require State Navigation Authoring.
+From Selvedge.Browser.Session Require State Navigation Authoring ObjectActions.
 Module SessionNavigation := Selvedge.Browser.Session.Navigation.
 From Selvedge.Browser.Scene Require Import Surface Model Construction.
 From Selvedge.Browser.Presentation Require Import Projection.
@@ -65,12 +65,18 @@ Definition work_picker snapshot s parent identity :=
 Definition task_attention (task:Read.task) : option task_notice :=
  match task_status task with
  |"archived"=>Some NoticeArchived
- |status=>if Read.task_awaiting_human task then Some NoticeWaiting else
-  if String.eqb status "frozen" then Some NoticePaused else
-  if Read.task_execution_failed task then Some NoticeFailure else
+|status=>if String.eqb status "frozen" then Some NoticePaused else
+  if Read.task_awaiting_human task then Some NoticeWaiting else
   if String.eqb status "stopped" then Some NoticeStopped else
+  if Read.task_execution_failed task then Some NoticeFailure else
   if task_working task then Some NoticeRunning else None
  end.
+Definition task_status_action_key := "task-status-actions".
+Definition task_status_actions task notice :=
+ let status := match notice with
+  |NoticePaused=>"已暂停"|NoticeWaiting=>"等待审批"|NoticeStopped=>"已停止"
+  |NoticeFailure=>"执行出错"|NoticeRunning=>"运行中"|NoticeArchived=>"已归档" end in
+ status ++ " · " ++ String.concat "、" (ObjectActions.task_status_labels task).
 Definition task_row current key (task:Read.task) (disclosure:option bool) : node Input.input :=
  let id:=task_id task in
  let selected:=task_selected current task in
@@ -78,10 +84,17 @@ Definition task_row current key (task:Read.task) (disclosure:option bool) : node
   let label:=(if expanded then "Collapse branches of " else "Expand branches of ")++task_title task in
   [Node(part key "toggle-branches")"toggle-branches" label Roles.Button
    (PanelToggle expanded(secondary "toggle-branches" label(Input.ToggleTaskBranches id)))[]]end in
+ let notice:=task_attention task in
  Node key "task-entry" (task_title task) Roles.Section
-  (TaskRow id(task_status task)(task_attention task)selected)
+  (TaskRow id(task_status task)notice selected)
   (toggle ++ [declared key(Roles.NavigationEntry selected)
-     (secondary "open"(task_title task)(Input.Navigate(Conversation id)))])%list.
+     (secondary "open"(task_title task)(Input.Navigate(Conversation id)))] ++
+   match notice with
+   |None=>[]
+   |Some status=>[declared key Roles.Button
+      (secondary task_status_action_key (task_status_actions task status)
+        (Input.OpenObjectActions(TaskActions id)(part key task_status_action_key)))]
+   end)%list.
 Definition with_task_branches (header:node Input.input) branches : node Input.input :=
  let 'Node key semantic label role meaning controls:=header in
  Node key semantic label role meaning (controls ++ branches)%list.
@@ -94,7 +107,7 @@ Fixpoint task_entry_tree current collapsed parent (tree:task_tree) : node Input.
  with_task_branches (task_row current key task disclosure)
    (match disclosure with
     |Some true=>[Node(part key "children")"task-children" "Subtasks" Roles.NavigationCollection
-      (TaskChildren id)(map(task_entry_tree current collapsed key)children)]
+      (TaskChildren id)(List.rev (map(task_entry_tree current collapsed key) children))]
     |_=>[]end).
 
 Record task_row_projection := TaskRowProjection {
@@ -171,7 +184,7 @@ Definition project_entry selected_id s current parent members (project:project) 
      declared key(Roles.NavigationEntry selected)(secondary "open"(project_name project)(Input.Navigate(ProjectHome id)));
      declared key Roles.Button(secondary "create" "在项目中开始对话"(Input.BeginTask(Some id)));
      declared key Roles.Button(secondary "more" "项目操作"(Input.OpenObjectActions(ProjectActions id)(part key "more")))] ::
-   if expanded then map(task_entry_tree current (State.collapsed_tasks s) key)(forest(value_or [] (TaskIdMap.find id members))) else []).
+   if expanded then map(task_entry_tree current (State.collapsed_tasks s) key)(List.rev(forest(value_or [] (TaskIdMap.find id members)))) else []).
 Definition rename_work s :=
  match State.active_work(State.navigation_state s)with
  |None=>[]
@@ -192,7 +205,7 @@ Definition task_collection snapshot s :=
  let current:=State.location navigation in
  let content:=match tasks snapshot,projects snapshot with
  |Some all,Some groups=>
-   let scoped:=work_tasks(State.active_work navigation)all in
+   let scoped:=work_tasks(State.active_work navigation)(current_tasks all) in
    let members:=tasks_by_project scoped in
    let visible:=match State.active_work navigation with
     |None=>groups|Some _=>filter(fun p=>TaskIdMap.mem (project_id p) members)groups end in
@@ -200,8 +213,8 @@ Definition task_collection snapshot s :=
     |[]=>[]
     |trees=>[region "/navigation" "independent-tasks" "" Roles.NavigationSection
         (information(part "/navigation" "independent-tasks")"title" Information.NavigationCaption "未归入项目的对话"::
-        map(task_entry_tree current (State.collapsed_tasks s) "/navigation")trees)]end in
-   List.app(map(project_entry (selected_project snapshot s) s current "/navigation" members)visible)independent
+        map(task_entry_tree current (State.collapsed_tasks s) "/navigation")(List.rev trees))]end in
+   List.app independent(map(project_entry (selected_project snapshot s) s current "/navigation" members)visible)
  |_,_=>[read_only "/navigation" "unavailable" "Tasks" "Task navigation observations unavailable"]end in
  region "/navigation" "contents" "" Roles.NavigationCollection
   (region "/navigation" "task-creation" "" Roles.NavigationSection

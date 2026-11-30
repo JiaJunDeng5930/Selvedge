@@ -111,10 +111,10 @@ Definition decode_connection value := match string_field "status" value with
  |_=>None end.
 Inductive SettingsSection :=
 | SettingsGeneral | SettingsModels | SettingsTools | SettingsExtensions
-| SettingsTasks | SettingsContext | SettingsConnection.
+| SettingsTasks | SettingsContext | SettingsConnection | SettingsArchived.
 Definition settings_sections :=
   [SettingsGeneral; SettingsModels; SettingsTools; SettingsExtensions;
-   SettingsTasks; SettingsContext; SettingsConnection].
+   SettingsTasks; SettingsContext; SettingsConnection; SettingsArchived].
 Definition settings_section_name section :=
   match section with
   | SettingsGeneral => "general"
@@ -124,6 +124,7 @@ Definition settings_section_name section :=
   | SettingsTasks => "tasks"
   | SettingsContext => "context"
   | SettingsConnection => "connection"
+  | SettingsArchived => "archived-conversations"
   end.
 Definition decode_settings_section name :=
   find (fun section => String.eqb (settings_section_name section) name)
@@ -137,8 +138,8 @@ Record services := Services {
   preparations:list(resource preparation directory_observation); workspace_git:resource Observation.git_request bool;
   cloud_repository:resource Observation.git_request bool;
   command_assessments:list(resource CommandAssessment.request CommandAssessment.observation);
-  service_configuration:Configuration.state }.
-Definition initial := Services ConnectionDormant None SettingsGeneral SystemAppearance 0 [] Dormant Dormant "" None None [] Dormant Dormant [] Configuration.initial.
+  service_configuration:Configuration.state; archived_query:string }.
+Definition initial := Services ConnectionDormant None SettingsGeneral SystemAppearance 0 [] Dormant Dormant "" None None [] Dormant Dormant [] Configuration.initial "".
 Definition connected s := match connection s with ConnectionReady _ => true | _ => false end.
 Definition retained_file_handles s := flat_map(fun resource=>match resource with
  |Loading _ request|Failed _ request _=>[file_handle(upload_file request)]
@@ -185,6 +186,7 @@ Inductive service_input :=
 | WorkspaceGitCompleted(ticket:N)(outcome:sum string bool)
 | CloudRepositoryCompleted(ticket:N)(outcome:sum string bool) | RefreshCloudRepository(owner:editor)
 | OpenSettings | OpenModelSettings(trigger:string) | CloseSettings | SelectSettingsSection(section:SettingsSection)
+| OpenArchivedSettings(trigger:string) | WriteArchivedQuery(query:string)
 | LoadConfiguration | SelectConfiguration(path:list string)
 | EditConfigurationAt(path:list string)(raw:string) | CancelConfigurationEdit
 | SelectConfigurationItem(path:list string)(name:string) | BeginAddConfigurationItem(path:list string)
@@ -353,6 +355,13 @@ Definition service_step input s :=
   | DismissStorageProblem => keep (with_storage_problem None s)
   | OpenSettings => open_settings SettingsGeneral "nav/settings" s
   | OpenModelSettings trigger => open_settings SettingsModels trigger s
+  | OpenArchivedSettings trigger =>
+      keep (with_settings_section SettingsArchived (with_settings_return (Some trigger) s))
+  | WriteArchivedQuery query =>
+      match settings_open s, settings_section s with
+      | true, SettingsArchived => keep (set archived_query (fun _ => query) s)
+      | _, _ => keep s
+      end
   | CloseSettings=>effects(with_settings_return None s)(match settings_return s with Some trigger=>[Focus(settings_focus_target trigger)]|None=>[]end)
   | SelectSettingsSection section =>
       if settings_open s then
@@ -433,7 +442,7 @@ Definition encode_unit (_:unit):json:=JNull.
 Definition decode_unit(j:json):option unit:=match j with JNull=>Some tt|_=>None end.
 Definition encode_services s := JObject[("connection",encode_connection(connection s));("settings_return",match settings_return s with None=>JNull|Some trigger=>JString trigger end);("settings_section", JString (settings_section_name (settings_section s)));("appearance",JString(appearance_name(theme s)));("next",number(next_ticket s));("uploads",JArray(map(encode_resource encode_upload encode_attachment)(uploads s)));("preview",encode_resource encode_preview JString(preview s));("directory",encode_resource encode_directory(fun j=>j)(directory s));("directory_location",JString(directory_location s));("preparations",JArray(map(encode_resource encode_preparation encode_directory_observation)(preparations s)));("workspace_git",encode_resource encode_git_request JBool(workspace_git s));
   ("cloud_repository",encode_resource encode_git_request JBool(cloud_repository s));
-  ("command_assessments",JArray(map(encode_resource CommandAssessment.encode_request CommandAssessment.encode_observation)(command_assessments s)));("model_preference",match model_preference s with None=>JNull|Some value=>preference_json value end);("storage_problem",match storage_problem s with None=>JNull|Some message=>JString message end);("service_configuration", Configuration.encode (service_configuration s))].
+  ("command_assessments",JArray(map(encode_resource CommandAssessment.encode_request CommandAssessment.encode_observation)(command_assessments s)));("model_preference",match model_preference s with None=>JNull|Some value=>preference_json value end);("storage_problem",match storage_problem s with None=>JNull|Some message=>JString message end);("service_configuration", Configuration.encode (service_configuration s));("archived_query", JString (archived_query s))].
 Definition decode_services j :=
   c<-bind(field "connection" j)decode_connection;;o<-bind(field "settings_return" j)(fun value=>match value with JNull=>Some None|JString trigger=>Some(Some trigger)|_=>None end);;
   section<-bind(string_field "settings_section" j)decode_settings_section;;
@@ -443,7 +452,8 @@ Definition decode_services j :=
   d<-bind(field "directory" j)(decode_resource decode_directory decode_directory_catalog);;
   l<-string_field "directory_location" j;;pref<-bind(field "model_preference" j)(fun value=>match value with JNull=>Some None|_=>option_map (@Some (string*string))(decode_preference value)end);;problem<-bind(field "storage_problem" j)(fun value=>match value with JNull=>Some None|JString message=>Some(Some message)|_=>None end);;ps<-list_field(decode_resource decode_preparation decode_directory_observation) "preparations" j;;git<-bind(field "workspace_git" j)(decode_resource decode_git_request as_bool);;
   cloud<-bind(field "cloud_repository" j)(decode_resource decode_git_request as_bool);;
-  assessments<-list_field(decode_resource CommandAssessment.decode_request CommandAssessment.decode_observation)"command_assessments" j;;configuration<-bind(field "service_configuration" j)Configuration.decode;;Some(Services c o section a n u p d l pref problem ps git cloud assessments configuration).
+  assessments<-list_field(decode_resource CommandAssessment.decode_request CommandAssessment.decode_observation)"command_assessments" j;;configuration<-bind(field "service_configuration" j)Configuration.decode;;
+  query<-string_field "archived_query" j;;Some(Services c o section a n u p d l pref problem ps git cloud assessments configuration query).
 Definition encode_effect e :=
   let effect kind fields:=JObject(("type",JString kind)::fields)in
   match e with

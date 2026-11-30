@@ -123,6 +123,36 @@ test('board filters provide a compact keyboard-searchable assignee list', async 
   }
 });
 
+test('narrow board search brings a matching card into view again after opening its conversation', async t => {
+  const { page, command } = await browserFixture(t);
+  const title = 'Completed milestone for board search';
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  await command({ op: 'create_card', title, status: 'done', task_id });
+  await page.setViewportSize({ width: 320, height: 568 });
+  const visitBoard = async () => {
+    await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+    await page.getByRole('button', { name: '卡片看板', exact: true }).filter({ visible: true }).click();
+  };
+  await visitBoard();
+  const search = page.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  const assertCardInView = () => page.waitForFunction(text => {
+    const card = [...document.querySelectorAll('[data-card-id]')].find(node => node.dataset.cardTitle === text);
+    if (!card) return false;
+    const track = card.closest('[data-page-region="board-stages"]');
+    const bounds = card.getBoundingClientRect();
+    const port = track.getBoundingClientRect();
+    return bounds.left >= port.left - 1 && bounds.right <= port.right + 1;
+  }, title);
+  await search.fill(title);
+  await assertCardInView();
+  await page.getByRole('article', { name: title, exact: true })
+    .getByRole('button', { name: '打开对话', exact: true }).click();
+  await page.locator(`main[data-view="main-task/${task_id}"], main [data-view="main-task/${task_id}"]`).waitFor();
+  await visitBoard();
+  assert.equal(await search.inputValue(), title);
+  await assertCardInView();
+});
+
 test('enabling board automation includes existing eligible cards and disabling preserves active conversations', async t => {
   const { page, command, running, requests, finish } = await browserFixture(t);
   await command({ op: 'board_settings', automatic: false, draft_profile: '' });
@@ -725,7 +755,7 @@ test('the board keeps empty stages visible and counts only matching cards linked
   const { task_id } = await command({ op: 'create', profile: 'interactive', message });
   const { task } = await command({ op: 'read', task_id });
   const nav = page.getByRole('navigation', { name: 'Task tree', exact: true });
-  await nav.locator(`[data-task-id="${task_id}"]`).getByRole('img', { name: '运行中', exact: true }).waitFor();
+  await nav.locator(`[data-task-id="${task_id}"]`).getByRole('button', { name: /^运行中 · /u }).waitFor();
   await page.getByRole('radio', { name: '仅执行中 · 0', exact: true }).waitFor();
 
   const title = 'Plan the release';
@@ -799,7 +829,7 @@ test('the board keeps empty stages visible and counts only matching cards linked
   const search = page.getByPlaceholder('搜索卡片', { exact: true });
   await search.fill('different card title');
   await page.getByRole('radio', { name: '仅执行中', exact: true, checked: true }).waitFor();
-  const noWorkingCards = page.getByRole('status').filter({ hasText: /^没有正在执行的卡片$/ });
+  const noWorkingCards = page.getByRole('status').filter({ hasText: /^没有匹配的卡片。$/ });
   await noWorkingCards.waitFor();
   assert.equal(await board.locator('[data-board-stage]').count(), 0);
   await card.waitFor({ state: 'hidden' });

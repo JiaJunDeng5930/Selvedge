@@ -144,7 +144,7 @@ Definition overlay_region_with render_layer section snapshot state capacity : li
  match section with
  |DrawerOverlay=>Navigation.navigation_layers snapshot state capacity
  |WorkspaceOverlay layer=>[render_layer layer]
- |SettingsOverlay=>ServiceControls.settings state
+ |SettingsOverlay=>ServiceControls.settings snapshot state
  |ConfigurationOverlay=>Settings.configuration_editor state
  |DirectoryOverlay=>ServiceControls.directory_view snapshot state
  |PreviewOverlay=>ServiceControls.preview_view state

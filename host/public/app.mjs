@@ -91,6 +91,7 @@ let historyLocation = null;
 let searchResultsPosition = null;
 let historyResultsNode = null;
 let boardTrack = null;
+let boardQuery = '';
 let boardFirstLane = null;
 let boardScrollControls = null;
 let boardHasOverflow = false;
@@ -537,6 +538,12 @@ function render(mode = 'region') {
 }
 function refreshPageLayout(previous, offset, routeChanged) {
   const track = surface.querySelector('[data-page-region="board-stages"]');
+  const query = surface.querySelector('[data-semantic-key="board-search"]')?.value.trim() ?? '';
+  if (track && (track !== boardTrack || query !== boardQuery) && track.scrollWidth > track.clientWidth) {
+    const lane = query ? track.querySelector('[data-board-stage]:has([data-card-id])') : track.firstElementChild;
+    if (lane) track.scrollLeft += lane.getBoundingClientRect().left - track.getBoundingClientRect().left - track.clientLeft;
+  }
+  boardQuery = query;
   const firstLane = track?.firstElementChild ?? null;
   const controls = surface.querySelector('[data-board-scroll-controls]');
   if (controls !== boardScrollControls || track !== boardTrack) {

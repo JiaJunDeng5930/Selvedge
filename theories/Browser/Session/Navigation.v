@@ -10,7 +10,7 @@ From Selvedge.Browser.Session Require Import Input.
 From Selvedge.Browser Require Import DocumentState.
 From Selvedge.Browser.Session Require State Services.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Interaction.Experience Require Model Activity.
+From Selvedge.Interaction.Experience Require Model Activity Read.
 From Selvedge.Interaction.Submission Require Fields Parameters.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Foundation Require OptionList.
@@ -397,6 +397,14 @@ Definition toggle_disclosure id collapsed :=
 Definition step snapshot input state:option result:=match input with
  |Input.Navigate destination=>Some(visit snapshot destination state)
  |Input.OpenConversationLink task=>Some(visit snapshot(Conversation task)state)
+ |Input.OpenArchivedConversation task=>
+   let services:=State.service_state state in
+   Some(match Services.settings_open services, Services.settings_section services, Read.find_task task snapshot with
+   |true, Services.SettingsArchived, Some entry=>
+      if Read.task_archived entry then
+        visit snapshot (Conversation task) (State.with_services (Services.with_settings_return None services) state)
+      else keep state
+   |_,_,_=>keep state end)
  |Input.SelectWork work=>Some(select_work snapshot work state)
  |Input.CreateWork=>Some(create_work snapshot state)
  |Input.SelectSharedTask work task=>Some(visit snapshot(SharedUI work task)state)

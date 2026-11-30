@@ -235,6 +235,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+[data-workspace-heading]:has([data-semantic-key="open-archived-settings"])
+  [data-page-region="conversation-title"] > [data-semantic-key="heading"] {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  block-size: auto !important;
+  & :is([data-overflow-label], [data-single-line-content]) {
+    inline-size: auto !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    mask-image: none !important;
+  }
+}
 [data-page-region="conversation-title"] > [data-semantic-key="worktree/error"] {
   white-space: normal;
   overflow-wrap: anywhere;

@@ -16,7 +16,9 @@ export function installModelPickerPreview(surface) {
     pointers.delete(event.pointerId);
     // A native change can follow pointerup within the same task.
     setTimeout(() => {
-      if (gestures.get(gesture.input) === gesture) gestures.delete(gesture.input);
+      if (gestures.get(gesture.input) !== gesture) return;
+      gestures.delete(gesture.input);
+      clearPreview(gesture.input);
     }, 0);
   };
   const window = surface.ownerDocument.defaultView;
@@ -42,8 +44,7 @@ export function installModelPickerPreview(surface) {
     if (preview.effort) preview.effort.dataset.effortPreview = label;
     input.setAttribute('aria-valuetext', label);
   });
-  const clear = event => {
-    const input = event.target;
+  const clearPreview = input => {
     const preview = previews.get(input);
     if (!preview) return;
     previews.delete(input);
@@ -58,6 +59,7 @@ export function installModelPickerPreview(surface) {
         input.value = committedIndex();
     });
   };
+  const clear = event => clearPreview(event.target);
   surface.addEventListener('change', event => {
     const input = event.target;
     const gesture = gestures.get(input);

@@ -204,6 +204,46 @@ test('Search finds the displayed conversation title and lets the user retry a lo
   assert.equal(await page.getByText('This command is already pending.', { exact: true }).count(), 0);
 });
 
+test('Open conversation search recovers when the event connection returns', { timeout: 45000 }, async t => {
+  const { browser, running } = await browserFixture(t);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    const fetchRequest = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (url.pathname !== '/api/events' || window.endFixtureStream) return fetchRequest(input, init);
+      const controller = new AbortController();
+      window.endFixtureStream = () => controller.abort();
+      return fetchRequest(input, { ...init,
+        signal: init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal });
+    };
+  });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const query = page.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  const search = page.getByRole('button', { name: '搜索', exact: true });
+  await query.fill('same keyword after reconnect');
+  await search.and(page.locator(':enabled')).waitFor();
+  const gate = Promise.withResolvers();
+  try {
+    await page.route('**/api/events?*', async route => {
+      await gate.promise;
+      await route.continue();
+    });
+    await page.evaluate(() => window.endFixtureStream());
+    const reconnect = page.locator('[data-semantic-key="history-reconnect"]');
+    await reconnect.waitFor();
+    assert.ok(await search.isDisabled());
+    assert.equal(await query.inputValue(), 'same keyword after reconnect');
+    gate.resolve();
+    await reconnect.waitFor({ state: 'hidden', timeout: 20000 });
+    await search.click();
+    await page.getByText('没有匹配结果', { exact: true }).waitFor();
+    assert.equal(await query.inputValue(), 'same keyword after reconnect');
+  } finally { gate.resolve(); }
+});
+
 test('Search gives the keyword room and keeps long scope choices usable on narrow screens', { timeout: 60000 }, async t => {
   const title = '季度复核的交付记录';
   const projectName = '季度复核与正式发布前需要逐项确认的文档归档项目';
