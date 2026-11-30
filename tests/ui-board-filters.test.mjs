@@ -802,6 +802,41 @@ test('the board keeps empty stages visible and counts only matching cards linked
   assert.equal(await observedCard.getByText('工作中', { exact: true }).count(), 0);
 });
 
+test('creating a board card keeps the selected project and editing can clear it', async t => {
+  const { page, command } = await browserFixture(t);
+  const project = 'Release planning project';
+  const { project_id } = await command({ op: 'create_project', name: project, workspace: { roots: [] } });
+  const title = 'Card linked to a project from the board';
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.getByRole('button', { name: '新建卡片', exact: true }).click();
+  const capture = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  await capture.getByRole('textbox', { name: '标题', exact: true }).fill(title);
+  await capture.getByText('更多卡片选项', { exact: true }).click();
+  const projectChoice = dialog => dialog.getByRole('combobox', { name: '所属项目', exact: true });
+  await projectChoice(capture).selectOption({ label: project });
+  const created = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
+    && response.request().postDataJSON()?.command?.op === 'create_card');
+  await capture.getByRole('button', { name: '创建卡片', exact: true }).click();
+  const { reply } = await (await created).json();
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  const { card_id } = reply.result;
+  const card = await command({ op: 'read_card', card_id });
+  assert.equal(card.project, String(project_id));
+  await page.getByRole('button', { name: `打开 ${title}`, exact: true }).click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText(project, { exact: true }).waitFor();
+  await details.getByRole('button', { name: '编辑卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑卡片', exact: true });
+  await editor.getByText('更多卡片选项', { exact: true }).click();
+  const projectField = projectChoice(editor);
+  await projectField.waitFor();
+  assert.equal(await projectField.inputValue(), String(project_id));
+  await projectField.selectOption({ label: '不关联项目' });
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  assert.equal((await command({ op: 'read_card', card_id })).project, '');
+});
+
 test('adding an existing conversation to the board restores its defaults on cancel and never starts another conversation', async t => {
   const { page, command, running, requests, finish } = await browserFixture(t);
   const { project_id } = await command({ op: 'create_project', name: 'Release planning', workspace: { roots: [] } });

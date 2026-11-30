@@ -102,6 +102,7 @@ Definition kind e field := match field with
 | DeliveryIntent => KEnum "send" ["steer"]
 | CardStage => KEnum (Domain.stage_name Domain.Backlog) (map Domain.stage_name (tl Domain.stages))
 | CardPriority => KEnum (Domain.priority_name Domain.NoPriority) (map Domain.priority_name (tl Domain.priorities))
+| CardProject => KOptional KNatural
 | CardLabels | ForkMessages => KArray KText
 | CardAttachments => KArray KJson
 | ForkCount => KNatural
