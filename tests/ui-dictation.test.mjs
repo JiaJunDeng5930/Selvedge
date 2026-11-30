@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browserFixture } from './fixtures/browser.mjs';
 
-test('the voice menu explains unavailable microphone access before an action', async t => {
-  const { page, running } = await browserFixture(t);
+test('the voice help opens the same conversation and leaves the guidance available', async t => {
+  const { page, running, command } = await browserFixture(t);
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const { task } = await command({ op: 'read', task_id });
   await page.addInitScript(() => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }));
   await page.route('**/api/audio/capabilities', route => route.fulfill({
     json: { connections: [{ id: 'fixture', label: 'Fixture microphone', asr: true, voice: true }] },
   }));
   await page.reload();
+  await page.getByRole('navigation', { name: 'Task tree', exact: true })
+    .getByRole('button', { name: task.title, exact: true }).click();
   const tools = page.getByRole('main').locator('details[data-voice-controls]');
   await tools.locator('summary').click();
   const guidance = tools.locator('[data-semantic-key="speech-microphone-unavailable"]');
@@ -22,11 +26,15 @@ test('the voice menu explains unavailable microphone access before an action', a
   await help.getByRole('heading', { name: '打开 Selvedge 语音入口', exact: true }).waitFor();
   const forward = help.getByRole('link', { name: '打开本机语音入口', exact: true });
   const { port } = new URL(running.address);
-  assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/`);
+  assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/#conversation=${task_id}`);
   assert.match(await help.locator('code').textContent(),
     new RegExp(`ssh -N -L 127\\.0\\.0\\.1:${port}:127\\.0\\.0\\.1:${port} `));
+  const entry = help.waitForEvent('popup');
   await forward.click();
-  await help.getByRole('heading', { name: '新建对话', exact: true }).waitFor();
+  const forwarded = await entry;
+  await forwarded.getByRole('main').getByRole('heading', { name: task.title, exact: true }).waitFor();
+  assert.ok(await forward.isVisible(), 'The guidance stays open while the user tries the link');
+  await forwarded.close();
   await help.close();
   assert.ok(await tools.locator('summary').isVisible(), 'Opening the recovery path preserves the original tab');
 });

@@ -313,6 +313,14 @@
   inline-size: auto !important;
   color: var(--selvedge-warning) !important;
 }
+[data-semantic-key="approval-receipt"] {
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  gap: .125rem .5rem !important;
+  padding-inline: .5rem !important;
+  color: var(--selvedge-muted) !important;
+  & > [data-semantic-key="approval-outcome"] { inline-size: auto !important; }
+}
 [data-semantic-key="approval-details"] {
   display: grid !important;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));

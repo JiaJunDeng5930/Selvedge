@@ -5,6 +5,7 @@ import { defaultConfig, validateConfig } from '../host/config.mjs';
 import { events } from '../host/network.mjs';
 import { startServer } from '../host/server.mjs';
 import { home, taskIdle } from './support.mjs';
+import { observeConnection } from '../host/public/connection.mjs';
 
 test('opening the browser reads a conversation history only when that conversation becomes visible', async t => {
   const { page, command, running } = await browserFixture(t);
@@ -312,4 +313,28 @@ test('browser command receipts stay small when older conversations and messages 
   await taskIdle(service, taskId);
   const { reply } = await service.command({ op: 'read', task_id: taskId });
   assert.ok(JSON.stringify(reply.result.messages).includes(current), 'The new text is durably readable');
+});
+
+test('a state snapshot alone does not report a renewed event connection', async () => {
+  const opened = Promise.withResolvers();
+  const events = Promise.withResolvers();
+  const controller = new AbortController();
+  const snapshot = { namespace: 'fixture', sequence: 11 };
+  let received = null;
+  let ready = false;
+  const connection = observeConnection({
+    request: async () => snapshot,
+    fetchEvents: () => { opened.resolve(); return events.promise; },
+    signal: controller.signal,
+    sequence: () => snapshot.sequence,
+    namespace: () => snapshot.namespace,
+    snapshot: value => { received = value; },
+    ready: () => { ready = true; controller.abort(); },
+  });
+  await opened.promise;
+  assert.equal(received, snapshot);
+  assert.equal(ready, false);
+  events.resolve(new Response(new ReadableStream()));
+  await connection;
+  assert.equal(ready, true);
 });

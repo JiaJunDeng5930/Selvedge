@@ -96,6 +96,7 @@ Record search := Search {
   search_return : option search_origin
 }.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
+Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
 Record authoring := Authoring {
   drafts : list draft;
   next : N;
@@ -103,7 +104,8 @@ Record authoring := Authoring {
   history_search : search;
   skill_catalogs : list (resource skill_request (list SkillMention.skill));
   mentions : list (editor * SkillMention.mention_state);
-  draft_model_manual : bool
+  draft_model_manual : bool;
+  last_approval : option approval_receipt
 }.
 Inductive reading_intent := FollowingLatest | ReadingHistory.
 Record reader := Reader { reading_task : N; reader_generation : N;
@@ -188,7 +190,7 @@ Definition pending_search state:=existsb(fun pending=>match purpose pending with
  |SearchSubmission _ _ _ _=>true|_=>false end)(awaiting(authoring_state state)).
 Definition initial := State
   (Navigation Start None [] AutomaticNavigation true 0 [])
-  (Authoring [] 0 [] (Search "" None None None None None) [] [] false)
+  (Authoring [] 0 [] (Search "" None None None None None) [] [] false None)
   Services.initial Speech.initial [] [] Selvedge.Interaction.Interactive.State.initial
   BoardFilter.empty DocumentState.initial_retention [] [] None 0.
 Definition with_navigation value := set navigation_state (fun _=>value).

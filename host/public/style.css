@@ -1017,6 +1017,15 @@ dialog[data-semantic-key="side-conversation"] {
   }
   & code { font-family: ui-monospace, monospace; font-size: .8125em; }
   & a { color: var(--selvedge-accent); text-underline-offset: .18em; }
+  & button {
+    font: inherit;
+    color: var(--selvedge-text);
+    background: var(--selvedge-surface);
+    border: 1px solid var(--selvedge-border);
+    border-radius: .35rem;
+    padding: .3rem .6rem;
+    cursor: pointer;
+  }
 }
 @supports (anchor-scope: --voice-trigger) and (top: anchor(top)) {
   [data-voice-controls] { anchor-scope: --voice-trigger; }

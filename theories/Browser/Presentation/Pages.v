@@ -198,10 +198,25 @@ Definition task_composer_mounted snapshot s view :=
  match find_task (NavigationIdentity.task_view_task view) snapshot with
  |Some task=>task_has_composer s task
  |None=>false end.
+Definition approval_composer_receipt s parent task : list (node Input.input) :=
+ let state:=State.authoring_state s in
+ let submitting:=existsb(fun request=>match State.operation_decision_target(State.accepted_command request)with
+  |Some(owner,_)=>N.eqb owner task|None=>false end)(State.awaiting state)in
+ if submitting then [] else match State.last_approval state with
+ |Some receipt=>if N.eqb task(State.approval_task receipt) &&
+      N.eqb (State.reader_generation(SessionNavigation.reader_for s task))(State.approval_visit receipt) then
+    let key:=part parent "approval-receipt" in
+    [region parent "approval-receipt" "" Roles.Section
+      [information key "approval-outcome" Information.Status
+        (if State.approval_allowed receipt then "审批已批准。" else "审批已拒绝。");
+       declared key Roles.Button (secondary "review" "查看处理记录"(Input.FollowLatest task))]]
+   else []
+ |None=>[]end.
 Definition task_composer snapshot s view parent task :=
  let owner:=Message(task_id task)in
  if task_has_composer s task then match Editors.composer_view snapshot s owner(NavigationIdentity.task_view_key view(editor_key owner))with
- |Some composer=>Some(page_region parent Composition.ComposerInput Composition.DockPosition[composer])
+ |Some composer=>Some(page_region parent Composition.ComposerInput Composition.DockPosition
+   (approval_composer_receipt s parent (task_id task)++[composer]))
  |None=>None end else None.
 Definition conversation_composer snapshot s view parent :=
  bind(find_task(NavigationIdentity.task_view_task view)snapshot)(task_composer snapshot s view parent).

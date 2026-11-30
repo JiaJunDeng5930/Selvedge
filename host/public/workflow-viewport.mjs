@@ -125,7 +125,7 @@ export function installWorkflowViewport(surface) {
   function view(viewport) {
     let current = views.get(viewport);
     if (!current) {
-      current = { x: inset, y: inset, scale: 1, target: '', drag: null, frame: null, fitted: false,
+      current = { x: inset, y: inset, scale: 1, target: '', drag: null, frame: null, fitted: false, wholeGraph: false,
         thumbnailZoom: defaultThumbnailZoom };
       views.set(viewport, current);
     }
@@ -207,8 +207,10 @@ export function installWorkflowViewport(surface) {
     const contentHeight = group.scrollHeight;
     const clearance = shortLandscape.matches ? inset / 2 : inset;
     const normalScale = width >= 900 ? 1.4 : 1;
-    current.scale = clamp(Math.min(normalScale,
-      (width - 2 * clearance) / contentWidth, (height - 2 * clearance) / contentHeight));
+    const fittedScale = Math.min(normalScale,
+      (width - 2 * clearance) / contentWidth, (height - 2 * clearance) / contentHeight);
+    const largeText = parseFloat(getComputedStyle(document.documentElement).fontSize) >= 24;
+    current.scale = clamp(largeText && !current.wholeGraph ? Math.max(0.8, fittedScale) : fittedScale);
     current.x = Math.max(clearance, (width - contentWidth * current.scale) / 2) - group.offsetLeft * current.scale;
     current.y = Math.max(clearance, (height - contentHeight * current.scale) / 2) - group.offsetTop * current.scale;
     place(viewport, current);
@@ -216,7 +218,9 @@ export function installWorkflowViewport(surface) {
   }
   function select(workspace, target) {
     const viewport = workspace.querySelector(viewportSelector);
-    view(viewport).target = target;
+    const current = view(viewport);
+    if (current.target !== target) current.wholeGraph = false;
+    current.target = target;
     const picker = workspace.querySelector('[data-workflow-target]');
     const selection = picker.closest('[data-workflow-selection]');
     const label = selection.querySelector('[data-workflow-selected-name] > [data-single-line-content]');
@@ -346,7 +350,10 @@ export function installWorkflowViewport(surface) {
     const button = event.target.closest('[data-workflow-zoom]');
     if (!button) return;
     const direction = button.dataset.workflowZoom;
-    if (direction === 'fit' || direction === 'all') fit(workspace, direction === 'all');
+    if (direction === 'fit' || direction === 'all') {
+      if (direction === 'fit') view(workspace.querySelector(viewportSelector)).wholeGraph = true;
+      fit(workspace, direction === 'all');
+    }
     else {
       const viewport = workspace.querySelector(viewportSelector);
       if (workspace.dataset.workflowFrame === 'overview') {
@@ -431,7 +438,10 @@ export function installWorkflowViewport(surface) {
       place(viewport, current);
     } else if (event.key === '+' || event.key === '=') zoomFromCenter(viewport, 'in');
     else if (event.key === '-') zoomFromCenter(viewport, 'out');
-    else if (event.key === '0') fit(viewport.closest('[data-workflow-workspace]'));
+    else if (event.key === '0') {
+      view(viewport).wholeGraph = true;
+      fit(viewport.closest('[data-workflow-workspace]'));
+    }
     else return;
     event.preventDefault();
   });

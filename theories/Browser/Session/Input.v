@@ -55,6 +55,7 @@ Inductive input :=
 | WriteHistoryQuery(query:string) | ChooseHistoryScope(project:bool)(scope:option N)
 | SubmitHistorySearch(after:N) | OpenHistoryResult(task:N)(index:option N)(trigger:string)
 | ReturnToHistorySearch
+| OpenConversationLink(task:N)
 | ReadTimeline(task generation:N)(intent:State.reading_intent)
 | FollowLatest(task:N) | SetDisclosure(task group occurrence:N)(expanded:bool)
 | CardPlaced(id revision observed_at:N)(status:string)(before:option N)

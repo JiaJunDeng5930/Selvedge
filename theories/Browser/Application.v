@@ -641,7 +641,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
  let owner:=composer_input before incoming in
  let dirty_composer:=match owner with Some _=>true|_=>false end ||
    state_changed ["speech"] before context ||
-   section_changed "authoring" ["drafts";"pending";"skills";"mentions";"draft_model_manual"] before context ||
+   section_changed "authoring" ["drafts";"pending";"skills";"mentions";"draft_model_manual";"last_approval"] before context ||
    section_changed "services" ["command_assessments";"uploads";"preparations";"directory";
      "workspace_git";"cloud_repository";"model_preference";"connection"] before context in
  let configuring state:=Pages.run_environment_configuring state

@@ -284,8 +284,10 @@ export async function startServer(options) {
             const listener = server.address();
             const destination = listener.address === '0.0.0.0' ? '127.0.0.1'
               : listener.address === '::' ? '[::1]' : new URL(address).hostname;
+            const conversation = url.searchParams.get('conversation');
+            const fragment = /^(0|[1-9][0-9]*)$/u.test(conversation ?? '') ? `#conversation=${conversation}` : '';
             data = bytes.toString('utf8').replaceAll('LOCAL_FORWARD_PORT', String(listener.port))
-              .replace('SSH_FORWARD_DESTINATION', destination);
+              .replace('SSH_FORWARD_DESTINATION', destination).replace('VOICE_ENTRY_FRAGMENT', fragment);
           } else if (document && release) {
             data = bytes.toString('utf8').replace('<head>', `<head>\n<meta name="selvedge-release" content="${release.id}">`);
           }

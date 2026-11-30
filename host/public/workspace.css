@@ -104,6 +104,9 @@ main > [data-page-region="collection-actions"]:has(> [data-semantic-key="history
   & > [data-semantic-key="connection-status"] { inline-size: auto !important; }
   & > button[data-help]::after { display: none !important; }
 }
+main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/submit"]::after {
+  display: none !important;
+}
 
 [data-page-region="collection-actions"] > [data-semantic-key="history-query"] {
   flex: 1 1 14rem !important;

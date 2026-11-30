@@ -179,7 +179,8 @@ dialog[data-semantic-key="task-navigation"] [data-task-tree-entry] {
   --task-row-height: var(--navigation-touch-target);
   --task-marker-width: var(--navigation-touch-target);
 }
-dialog[data-semantic-key="task-navigation"] [data-task-tree-row] > button[data-semantic-key="open"] {
+:is(dialog[data-semantic-key="task-navigation"], [data-page-region="project-tasks"])
+  [data-task-tree-row] > button[data-semantic-key="open"] {
   block-size: auto !important;
   & :is([data-overflow-label], [data-single-line-content]) {
     inline-size: auto !important;

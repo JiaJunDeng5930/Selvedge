@@ -7,6 +7,7 @@ import { observeConnection } from './connection.mjs';
 import { applyProgramUpdates, browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, browserSequenceHeader,
   indexProgram, installBrowserHistory, programTask, replaceProgramTask, retainBrowserHistory, workflowInstanceRows } from './program-updates.mjs';
 import { AudioRuntime } from './audio.mjs';
+import { copyText } from './clipboard.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
 import { createEditorRepairPlacement, createLayoutRevealer, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
@@ -27,6 +28,8 @@ const notices = document.getElementById('browser-notices');
 const announcements = document.getElementById('announcements');
 const updateStatus = document.getElementById('selvedge-update-status');
 const documentRelease = document.querySelector('meta[name="selvedge-release"]')?.content;
+const initialConversation = /^#conversation=(0|[1-9][0-9]*)$/u.exec(location.hash)?.[1];
+let conversationLinkPending = initialConversation !== undefined;
 const updateSessionKey = 'selvedge-update-session';
 const files = new Map();
 const transfers = new Map();
@@ -1511,6 +1514,10 @@ async function authenticate(effect) {
       ready() {
         if (ready) return;
         ready = true; dispatch({ type: 'authenticated', ticket: effect.ticket, ok: true, value: null });
+        if (conversationLinkPending) {
+          conversationLinkPending = false;
+          dispatch({ type: 'open_conversation_link', task_id: new JsonNumber(initialConversation) });
+        }
       },
       notice(value) {
         if (value.type === 'tool_activity') {
@@ -1780,32 +1787,6 @@ function configurationReply(reply) {
   if (reply?.ok !== true) throw new Error(reply?.error?.message ?? 'Configuration request failed');
   return reply.result;
 }
-async function copyText(text) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch {
-      // DEFENSE: Browser clipboard permissions can reject a direct write after a button click.
-    }
-  }
-  // DEFENSE: The async Clipboard API is absent on the VPN's HTTP origin.
-  const active = document.activeElement;
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.readOnly = true;
-  field.style.cssText = 'position:fixed;inset:0;inline-size:1px;block-size:1px;opacity:0;pointer-events:none';
-  (active?.closest('dialog:modal') ?? document.body).append(field);
-  try {
-    field.focus({ preventScroll: true });
-    field.select();
-    if (!document.execCommand('copy')) throw new Error('Clipboard write rejected');
-  } finally {
-    field.remove();
-    active?.focus({ preventScroll: true });
-  }
-}
-
 async function execute(effect) {
   const namespace = publication.namespace;
   const current = () => publication.namespace === namespace;

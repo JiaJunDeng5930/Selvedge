@@ -140,6 +140,8 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   assert.equal(child.task.parent, task_id);
   assert.ok(JSON.stringify(child.messages).includes(earlier));
   assert.ok(JSON.stringify(child.messages).includes(latest));
+  await dialog.waitFor({ state: 'hidden' });
+  await main.locator(`[data-view="main-task/${child.task.id}"]`).waitFor();
 
   await page.setViewportSize({ width: 1280, height: 900 });
   const { task_id: parentId } = await command({ op: 'create_idle', profile: 'demo' });

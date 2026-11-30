@@ -22,8 +22,12 @@ test('an approval presents the whole command before the decision and accepts onl
   });
   await page.setViewportSize({ width: 420, height: 720 });
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).click();
-  await page.getByRole('button', { name: title, exact: true }).click();
+  await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const query = page.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  await query.fill(title);
+  await query.press('Enter');
+  await page.getByRole('main').getByRole('button', { name: title, exact: true }).first().click();
 
   const queue = page.getByRole('region', { name: '待审批请求', exact: true });
   const approve = page.getByRole('button', { name: '批准一次', exact: true });
@@ -72,5 +76,15 @@ test('an approval presents the whole command before the decision and accepts onl
   releaseReceipt.resolve();
   await waiting.waitFor({ state: 'hidden' });
   await approve.waitFor({ state: 'hidden' });
+  const result = page.getByRole('status').filter({ hasText: '审批已拒绝。' });
+  await result.waitFor();
+  await page.waitForFunction(id => {
+    const outcome = document.getElementById(id);
+    if (!outcome) return false;
+    const box = outcome.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
+  }, await result.getAttribute('id'));
+  await page.getByRole('button', { name: '查看处理记录', exact: true }).click();
+  await page.getByRole('button', { name: '已拒绝', exact: true }).waitFor();
   assert.equal(decisions, 1);
 });

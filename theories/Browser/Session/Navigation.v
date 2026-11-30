@@ -396,6 +396,7 @@ Definition toggle_disclosure id collapsed :=
  else id::collapsed.
 Definition step snapshot input state:option result:=match input with
  |Input.Navigate destination=>Some(visit snapshot destination state)
+ |Input.OpenConversationLink task=>Some(visit snapshot(Conversation task)state)
  |Input.SelectWork work=>Some(select_work snapshot work state)
  |Input.CreateWork=>Some(create_work snapshot state)
  |Input.SelectSharedTask work task=>Some(visit snapshot(SharedUI work task)state)

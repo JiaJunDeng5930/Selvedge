@@ -378,6 +378,9 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
      |Some side=>adopt_navigation snapshot(Navigation.open_side_window side trigger state)
      |None=>fail state "Side conversation creation did not return its task identity."end else keep state
    |None=>adopt_navigation snapshot(Navigation.follow_latest task state)end
+ |Draft.ForkBody _ _ _ _=>match list_field natural "children" reply with
+   |Some(task::_)=>adopt_navigation snapshot(Navigation.visit snapshot(NavigationIdentity.Conversation task)state)
+   | _=>fail state "分支创建结果缺少新对话编号。" end
  |Draft.CardBody (Identity.BoardCard None) _ _ _ _ true=>changed state[focus(NavigationIdentity.key_part(NavigationIdentity.editor_key(Identity.Card None))"title")]
  |Draft.WorkNameBody None _=>match SS.layers(SS.navigation_state state)with
   |top::_=>match SS.layer_panel top with
@@ -445,7 +448,17 @@ Definition complete snapshot (executed:SS.public_command) purpose outcome state:
     let top:=set SS.layer_pending(fun _=>false)(set SS.layer_feedback(fun _=>Some diagnostic)top)in
     fail_diagnostic(SS.with_navigation(set SS.layers(fun layers=>match layers with []=>[]|_::rest=>top::rest end)navigation)state)diagnostic
    else keep state|[]=>keep state end end))
-|SS.DirectSubmission=>Some(if completion_success outcome then keep state else alert_diagnostic state(completion_error outcome))
+|SS.DirectSubmission=>Some(if completion_success outcome then
+  let source:=Schema.encode_command executed in
+  match SS.operation_decision_target executed with
+  |Some(task,_)=>if Navigation.task_visible state task &&
+      String.eqb (Selvedge.Interaction.Codec.text "op" source) "review_approval" then
+    let receipt:=SS.ApprovalReceipt task (SS.reader_generation(Navigation.reader_for state task))
+      (String.eqb (Selvedge.Interaction.Codec.text "decision" source) "allow")in
+    keep(SS.with_authoring(set SS.last_approval(fun _=>Some receipt)(SS.authoring_state state))state)
+   else keep state
+  |None=>keep state end
+  else alert_diagnostic state(completion_error outcome))
 |SS.MenuSubmission occurrence=>
  let owns_panel:=match SS.layers(SS.navigation_state state)with
   |layer::_=>N.eqb occurrence(SS.layer_occurrence layer)|[]=>false end in

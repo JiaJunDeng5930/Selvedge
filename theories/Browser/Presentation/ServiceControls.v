@@ -79,7 +79,9 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
    (match Speech.microphone_available speech with
     |Some false=>[information parent "speech-microphone-unavailable" Information.Description Speech.microphone_unavailable;
       Node(part parent "speech-microphone-help") "speech-microphone-help" "查看如何打开语音入口"
-        Roles.Content (ExternalLink "/voice-help.html") []]
+        Roles.Content (ExternalLink ("/voice-help.html"++match e with
+          |Message task=>"?conversation="++show_natural task
+          |_=>""end)) []]
     |_=>[]end)(List.app activity(List.app
    (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
    (List.app(if String.eqb(Speech.live_text speech)""then[]else[read_only parent "speech-live" "语音"(Speech.live_text speech)])
