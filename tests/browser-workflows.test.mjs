@@ -390,8 +390,8 @@ test('task graph setup creates its conversations in scope and routes replies', {
     const model = page.getByRole('button', { name: /^Model:/ });
     if (!(await model.getAttribute('aria-label')).includes('echo')) {
       await model.click();
-      const picker = page.getByRole('dialog', { name: 'Model', exact: true });
-      const choose = picker.getByRole('button', { name: /^Choose model:/ });
+      const picker = page.getByRole('dialog', { name: '模型', exact: true });
+      const choose = picker.getByRole('button', { name: /^选择模型 ·/ });
       const echo = picker.getByRole('menuitemradio', { name: 'echo', exact: true });
       await Promise.any([choose.waitFor(), echo.waitFor()]);
       if (await choose.isVisible()) await choose.click();

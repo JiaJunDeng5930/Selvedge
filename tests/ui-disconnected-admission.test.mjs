@@ -67,9 +67,9 @@ test('a disconnect guards both a new draft and an already open confirmation', { 
   await page.getByRole('main').getByRole('region', { name: 'Disconnect admission project', exact: true }).hover();
   await page.getByRole('main').getByRole('button', { name: '项目操作', exact: true }).click();
   await page.getByRole('button', { name: '删除项目', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true, disabled: false }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true, disabled: false }).waitFor();
 
   running.disconnect();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true, disabled: true }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true, disabled: true }).waitFor();
   assert.equal(commands, 0, 'The disabled Confirm control must not dispatch a command');
 });

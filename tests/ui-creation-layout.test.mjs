@@ -100,8 +100,8 @@ test('an explicit send shows the captured new message in a temporary conversatio
   const model = page.getByRole('button', { name: /^Model:/ });
   if (!(await model.getAttribute('aria-label')).includes('interactive-fixture')) {
     await model.click();
-    const picker = page.getByRole('dialog', { name: 'Model', exact: true });
-    const choose = picker.getByRole('button', { name: /^Choose model:/ });
+    const picker = page.getByRole('dialog', { name: '模型', exact: true });
+    const choose = picker.getByRole('button', { name: /^选择模型 ·/ });
     const option = picker.getByRole('menuitemradio', { name: 'interactive-fixture', exact: true });
     await Promise.any([choose.waitFor(), option.waitFor()]);
     if (await choose.isVisible()) await choose.click();

@@ -194,7 +194,7 @@ async function captureConversation(page, fixture) {
   await atEachSize(async viewport => {
     await capture(page, 'upload-error', viewport);
     if (viewport.id === 'large') {
-      await button(composer, 'Remove failed upload').scrollIntoViewIfNeeded();
+      await button(composer, '移除上传失败的附件').scrollIntoViewIfNeeded();
       await scrollToEnd(conversation);
       await capture(page, 'upload-error', viewport, 'bottom');
     }

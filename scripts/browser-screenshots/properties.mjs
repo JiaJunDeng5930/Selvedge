@@ -9,7 +9,7 @@ const menus = {
     ['Configuration source…', 'permissions-source'],
   ]]],
   model: [
-    ['Reasoning effort', 'model-effort'],
+    ['推理强度', 'model-effort'],
     ['Model settings…', 'model-settings', [['Configuration source…', 'model-source']]],
   ],
   workspace: [['浏览…', 'directory']],
