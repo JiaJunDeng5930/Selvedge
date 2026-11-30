@@ -756,7 +756,7 @@ test('the board keeps empty stages visible and counts only matching cards linked
   const { task } = await command({ op: 'read', task_id });
   const nav = page.getByRole('navigation', { name: 'Task tree', exact: true });
   await nav.locator(`[data-task-id="${task_id}"]`).getByRole('button', { name: /^运行中 · /u }).waitFor();
-  await page.getByRole('radio', { name: '仅执行中 · 0', exact: true }).waitFor();
+  await page.getByRole('radio', { name: '关联任务执行中 · 0', exact: true }).waitFor();
 
   const title = 'Plan the release';
   const { card_id } = await command({ op: 'create_card', title });
@@ -823,12 +823,12 @@ test('the board keeps empty stages visible and counts only matching cards linked
   await editor.getByText(task.title, { exact: true }).waitFor();
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   await editor.waitFor({ state: 'hidden' });
-  const working = page.getByRole('radio', { name: '仅执行中 · 1', exact: true });
+  const working = page.getByRole('radio', { name: '关联任务执行中 · 1', exact: true });
   await working.click();
   await board.locator('[data-board-stage="in_progress"]').getByRole('article', { name: title, exact: true }).waitFor();
   const search = page.getByPlaceholder('搜索卡片', { exact: true });
   await search.fill('different card title');
-  await page.getByRole('radio', { name: '仅执行中', exact: true, checked: true }).waitFor();
+  await page.getByRole('radio', { name: '关联任务执行中', exact: true, checked: true }).waitFor();
   const noWorkingCards = page.getByRole('status').filter({ hasText: /^没有匹配的卡片。$/ });
   await noWorkingCards.waitFor();
   assert.equal(await board.locator('[data-board-stage]').count(), 0);

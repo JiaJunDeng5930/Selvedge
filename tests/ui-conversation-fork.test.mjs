@@ -213,4 +213,9 @@ test('the fork editor waits for a side conversation to return to its parent', { 
   assert.equal(reply.ok, true, JSON.stringify(reply));
   const child = await command({ op: 'read', task_id: reply.result.children[0] });
   assert.ok(JSON.stringify(child.messages).includes(sideMessage));
+  await main.locator(`[data-view="main-task/${child.task.id}"]`).waitFor();
+  const returned = main.locator('[data-semantic-key^="side-return/"]');
+  await returned.getByText('Here is the side answer to include in the fork.', { exact: true }).waitFor();
+  assert.match(await returned.innerText(), /从侧边对话 #\d+ 追加/u);
+  assert.equal(await main.getByText(/The user explicitly returned the following/u).count(), 0);
 });

@@ -10,6 +10,7 @@ From Selvedge.Interaction Require Import Audit Identity.
 From Selvedge.Browser.Session Require Appearance.
 From Selvedge.Interaction.Submission Require Fields Parameters.
 From Selvedge.Features Require BoardFilter Domain.
+From Selvedge.Kernel Require Images.
 From Selvedge.Interaction.Interactive Require Expand Vocabulary Presentation Local State.
 From Selvedge.Browser.Presentation Require Roles Information Composition Gesture.
 From Selvedge.Browser.Scene Require Model Surface.
@@ -1133,6 +1134,8 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  let selected:=Nat.min last(fold_right(fun (entry:bool*Model.control A) index=>
    if fst entry then 0%nat else Nat.succ index)0%nat visible)in
  let show_index:=fun index=>text_number(N.of_nat index)in
+ DOM.Element (key++"/effort")%string "div" [("data-model-effort","")] [] [] empty
+ [DOM.Element (key++"/caption")%string "span" [("data-model-effort-caption","");("aria-hidden","true")] [] [] empty [DOM.Text label];
  DOM.Element (key++"/track")%string "div" [("data-model-effort-track","")]
   [("--effort-index",show_index selected);("--effort-last",show_index(Nat.max 1 last))] [] empty
   [DOM.Element (key++"/marks")%string "div" [("data-effort-marks","");("aria-hidden","true")] [] [] empty
@@ -1142,22 +1145,26 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        ("data-model-effort-range","");("aria-valuetext",nth selected labels "");
        ("data-effort-labels",TextJson.render_json(JArray(map JString labels)))]++
       disabled(Nat.ltb 0 last))
-     (if Nat.ltb 0 last then [event key generation "change" "value" Gesture.Change] else []) empty []]
+     (if Nat.ltb 0 last then [event key generation "change" "value" Gesture.Change] else []) empty []]]
  |S.ReceiveFile owner enabled _=>
  (* The native chooser remains the real input target. A label presents its
     paperclip face without exposing the browser's filename widget. *)
  let icon_only:=match owner,inherited_area with
  |Identity.Card _,_|Identity.CardForConversation _,_=>false
  |_,ComposerArea=>true|_,_=>false end in
+ let images_only:=match owner with Identity.NewTask _|Identity.Message _=>true|_=>false end in
+ let advice:=if images_only then "添加图片 · PNG、JPEG、GIF 或 WebP · 单张最多 10 MiB" else label in
  DOM.Element (key++"/@file-picker")%string "label" ([("for",key);("data-file-picker","")]++
-  if enabled then (if icon_only then [("title",label)] else [])
+  if enabled then (if icon_only then [("title",advice)] else [])
   else [("title","Unavailable in the current state")])
  ([("position","relative");("display","inline-flex");("align-items","center");
    ("justify-content","center");("gap","6px");("border-radius","6px");
    ("min-inline-size","32px");("min-block-size","32px");("flex","none");
    ("opacity",if enabled then "1"else"0.4");("cursor",if enabled then "pointer"else"default")]) [] empty
  ((artwork "paperclip" ++ (if icon_only then []else[DOM.Text label])) ++
- [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++(if enabled then[]else[("aria-description","Unavailable in the current state")])++disabled enabled)
+ [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++
+   (if images_only then [("accept",String.concat "," Images.mime_types)] else [])++
+   (if enabled then [("aria-description",advice)] else [("aria-description","附件暂不可用")])++disabled enabled)
    [("position","absolute");("inset","0");("inline-size","100%");("block-size","100%");
     ("opacity","0");("padding","0");("border","0");("cursor","inherit")]
    [event key generation "change" "files" Gesture.Attach] empty []])

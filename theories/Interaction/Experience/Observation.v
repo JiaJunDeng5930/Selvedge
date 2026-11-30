@@ -120,7 +120,10 @@ Definition explicit_choices_for snapshot state {e}(subject:Model.subject e)(obse
    (retain_observed_choice snapshot subject(Values.reviewer_profiles snapshot(Draft.contents(EC.current_draft state e))))
  |Fields.ReasoningEffort=>let value:=observe tt in
    match value with Fields.ModelValue profile _=>map(fun effort=>Fields.ChoiceValue effort
-      (if String.eqb effort "default"then "默认"else effort))(match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
+      (match effort with
+       |"default"=>"默认"|"none"=>"关闭"|"minimal"=>"极低"|"low"=>"低"|"medium"=>"中"
+       |"high"=>"高"|"xhigh"=>"很高"|"max"=>"最高"|_=>effort end))
+      (match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
  |Fields.TaskEnvironment=>[Fields.ChoiceValue "current" "使用当前工作目录";
       Fields.ChoiceValue(WorkspaceBackend.name WorkspaceBackend.Local)"新建 Git 工作树"]++
    (if match FieldsObservation.workspace_for snapshot (EC.current_draft state e) with
@@ -676,12 +679,13 @@ Definition preliminary_assessment snapshot state e:assessment_result e:=
  |_,now=>match Command.command now draft with
    |Some _=>PreparationReady
    |None=>obstruction "The draft does not yet form a command."end end end.
+Definition attachment_transfer_message := "请等待附件上传完成，或移除附件后继续。".
 Definition observe_assessment snapshot state e:assessment e:=
  let draft:=EC.current_draft state e in
  let outcome:=preliminary_assessment snapshot state e in
  Assessment(ActionIdentity(Draft.revision draft))
  (if negb(EC.connected(EC.observed state))then restrict_outcome "恢复服务连接后即可继续。" outcome
- else if EC.editor_uploading(EC.observed state)e then restrict_outcome "Finish or cancel the attachment transfer before submitting." outcome
+ else if EC.editor_uploading(EC.observed state)e then restrict_outcome attachment_transfer_message outcome
  else outcome).
 Definition information_summaries {e}(value:information e):list(summary_value e):=
  match value with PresentInformation first None=>[first]|PresentInformation first(Some second)=>[first;second]|_=>[]end.

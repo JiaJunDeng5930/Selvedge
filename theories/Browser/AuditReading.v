@@ -70,7 +70,7 @@ Definition reading {A} source value retained : S.meaning A :=
       (document_epoch stamp) (document_source stamp) (document_ending stamp))
    |None=>S.RichText source value end
  |_=>S.RichText source value end.
-Definition returned_side_text task message : option string :=
+Definition returned_side_text world task message : option string :=
  match string_field "role" message, array_field "content" message with
  |Some "user", Some (first::attachments) =>
    raw<-string_field "text" first;;
@@ -84,7 +84,9 @@ Definition returned_side_text task message : option string :=
        source<-natural_field "side_task_id" value;;
        parent<-natural_field "parent_task_id" value;;
        messages<-array_field "messages" value;;
-       if N.eqb parent task then
+       let ancestors:=value_or [] (bind (DocumentState.find_task task world) (array_field "lineage")) in
+       if N.eqb parent task ||
+          existsb (fun value=>match natural value with Some id=>N.eqb parent id|None=>false end) ancestors then
          let lines:=flat_map (fun item=>
            let role:=Conversation.json_message_role item in
            match role, Conversation.json_message_text item with
@@ -105,12 +107,14 @@ Definition returned_side_text task message : option string :=
 Definition speech {A} action context retained interactive task occurrence message : S.node A :=
  let source:=source_for (context_namespace context) task occurrence message in
  let key:=CodeSource.source_key source in
- S.Node key ("message/"++show_natural occurrence) "Message"
-  (if Conversation.json_message_assistant message ||
+ let returned:=returned_side_text (context_world context) task message in
+ S.Node key (match returned with Some _=>"side-return/"|None=>"message/"end ++ show_natural occurrence) "Message"
+  (match returned with Some _=>R.Activity|None=>
+   if Conversation.json_message_assistant message ||
     String.eqb (value_or "" (Conversation.json_message_role message)) "assistant"
-   then R.AssistantMessage else R.UserMessage)
+   then R.AssistantMessage else R.UserMessage end)
   (reading source (value_or (value_or "" (Conversation.json_message_text message))
-    (returned_side_text task message)) retained)
+    returned) retained)
   (attachments action context retained interactive source).
 Definition group {A} (action:actions A) context retained interactive task disclosures history (entry:Audit.group) : S.node A :=
  match entry with
@@ -267,10 +271,13 @@ Definition task_history_node {A} (action:actions A) context retained interactive
    let supported:=fun observe=>existsb (fun step=>match step with
     |TaskHistory.Supporting first rest=>existsb (fun item=>observe (snd item)) (first::rest)
     | _=>false end) steps in
+   let paused:=negb ended && value_or false (option_map
+     (fun task=>String.eqb (Read.task_status task) "frozen")
+     (Read.find_task task (context_world context))) in
    let waiting:=negb ended && waiting_for_input task (context_world context) in
    let running:=negb ended && negb waiting && value_or false
      (option_map (flag "working") (DocumentState.find_task task (context_world context))) in
-   let title:=if waiting then "等待输入" else if running then "处理中…"
+   let title:=if paused then "处理已暂停" else if waiting then "等待输入" else if running then "处理中…"
      else if supported Audit.interrupted then "处理已停止"
      else if supported Audit.execution_error then "处理失败" else "处理完成" in
    let key:="task-process/"++show_nat index in

@@ -40,6 +40,9 @@ Definition begin_voice_availability speech realtime :=
    |None=>Unavailable (if realtime then "请选择支持实时语音的连接。" else "请选择支持听写的连接。")end
  end.
 Definition speech_controls s e revision parent (speech:Speech.speech) :=
+ let draft:=match Draft.contents (State.current_draft s e) with
+   |Draft.NewTaskBody message _ _ _ _ _ | Draft.MessageBody _ message _=>Draft.text_value message
+   |_=>"" end in
  let free:=Speech.free speech in
  let choices:=match Speech.microphone_available speech,Speech.connections speech with
  |None,_|Some false,_=>[]
@@ -77,7 +80,11 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
  region parent "speech-controls" "语音输入"Roles.Toolbar
   (List.app choices(List.app
    (match Speech.microphone_available speech with
-    |Some false=>[information parent "speech-microphone-unavailable" Information.Description Speech.microphone_unavailable;
+    |Some false=>[information parent "speech-microphone-unavailable" Information.Description Speech.microphone_unavailable] ++
+      (if String.eqb draft "" then [] else
+       [information parent "voice-draft-transfer" Information.Description "未发送的文字留在当前标签页。切换前可以复制，到新标签页粘贴。";
+        declared parent Roles.Button (secondary "copy-voice-draft" "复制文字草稿" (Input.CopyDraft draft))]) ++
+      [
       Node(part parent "speech-microphone-help") "speech-microphone-help" "查看如何打开语音入口"
         Roles.Content (ExternalLink ("/voice-help.html"++match e with
           |Message task=>"?conversation="++show_natural task
@@ -102,14 +109,21 @@ Definition draft_files d :=match Draft.contents d with
 |Draft.NewTaskBody message _ _ _ _ _|Draft.MessageBody _ message _=>Draft.text_images message
 |Draft.CardBody _ _ card _ _ _=>Domain.draft_attachments card|_=>[]end.
 Definition upload_node (connected:bool) parent (upload:resource Services.upload_request Domain.attachment) :=match upload with
-|Resource.Loading ticket request=>Some(region parent("upload/"++show_natural ticket)"正在上传"Roles.Activity
- [read_only parent("upload/"++show_natural ticket++"/name")"正在上传"(file_name(Services.upload_file request));
-  declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传"(Input.ServiceInput(Services.CancelUpload ticket)))])
-|Resource.Failed ticket request reason=>Some(region parent("upload/"++show_natural ticket)"上传失败"Roles.Alert
- [read_only parent("upload-error/"++show_natural ticket)"上传失败"reason;
-  declared parent Roles.Button(Control("retry-upload/"++show_natural ticket)"重试上传" Secondary
-    (Input.ServiceInput(Services.RetryUpload ticket))(if connected then Available else Unavailable "重新连接后重试上传"));
-  declared parent Roles.Button(secondary("remove-upload/"++show_natural ticket)"移除上传失败的附件"(Input.ServiceInput(Services.CancelUpload ticket)))])
+|Resource.Loading ticket request=>
+ let name:=file_name(Services.upload_file request) in
+ Some(region parent("upload/"++show_natural ticket)"正在上传"Roles.Activity
+  [read_only parent("upload/"++show_natural ticket++"/name")"正在上传"name;
+   information parent ("upload-wait/"++show_natural ticket) Information.Status "上传完成后即可发送。";
+   declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传"(Input.ServiceInput(Services.CancelUpload ticket)))])
+|Resource.Failed ticket request reason=>
+ let retryable:=Services.upload_can_retry reason in
+ let caption:=file_name(Services.upload_file request) in
+ Some(region parent("upload/"++show_natural ticket)"上传失败"Roles.Alert
+  ([read_only parent("upload-error/"++show_natural ticket)caption
+     (if retryable then "上传未完成。可以重试，或移除附件继续编辑。" else reason);
+    declared parent Roles.Button(secondary("remove-upload/"++show_natural ticket)"移除附件"(Input.ServiceInput(Services.CancelUpload ticket)))] ++
+   (if retryable then [declared parent Roles.Button(Control("retry-upload/"++show_natural ticket)"重试上传" Secondary
+     (Input.ServiceInput(Services.RetryUpload ticket))(if connected then Available else Unavailable "重新连接后重试上传"))] else []))%list)
 |_=>None end.
 Definition file_picker e parent s caption :=
  Node(part parent "attach")"attach" caption Roles.Field

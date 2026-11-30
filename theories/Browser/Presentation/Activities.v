@@ -438,8 +438,16 @@ Definition project_choice_details snapshot s {e}(subject:UX.subject e)(choice:Fi
  |Some(Context.ProjectDefaults id)|Some(Context.ProjectForParent _ id)=>
   match Read.projects snapshot with
   |Some projects=>match find(fun project=>N.eqb id(Read.project_id project))projects with
-   |Some project=>(value_or "未设置主目录"(Domain.workspace_primary(Read.project_workspace project)),
-     String.concat " "(Domain.workspace_roots(Read.project_workspace project)))
+   |Some project=>
+     let workspace:=Read.project_workspace project in
+     let directory:=value_or "未设置主目录" (Domain.workspace_primary workspace) in
+     let description:=match e with
+      |NewTask _=>String.concat " · " [Editors.workspace_machine workspace;
+        match Values.origin_workspace_mode snapshot (Context.ProjectDefaults id) with
+        |Draft.ManagedWorkspace _=>"新建临时工作树"|Draft.CurrentWorkspace=>"使用当前目录" end;
+        directory]
+      |_=>directory end in
+     (description, String.concat " " (Domain.workspace_roots workspace))
    |None=>("无法读取该项目的信息。","")end
   |None=>("无法读取项目信息。","")end
  |Some(Context.ParentTask _)=>("继承父对话的配置","")

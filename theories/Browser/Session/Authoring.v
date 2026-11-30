@@ -207,7 +207,7 @@ Definition admitted_upload input state:=match input with
  match find(Resource.ticket_matches ticket)(Services.uploads(SS.service_state state))with
  |Some(Resource.Loading _ request)=>match Services.upload_editor request with
   |Identity.NewTask _|Identity.Message _=>if valid_image_attachment file then input else
-    Services.Uploaded ticket(inl "Select a PNG, JPEG, GIF or WebP image up to 10 MiB")
+    Services.Uploaded ticket(inl Services.upload_image_problem)
   |_=>input end
  |_=>input end
 |_=>input end.

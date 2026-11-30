@@ -10,6 +10,7 @@ From Selvedge.Programming Require Import Resource.
 From Selvedge.Interaction Require Import ModelSelection.
 From Selvedge.Interaction.Submission Require Draft DraftCodec Observation.
 From Selvedge.Interaction Require CommandAssessment.
+From Selvedge.Kernel Require Images.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
 Open Scope string_scope.
@@ -277,11 +278,28 @@ Definition auth_result t (result:sum string unit) s :=
       end
     else keep s
   | None=>keep s end.
+Definition upload_image_problem := "请选择 PNG、JPEG、GIF 或 WebP 图片。".
+Definition upload_size_problem := "单个附件不能超过 10 MiB，请选择较小的文件。".
+Definition upload_file_problem e f :=
+ if N.ltb Images.image_byte_limit (file_bytes f) then Some upload_size_problem else
+ match e with
+ |NewTask _|Message _=>
+   if existsb (String.eqb (file_mime f)) ["";"application/octet-stream"] || passive_mime (file_mime f)
+   then None else Some upload_image_problem
+ |_=>None end.
+Definition upload_can_retry reason :=
+ negb (existsb (String.eqb reason) [upload_image_problem;upload_size_problem]).
 Definition begin_upload e f s := let t:=next_ticket s in
-  let r:=UploadRequest e f in effects(with_next(N.succ t)(with_uploads(Loading t r::uploads s)s))[Upload t r].
+  let r:=UploadRequest e f in
+  let updated:=with_next (N.succ t) s in
+  match upload_file_problem e f with
+  |Some reason=>keep (with_uploads (Failed t r reason :: uploads s) updated)
+  |None=>effects(with_uploads(Loading t r::uploads s)updated)[Upload t r]
+  end.
 Definition retry_upload t s :=
   if connected s then match find(ticket_matches t)(uploads s) with
-  | Some(Failed _ a _) => begin_upload(upload_editor a)(upload_file a)(forget_upload t s)
+  | Some(Failed _ a reason) => if upload_can_retry reason then
+     begin_upload(upload_editor a)(upload_file a)(forget_upload t s) else keep s
   | _=>keep s end else keep s.
 Definition finish_upload t result s :=
   match find(ticket_matches t)(uploads s) with

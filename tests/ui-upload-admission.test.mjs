@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { browserFixture } from './fixtures/browser.mjs';
 
@@ -23,18 +23,31 @@ test('a normal Task composer rejects a stored text file without making it a subm
   assert.equal(await start.isDisabled(), true, 'An empty Task starts as a passive draft');
 
   const filename = 'ordinary-notes.txt';
-  const file = path.join(fixture.root, filename);
   const contents = 'This ordinary text file is not a supported image attachment.';
-  await writeFile(file, contents);
+  const file = page.locator('input[type="file"]').first();
+  assert.match(await file.getAttribute('accept'), /image\/png/);
+  const uploadRoute = '**/api/board/attachments?*';
+  let posted = 0;
+  await page.route(uploadRoute, route => { posted++; return route.continue(); });
+  const fixtureFile = mimeType => ({ name: filename, mimeType, buffer: Buffer.from(contents) });
+  await file.setInputFiles(fixtureFile('text/plain'));
+  const error = page.getByText('请选择 PNG、JPEG、GIF 或 WebP 图片。', { exact: true });
+  await error.waitFor();
+  assert.equal(posted, 0, 'A known unsupported file does not start a transfer');
+  assert.equal(await page.getByRole('button', { name: '重试上传', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '移除附件', exact: true }).click();
+  await error.waitFor({ state: 'hidden' });
+
   const uploadReceipt = page.waitForResponse(response => new URL(response.url()).pathname === '/api/board/attachments'
     && response.request().method() === 'POST');
-  await page.locator('input[type="file"]').first().setInputFiles(file);
-  const upload = await uploadReceipt;
-  assert.equal(upload.status(), 201, 'The shared upload endpoint finishes storing the actual file');
-
-  await page.getByText(/(?=.*PNG)(?=.*JPEG)(?=.*GIF)(?=.*WebP)(?=.*10\s*MiB)/is).waitFor();
+  await file.setInputFiles(fixtureFile('application/octet-stream'));
+  assert.equal((await uploadReceipt).status(), 201, 'The shared upload endpoint stores bytes with an unknown browser MIME');
+  await error.waitFor();
   assert.equal(await task.inputValue(), '', 'Rejecting the upload leaves the Task message unchanged');
-  assert.equal(await page.getByRole('main').getByText(filename, { exact: true }).count(), 0,
-    'The rejected file is not rendered as a Task attachment');
+  assert.equal(await page.getByRole('main').getByRole('img', { name: filename, exact: true }).count(), 0);
   assert.equal(await start.isDisabled(), true, 'The rejected file cannot make an empty Task submittable');
+  await task.fill('Continue without the rejected file.');
+  await page.getByRole('button', { name: '移除附件', exact: true }).click();
+  await start.and(page.locator(':enabled')).waitFor();
+  assert.equal(await task.inputValue(), 'Continue without the rejected file.');
 });

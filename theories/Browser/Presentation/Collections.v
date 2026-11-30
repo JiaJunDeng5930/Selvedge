@@ -149,7 +149,7 @@ Definition board_toolbar snapshot s parent (empty_working:bool) :=
  let tab key label:=Node(part parent("view/"++key))(if String.eqb key "working" then "board/working" else "board/view")label Roles.Button
    (Choice SingleChoice(String.eqb key(BoardFilter.tab_name(BoardFilter.filter_tab selection)))""
      (secondary("view/"++key)label(Input.BoardTab key)))[] in
- let working:="仅执行中"++(if empty_working then "" else
+ let working:="关联任务执行中"++(if empty_working then "" else
    match bind(State.now s)(count_working snapshot selection)with
    |Some count=>" · "++show_natural count
    |None=>""end) in

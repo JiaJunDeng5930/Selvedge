@@ -238,7 +238,7 @@ Definition core namespace snapshot lagged input state:Authoring.result:=match in
 |Input.CompletionUnknown ticket reason=>Authoring.keep(SS.with_authoring
  (set SS.awaiting(map(SS.unknown_outcome ticket reason))(SS.authoring_state state))state)
 |Input.NativeFailed reason=>Authoring.alert_diagnostic state(JString reason)
-|Input.CopyPath path=>Authoring.changed state[Authoring.emit "clipboard"[("text",JString path)]]
+|Input.CopyPath value|Input.CopyDraft value=>Authoring.changed state[Authoring.emit "clipboard"[("text",JString value)]]
 |Input.Snapshot=>Authoring.resume_history_location snapshot state
 |Input.EnvironmentObserved=>Authoring.keep state
 |Input.Stream source=>apply_stream_observation (decode_stream_observation namespace source) state

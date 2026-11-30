@@ -201,12 +201,13 @@ Definition composer_tools snapshot (s:Session.state) e parent :=
  let selected property:=match UX.property_kind_of property with
  |UX.ModelProperty|UX.PermissionsProperty|UX.DeliveryProperty=>true|_=>false end in
  property_controls snapshot s e parent(filter selected(Observe.observe_properties snapshot s e)).
+Definition workspace_machine workspace := value_or "服务端" (Domain.workspace_environment workspace).
 Definition creation_workspace snapshot (s:Session.state) e parent (property:UX.property e) :=
  let draft:=Session.current_draft s e in
  let key:="composer/workspace" in
  let caption:=if Selvedge.Browser.Session.Observation.cloud_workspace_requested draft then "腾讯云 CVM"
    else match Selvedge.Browser.Session.Observation.workspace_for_edit snapshot draft with
-   |inr workspace=>value_or "本机" (Domain.workspace_environment workspace)
+   |inr workspace=>workspace_machine workspace
    |inl _=>"Workspace" end in
  let subject:=UX.property_subject property in
  let display:=UX.Property UX.WorkspaceProperty subject (UX.property_members property)
@@ -233,8 +234,17 @@ Definition creation_context snapshot (s:Session.state) e parent :=
    |UX.ProjectProperty=>[property_button snapshot s e parent property]
    |UX.WorkspaceProperty=>[creation_workspace snapshot s e parent property]
    |_=>[]end)(Observe.observe_properties snapshot s e)in
+ let draft:=Session.current_draft s e in
+ let environment_source:=match Selvedge.Interaction.Submission.Observation.draft_preview snapshot draft with
+  |Context.ProspectiveContext (Context.ProjectDefaults _) _ (Context.InheritedWorkspace workspace) _ _ _=>
+    if Selvedge.Browser.Session.Observation.cloud_workspace_requested draft then [] else
+    [information parent "project-workspace-source" Information.Description
+      ("沿用项目的工作目录 · "++workspace_machine workspace++
+        (if Selvedge.Browser.Session.Observation.worktree_selected draft
+         then " · 新建临时工作树" else " · 使用当前目录"))]
+  |_=>[]end in
  region parent "composer/context" "任务工作环境" Roles.Toolbar
-   (controls++match creation_worktree snapshot s e parent with Some toggle=>[toggle]|None=>[]end)%list.
+   (controls++(match creation_worktree snapshot s e parent with Some toggle=>[toggle]|None=>[]end)++environment_source)%list.
 Definition assessment_nodes {e} parent (assessment:UX.assessment e):node Input.input :=
  Node(part parent "assessment")"assessment" ""Roles.Content(ActionExplanation e assessment)
   (match Observe.action_obstruction(UX.assessment_outcome assessment)with
@@ -283,11 +293,15 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let commit:=Control "submit" label Primary(Input.Submit e(part parent "submit"))availability in
  let '(failed, files):=partition (fun item=>match node_role item with Roles.Alert=>true|_=>false end)
    (ServiceControls.file_items e parent s) in
+ let guidance:=match Observe.action_obstruction (UX.assessment_outcome assessment) with
+   |Some cause=>if String.eqb (UX.obstruction_message cause) Observe.attachment_transfer_message then []
+                else [assessment_nodes parent assessment]
+   |None=>[assessment_nodes parent assessment]end in
  let attachments:=match List.app failed files with
   |[]=>[]|items=>[region parent "attachments" "Attachments" Roles.Section items]end in
  let tools:=composer_tools snapshot s e parent in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
-  (attachments++[assessment_nodes parent assessment]++skill_nodes snapshot s e parent++
+  (attachments++guidance++skill_nodes snapshot s e parent++
    (let speech:=Session.speech_state s in
     match Speech.connections speech, Speech.notice speech with
     |[],_|_,""=>[]

@@ -696,7 +696,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
       (AuditReading.task_messages_in world task) end in
    (* Tool execution can begin or settle between two history appends. *)
    let history:=loading_changed || (loaded && (local_reading ||
-     (snapshot && (waiting_changed || sender_changed || task_field_changed ["cursor";"operations";"working"] task before context ||
+     (snapshot && (waiting_changed || sender_changed || task_field_changed ["cursor";"operations";"working";"status"] task before context ||
        world_fields_changed ["tools"] before context)))) in
    let operations:=(snapshot && operation_projection_changed task before context) ||
      (command_state_changed &&

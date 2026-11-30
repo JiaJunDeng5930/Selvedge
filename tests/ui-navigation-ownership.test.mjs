@@ -399,9 +399,12 @@ test('a verified Local choice creates a real managed Git worktree', { timeout: 6
   const git = gitResponse(page, source);
   await openProjectTask(fixture, 'Verified Git project', source);
   assert.equal((await (await git).json()).available, true);
+  const sourceNote = page.locator('[data-semantic-key="project-workspace-source"]');
+  await sourceNote.getByText('沿用项目的工作目录 · 服务端 · 使用当前目录', { exact: true }).waitFor();
   const environment = await enableCreationWorktree(page);
   await page.keyboard.press('Escape');
   await environment.waitFor({ state: 'hidden' });
+  await sourceNote.getByText('沿用项目的工作目录 · 服务端 · 新建临时工作树', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Start in the verified Git worktree.');
   const creation = commandResponse(page, 'create_worktree_task');
   await page.getByRole('button', { name: 'Start task', exact: true }).click();

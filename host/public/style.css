@@ -1251,6 +1251,17 @@ main:has(> [data-page-region="creation-introduction"]) {
 [data-semantic-key="composer/context"] [data-support-secondary] {
   display: none !important;
 }
+[data-semantic-key="composer/context"] > [data-semantic-key="project-workspace-source"] {
+  flex: 1 1 100% !important;
+  padding-inline: .3rem;
+  color: var(--selvedge-muted);
+  overflow-wrap: anywhere;
+}
+@container composer (inline-size < 28rem) {
+  :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] > textarea:placeholder-shown {
+    min-block-size: max(36px, 1.2lh + .75rem) !important;
+  }
+}
 [data-semantic-key="creation-worktree"] > span[aria-hidden="true"] {
   flex: none !important;
 }

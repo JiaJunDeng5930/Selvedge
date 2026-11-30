@@ -269,7 +269,9 @@ Definition timeline_tail snapshot s view parent task has_history :=
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
  let contents:=List.app reply fork in
- let status:=match reply with
+ let status:=if String.eqb (Read.task_status task) "frozen" then
+   [information parent "reply-paused" Information.Status "对话已暂停。恢复后可继续处理。"]
+ else match reply with
  |[]=>let id:=task_id task in
    if Read.task_working task && negb(AuditReading.waiting_for_input id snapshot) &&
       String.eqb (text "role" (List.last (AuditReading.task_messages context id) JNull)) "user" then

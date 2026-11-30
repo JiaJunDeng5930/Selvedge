@@ -403,6 +403,10 @@
   border-color: var(--selvedge-focus) !important;
 }
 [data-view] [data-voice-controls-body] { border: 1px solid var(--selvedge-border) !important; }
+[data-reading-anchor][data-semantic-key^="side-return/"] {
+  border-inline-start: 2px solid var(--selvedge-border);
+  padding-inline: .75rem !important;
+}
 [data-composer-dock] [data-semantic-key="attachments"] > [data-semantic-key^="upload/"] {
   display: flex !important;
   flex: none !important;

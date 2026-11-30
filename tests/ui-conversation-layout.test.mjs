@@ -333,8 +333,13 @@ test('the status menu resumes a paused conversation and its archive restores the
   const { task_id } = await command({ op: 'create', profile, message: 'Keep this discussion available.' });
   const pending = await modelRequest(fixture, 0);
   const entry = await conversationEntry(fixture, task_id);
-  await entry.waitFor();
+  await entry.click();
+  const main = page.getByRole('main');
+  const waiting = main.getByText('消息已发送，正在等待回复…', { exact: true });
+  const paused = main.getByText('对话已暂停。恢复后可继续处理。', { exact: true });
   await command({ op: 'freeze', task_id });
+  await paused.waitFor();
+  assert.equal(await waiting.count(), 0);
   const status = entry.locator('xpath=..').getByRole('button', { name: /^已暂停 · 恢复对话/u });
   await status.hover();
   assert.match(await status.getAttribute('data-help'), /恢复对话、归档对话/u);
@@ -344,6 +349,7 @@ test('the status menu resumes a paused conversation and its archive restores the
     ['恢复对话', '归档对话']);
   await actions.getByRole('button', { name: /恢复/u }).click();
   await status.waitFor({ state: 'hidden' });
+  await paused.waitFor({ state: 'hidden' });
   fixture.finish(pending.index, { text: 'This reply is preserved in the archive.' });
   await taskIdle(fixture.running.service, task_id);
   await command({ op: 'archive', task_id });
@@ -357,7 +363,6 @@ test('the status menu resumes a paused conversation and its archive restores the
   await search.fill(title);
   await settings.getByRole('button', { name: title, exact: true }).click();
   await settings.waitFor({ state: 'hidden' });
-  const main = page.getByRole('main');
   await main.getByText('This reply is preserved in the archive.', { exact: true }).waitFor();
   assert.equal(await main.getByRole('combobox', { name: 'Message', exact: true }).count(), 0);
   await main.getByRole('button', { name: '返回已归档会话', exact: true }).click();

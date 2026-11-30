@@ -42,7 +42,7 @@ Inductive input :=
 | RequestCommand(command:State.public_command)
 | Completed(ticket:N)(outcome:sum string json) | CompletionReceived(ticket:N) | CompletionUnknown(ticket:N)(reason:string)
 | NativeFailed(reason:string)
-| CopyPath(value:string)
+| CopyPath(value:string) | CopyDraft(value:string)
 | ServiceInput(input:service_input) | SpeechInput(input:speech_input)
 | OpenArchivedConversation(task:N)
 | TogglePropertySource(owner:editor)(occurrence:N)
@@ -73,7 +73,7 @@ Inductive input :=
 (* Geometry, motion, parser and reading observations change presentation, without
    making already published product content semantically stale. *)
 Definition semantic_change incoming := match incoming with
- |EnvironmentObserved|CodeObserved _|ReadTimeline _ _ _|FollowLatest _|CopyPath _=>false
+ |EnvironmentObserved|CodeObserved _|ReadTimeline _ _ _|FollowLatest _|CopyPath _|CopyDraft _=>false
  |_=>true end.
 
 (* Only semantic user actions acknowledge a displayed command receipt. Focus,
@@ -81,7 +81,7 @@ Definition semantic_change incoming := match incoming with
 Definition acknowledges_feedback (incoming:input) := match incoming with
 |Completed _ _|CompletionReceived _|CompletionUnknown _ _|NativeFailed _|DirectoriesCompleted _ _|ClockObserved _|EnvironmentObserved
 |Snapshot|Stream _|CodeObserved _|AppearanceRestored _|SkillsLoaded _ _
-|ActivityFocus _ _ _|EditorSelection _ _ _ _ _ _|ReadTimeline _ _ _=>false
+|ActivityFocus _ _ _|EditorSelection _ _ _ _ _ _|ReadTimeline _ _ _|CopyDraft _=>false
 |LoadSkills _ explicit=>explicit
 |ServiceInput service=>match service with
  |Services.CommandAssessed _ _|Services.RestoreModelPreference _

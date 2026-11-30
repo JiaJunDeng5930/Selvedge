@@ -107,8 +107,8 @@ test('the Task model picker switches between its model list and effort control a
   await effort.focus();
   await page.keyboard.press('End');
   await page.waitForFunction(() =>
-    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === 'xhigh');
-  assert.match(await summary.innerText(), /image-fixture\s*xhigh/i);
+    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === '很高');
+  assert.match(await summary.innerText(), /image-fixture\s*很高/u);
   const readout = summary.locator('[data-semantic-key="current-effort"]');
   const currentSize = await readout.evaluate(node => getComputedStyle(node).fontSize);
   const bounds = await effort.boundingBox();
