@@ -149,9 +149,11 @@ Definition submission_obstruction snapshot draft state:option string:=
  let owner:=Draft.owner draft in
  if SS.pending_editor owner state || Services.blocks owner(SS.service_state state)then
   Some "Wait for the current submission or file transfer to finish."else
- match EO.draft_requirements snapshot state owner with
- |cause::_=>Some(EM.obstruction_message cause)
- |[]=>None end.
+ match Speech.submission_obstruction owner(SS.speech_state state) with
+ |Some reason=>Some reason
+ |None=>match EO.draft_requirements snapshot state owner with
+  |cause::_=>Some(EM.obstruction_message cause)
+  |[]=>None end end.
 Definition issue_draft snapshot draft trigger state:=
  match submission_obstruction snapshot draft state with
  |Some reason=>fail state reason

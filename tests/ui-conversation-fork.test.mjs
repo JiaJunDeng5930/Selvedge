@@ -226,4 +226,19 @@ test('the fork editor waits for a side conversation to return to its parent', { 
   await returned.getByText('Here is the side answer to include in the fork.', { exact: true }).waitFor();
   assert.match(await returned.innerText(), /从侧边对话 #\d+ 追加/u);
   assert.equal(await main.getByText(/The user explicitly returned the following/u).count(), 0);
+
+  const original = new URL(running.url);
+  original.hash = 'conversation=' + source.task_id;
+  await page.goto(original.toString());
+  await page.reload();
+  await main.locator(`[data-view="main-task/${source.task_id}"]`).waitFor();
+  await main.getByRole('button', { name: '打开侧对话', exact: true }).click();
+  const consumed = side.getByRole('button', { name: '已追加 · 暂无新内容', exact: true });
+  await consumed.waitFor();
+  assert.equal(await consumed.isDisabled(), true);
+  const nextMessage = 'New material can be returned separately.';
+  await side.getByRole('combobox', { name: 'Message', exact: true }).fill(nextMessage);
+  await side.getByRole('button', { name: '发送', exact: true }).click();
+  await side.getByText(nextMessage, { exact: true }).waitFor();
+  await side.getByRole('button', { name: /^追加回/ }).and(page.locator(':enabled')).waitFor();
 });

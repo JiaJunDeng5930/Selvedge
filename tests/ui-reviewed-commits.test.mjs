@@ -14,7 +14,7 @@ async function observed(predicate, explanation) {
 }
 
 async function inspectPermissionChoices(permissions, sandbox) {
-  const shared = '询问和自动审批 · ' + sandbox.replace('，', ' · ');
+  const shared = '两种受限模式共用执行范围 · ' + sandbox.replace('，', ' · ');
   const note = permissions.getByText(shared, { exact: true });
   await note.waitFor();
   assert.equal(await note.count(), 1, 'The restricted choices share one visible description');

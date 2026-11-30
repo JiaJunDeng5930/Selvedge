@@ -288,8 +288,12 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let message_label:=match e with NewTask _=>"Task"|_=>"Message"end in
  let submitting:=UX.action_pending unit in
  let status:=message_submission_status (Selvedge.Browser.Session.Authoring.received_draft_submission e s) in
- let availability:=unit_availability unit assessment
-   (visible_obstruction_code (Observe.action_obstruction (UX.assessment_outcome assessment))) in
+ let speech:=Session.speech_state s in
+ let availability:=match unit_availability unit assessment
+   (visible_obstruction_code (Observe.action_obstruction (UX.assessment_outcome assessment))) with
+ |Busy reason=>Busy reason
+ |normal=>match Speech.submission_obstruction e speech with
+   |Some reason=>Unavailable reason|None=>normal end end in
  let label:=if submitting then status else submit_label snapshot(Session.current_draft s e)e in
  let commit:=Control "submit" label Primary(Input.Submit e(part parent "submit"))availability in
  let '(failed, files):=partition (fun item=>match node_role item with Roles.Alert=>true|_=>false end)
@@ -303,15 +307,14 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let tools:=composer_tools snapshot s e parent in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
   (attachments++guidance++skill_nodes snapshot s e parent++
-   (let speech:=Session.speech_state s in
-    match Speech.connections speech, Speech.notice speech with
+   (match Speech.connections speech, Speech.notice speech with
     |[],_|_,""=>[]
     |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert
         [information parent "speech-message" Information.Status notice]] end))%list
   ([ServiceControls.file_picker e parent s "Attach files";
-    ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent(Session.speech_state s)]++
-   ServiceControls.finish_dictation parent(Session.speech_state s))%list
+    ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech]++
+   ServiceControls.dictation_controls e parent speech)%list
   tools assessment commit feedback)end.
 
 (** Product sections reference the shared parameter declaration; they do not

@@ -53,6 +53,24 @@ Definition returned_content (value : message) :=
  | SideConversationBirth _ _ _ => false
  | _ => true end.
 
+Definition side_return_messages through (source : task) :=
+ filter returned_content (skipn (N.to_nat through) (task_history source)).
+
+Definition side_return_status id (source : task) :=
+ match task_side_handoff source with
+ | None => None
+ | Some handoff =>
+   let through := handoff_through handoff in
+   Some (match side_return_messages through source with
+   | _ :: _ => "ready"
+   | [] =>
+     let already_returned := existsb (fun item => match item with
+       | SideConversationBirth owner _ start => N.eqb owner id && N.ltb start through
+       | _ => false end) (task_history source) in
+     if already_returned then "returned" else "empty"
+   end)
+ end.
+
 Definition message_images (value : message) := match value with
  | UserMessage parts => Images.only_images parts
  | FunctionOutput _ result _ | OperationResult _ _ result _ => Images.result_images result

@@ -150,6 +150,9 @@ Definition observed_side_parent := natural_field "side_parent".
 Definition task_side_parent snapshot task :=
  value<-World.find_task task snapshot;;
  observed_side_parent value.
+Definition task_side_return_status snapshot task :=
+ value<-World.find_task task snapshot;;
+ string_field "side_return_status" value.
 Definition side_children snapshot parent :=
  let observe value:=entry<-observe_task value;;Some (task_id entry, observed_side_parent value) in
  option_map (fun entries=>map fst (filter (fun entry=>same_id (Some parent) (snd entry)) entries))

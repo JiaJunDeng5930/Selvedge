@@ -57,6 +57,18 @@ Record speech_result := SpeechResult { speech_state:speech; speech_effects:list 
 Definition keep s:=SpeechResult s[]None.
 Definition result s es:=SpeechResult s es None.
 Definition free s:=match current s with Idle=>true|_=>false end.
+Definition dictation_owner a := match a with
+ |Acquiring _ owner _=>Some owner
+ |Recording _ target|Transcribing _ target|Retained target _=>Some(target_editor target)
+ |_=>None end.
+Definition submission_obstruction owner s :=
+ match dictation_owner(current s) with
+ |Some capture=>if same_editor owner capture then
+    Some(match current s with
+    |Retained _ _=>"请将听写加入草稿，或丢弃听写后发送。"
+    |_=>"请完成或取消听写，再发送草稿。"end)
+   else None
+ |None=>None end.
 Definition release s:=match active_ticket(current s)with Some t=>[Release t]|None=>[]end.
 Definition can_authorize s:=free s && match connections s,sign_in s with [],None=>true|_,_=>false end.
 Definition login_attempt stage:=match stage with

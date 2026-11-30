@@ -199,8 +199,8 @@ Definition permission_observation snapshot (value:Fields.observed) :=
  option_map(fun approval=>(sandbox,approval))(observed_approval snapshot value).
 Definition shared_permission_explanation value :=
  match observed_permission_sandbox value with
- |Some sandbox=>("询问和自动审批 · "++sandbox_label sandbox++" · "++network_label sandbox)%string
- |None=>"询问和自动审批在 Bash 请求扩大权限时需要审批。"end.
+ |Some sandbox=>("两种受限模式共用执行范围 · "++sandbox_label sandbox++" · "++network_label sandbox)%string
+ |None=>"两种受限模式在 Bash 请求扩大权限时需要审批。"end.
 Definition filesystem_summary := ContextObservation.filesystem_summary.
 Definition network_summary := ContextObservation.network_summary.
 Definition permission_effects snapshot sandbox approval : list(Fields.field*string) :=

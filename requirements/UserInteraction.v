@@ -26,6 +26,13 @@ Export UserInteractionProofs(public_browser_command_delivers_unwrapped_payload,
   accepted_command_feedback_retains_the_result, refused_command_feedback_retains_the_diagnostic,
   public_assessment_reports_the_command_decision).
 
+(** Dictation can finish after the user has typed more text. The input area
+    shows the unresolved operation even when its menu is closed. Sending that
+    draft waits for automatic insertion, an explicit decision about retained
+    text, or cancellation, so it does not silently omit the spoken part. *)
+From Selvedge.Browser.Session Require AuthoringProof.
+Export AuthoringProof(a_draft_cannot_submit_while_its_dictation_is_unsettled).
+
 (** A task's reading history distinguishes the accepted answer from its
     preceding commentary and tool activity. Commentary separates consecutive
     invocations. A delayed result belongs to its invocation at the original
@@ -40,4 +47,5 @@ Export UserInteractionProofs(public_browser_command_delivers_unwrapped_payload,
     corresponding DOM and service observations. *)
 From Selvedge.Interaction Require TaskHistoryProofs.
 Export TaskHistoryProofs(grouping_preserves_visible_history_positions,
+  the_source_discussion_boundary_preserves_visible_history_positions,
   an_execution_receipt_is_disclosed_only_if_distinct_from_the_result).

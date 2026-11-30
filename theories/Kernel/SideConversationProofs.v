@@ -110,7 +110,7 @@ Proof.
    by (destruct handoff; reflexivity).
  remember (CommandExecution.return_side id value) as returned eqn:Returned in *.
  pose proof Returned as Computed.
- unfold CommandExecution.return_side in Computed; rewrite Found in Computed.
+ unfold CommandExecution.return_side, History.side_return_messages in Computed; rewrite Found in Computed.
  destruct (task_lifecycle side) eqn:Life;
    try (rewrite Computed in Successful; discriminate).
  all: rewrite Handoff in Computed; cbn zeta in Computed.
@@ -137,7 +137,7 @@ Proof.
    Some (with_side_handoff next side))
    by (eapply find_put_task; exact Retained).
  all: split; [exact Installed|].
- all: unfold CommandExecution.return_side; rewrite Installed.
+ all: unfold CommandExecution.return_side, History.side_return_messages; rewrite Installed.
  all: destruct side; cbn in Life, Handoff |- *.
  all: rewrite Life; unfold next; cbn -[N.to_nat N.of_nat advance_side_handoff];
    rewrite Through,Nat2N.id,skipn_all; repeat split; reflexivity.
@@ -149,7 +149,7 @@ Theorem a_refused_side_return_keeps_the_world_and_effects : forall id value,
  decision_effects (CommandExecution.return_side id value) = [].
 Proof.
  intros id value.
- unfold CommandExecution.return_side.
+ unfold CommandExecution.return_side, History.side_return_messages.
  destruct (find_task id value) as [side|]; [|intros; split; reflexivity].
  destruct (task_lifecycle side); try (intros; split; reflexivity).
  all: destruct (task_side_handoff side) as [handoff|]; try (intros; split; reflexivity).

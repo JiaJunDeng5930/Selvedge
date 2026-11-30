@@ -4,7 +4,7 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry ScopedRegistry DependencyIndex.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context State Tasks ContextUpdates Observation Workspace.
 From Selvedge.Kernel Require ContextTypes FeatureRequestAdmission WorkspaceUses TaskRegistry ProjectRegistry.
-From Selvedge.Kernel Require Conversation HistoryReferences.
+From Selvedge.Kernel Require Conversation History HistoryReferences.
 From Selvedge.Features Require BoardFacts CompactionCodec Observation.
 From Selvedge.Features Require CardScope.
 
@@ -57,6 +57,7 @@ Definition named_title_ids (changes : list (IndexedRegistry.difference Selvedge.
 Definition task_summary_with_cursor (include_cursor : bool) (id : N) (value : task) (features : Selvedge.Features.Domain.state) := JObject ([
  ("id", number id); ("parent", optional_number (hd_error (task_lineage value)));
  ("side_parent", optional_number (task_side_parent value));
+ ("side_return_status", optional_string (History.side_return_status id value));
  ("profile", JString (profile_key (task_current_profile value)));
  ("execution_profile", profile_json (task_current_profile value));
  ("provider", JString (profile_provider (task_current_profile value)));

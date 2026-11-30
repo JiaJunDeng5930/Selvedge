@@ -31,9 +31,15 @@ Definition speech_button parent id label (enabled:bool) event :=
  declared parent Roles.Button(Control("speech/"++id)label Secondary(Input.SpeechInput event)
   (if enabled then Available else Unavailable "音频功能正在使用中")).
 Definition speech_status parent text:node Input.input:=information parent "speech/status" Information.Status text.
-Definition finish_dictation parent (speech:Speech.speech) :=
+Definition dictation_controls owner parent (speech:Speech.speech) :=
+ let cancel label:=speech_button parent "cancel-inline" label true Speech.Cancel in
  match Speech.current speech with
+ |Speech.Acquiring _ origin _=>if same_editor owner origin then [cancel "开麦中 · 取消"] else []
  |Speech.Recording _ _=>[speech_button parent "finish" "录音中 · 停止" true Speech.FinishDictation]
+ |Speech.Transcribing _ target=>if same_editor owner (Speech.target_editor target)
+   then [cancel "转写中 · 取消"] else []
+ |Speech.Retained target _=>if same_editor owner (Speech.target_editor target)
+   then [speech_button parent "insert-inline" "添加听写" true Speech.InsertTranscript] else []
  |_=>[]end.
 Definition begin_voice_availability speech realtime :=
  match Speech.microphone_available speech with

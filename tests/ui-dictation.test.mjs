@@ -51,7 +51,7 @@ test('the voice help opens the same conversation and leaves the guidance availab
   assert.equal(await draft.inputValue(), text);
 });
 
-test('a retained dictation is appended on its own line after draft edits', async t => {
+test('a draft waits for dictation with the menu closed and sends the completed text', async t => {
   const { page } = await browserFixture(t);
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
@@ -69,12 +69,21 @@ test('a retained dictation is appended on its own line after draft edits', async
     json: { connections: [{ id: 'fixture', label: 'Fixture microphone', asr: true, voice: false }] },
   }));
   const transcript = 'The transcription belongs on its own line.';
-  await page.route('**/api/audio/transcribe?*', route => route.fulfill({ json: { text: transcript } }));
+  const transcribing = Promise.withResolvers();
+  const complete = Promise.withResolvers();
+  t.after(() => complete.resolve());
+  await page.route('**/api/audio/transcribe?*', async route => {
+    transcribing.resolve();
+    await complete.promise;
+    return route.fulfill({ json: { text: transcript } });
+  });
   await page.reload();
   const main = page.getByRole('main');
   const draft = main.getByRole('combobox', { name: 'Task', exact: true });
   const tools = main.locator('details[data-voice-controls]');
+  const send = main.getByRole('button', { name: 'Start task', exact: true });
   await draft.fill('Draft before the recording.');
+  await send.and(page.locator(':enabled')).waitFor();
   await tools.locator('summary').click();
   await tools.getByRole('button', { name: '听写', exact: true }).click();
   const finish = main.getByRole('button', { name: '录音中 · 停止', exact: true });
@@ -86,6 +95,29 @@ test('a retained dictation is appended on its own line after draft edits', async
   await page.waitForFunction(() => window.fixtureMicrophoneTime?.() > 0.1);
   await finish.click();
   await finish.waitFor({ state: 'hidden' });
-  await tools.getByRole('button', { name: '追加到原草稿', exact: true }).click();
-  assert.equal(await draft.inputValue(), edited + '\n' + transcript);
+  await transcribing.promise;
+  const status = main.getByRole('button', { name: '转写中 · 取消', exact: true });
+  await status.waitFor();
+  const menuStatus = tools.getByText('正在转写…', { exact: true });
+  if (await menuStatus.isVisible()) await tools.locator('summary').click();
+  await menuStatus.waitFor({ state: 'hidden' });
+  assert.equal(await send.isDisabled(), true);
+  await draft.press('Enter');
+  await draft.waitFor();
+  assert.equal(await send.isDisabled(), true);
+  if (await draft.inputValue() !== edited) await draft.fill(edited);
+
+  complete.resolve();
+  const attach = main.getByRole('button', { name: '添加听写', exact: true });
+  await attach.waitFor();
+  assert.equal(await send.isDisabled(), true, 'Retained speech still needs a decision');
+  await attach.click();
+  const sent = edited + '\n' + transcript;
+  assert.equal(await draft.inputValue(), sent);
+  const created = page.waitForResponse(response => response.url().endsWith('/api/browser/command') &&
+    response.request().postDataJSON()?.command?.op === 'create');
+  await send.click();
+  const receipt = await created;
+  assert.deepEqual(receipt.request().postDataJSON().command.message, [{ type: 'text', text: sent }]);
+  assert.equal((await receipt.json()).reply.ok, true);
 });

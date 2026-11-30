@@ -184,7 +184,16 @@ Definition resolve snapshot s subject key :=
 Definition observed_decision state task value :=
  option_map (observe state) (from_decision (fun caption=>caption) (TaskActions task) value).
 Definition return_action snapshot state task :=
- bind (Decisions.return_decision snapshot task) (observed_decision state task).
+ action<-bind (Decisions.return_decision snapshot task) (observed_decision state task);;
+ let inactive label reason:=Action (action_key action) label (action_operation action)
+   (action_confirmation action) (Unavailable reason) in
+ Some (match action_status action,Read.task_side_return_status snapshot task with
+ |InFlight,_=>action
+ |_,Some "ready"=>action
+ |_,Some "returned"=>inactive "已追加 · 暂无新内容" "有新的侧边内容时可以再次追加。"
+ |_,Some "empty"=>inactive "暂无内容可追加" "侧边对话有内容后即可追加。"
+ |_,_=>inactive (action_label action) "暂时无法读取可追加的侧边内容。"
+ end).
 Definition approval_action state task operation allow :=
  observed_decision state task (Decisions.approval_decision task operation allow).
 Definition cancellation_action state task operation :=

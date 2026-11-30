@@ -852,6 +852,10 @@ dialog[data-semantic-key="side-conversation"] {
   gap: .25rem !important;
 }
 [data-semantic-key="side/actions"] > button { max-inline-size: 100% !important; }
+[data-semantic-key="side/actions"] > [data-semantic-key="return"][aria-disabled="true"]:not([aria-busy="true"]) {
+  color: var(--selvedge-muted) !important;
+  opacity: 1 !important;
+}
 [data-surface-role="activity"][data-expanded="false"] {
   display: flex !important;
   flex-direction: row-reverse !important;
@@ -954,16 +958,20 @@ dialog[data-semantic-key="side-conversation"] {
   color: var(--selvedge-muted);
 }
 [data-voice-controls] { position: relative; flex: none !important; }
-[data-semantic-key="composer/accessories"] > [data-semantic-key="speech/finish"] {
+[data-semantic-key="composer/accessories"] > :is([data-semantic-key="speech/finish"],
+  [data-semantic-key="speech/cancel-inline"], [data-semantic-key="speech/insert-inline"]) {
   min-block-size: 36px !important;
   max-inline-size: 100%;
   block-size: auto !important;
   padding: .2rem .35rem !important;
   border: 1px solid currentColor !important;
   border-radius: 6px;
-  color: var(--selvedge-danger) !important;
+  color: var(--selvedge-text) !important;
   font-size: .75rem !important;
   white-space: normal !important;
+}
+[data-semantic-key="composer/accessories"] > [data-semantic-key="speech/finish"] {
+  color: var(--selvedge-danger) !important;
 }
 [data-semantic-key="speech/finish"]::before {
   content: "";
@@ -973,7 +981,8 @@ dialog[data-semantic-key="side-conversation"] {
   border-radius: 50%;
   background: currentColor;
 }
-[data-semantic-key="speech/finish"] :is([data-overflow-label], [data-single-line-content]) {
+:is([data-semantic-key="speech/finish"], [data-semantic-key="speech/cancel-inline"],
+  [data-semantic-key="speech/insert-inline"]) :is([data-overflow-label], [data-single-line-content]) {
   overflow: visible !important;
   white-space: normal !important;
   mask-image: none !important;

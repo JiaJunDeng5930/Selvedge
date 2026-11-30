@@ -171,7 +171,7 @@ Definition return_side (id : N) (value : world) :=
      (* Side history only grows; birth initializes this cursor, and accepted
         return is the only operation that advances it. *)
      let after := handoff_through handoff in
-     let messages := filter History.returned_content (skipn (N.to_nat after) (task_history side)) in
+     let messages := History.side_return_messages after side in
      match messages with
      | [] => reject "no_side_content" "This side conversation has no new content to return" value
      | _ =>
