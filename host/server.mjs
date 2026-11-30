@@ -277,8 +277,18 @@ export async function startServer(options) {
         asset: async () => {
           const [file, contentType] = assets.get(url.pathname);
           const bytes = await readFile(new URL(`./public/${file}`, import.meta.url));
-          const document = file === 'index.html';
-          const data = document && release ? bytes.toString('utf8').replace('<head>', `<head>\n<meta name="selvedge-release" content="${release.id}">`) : bytes;
+          const voiceHelp = file === 'voice-help.html';
+          const document = file === 'index.html' || voiceHelp;
+          let data = bytes;
+          if (voiceHelp) {
+            const listener = server.address();
+            const destination = listener.address === '0.0.0.0' ? '127.0.0.1'
+              : listener.address === '::' ? '[::1]' : new URL(address).hostname;
+            data = bytes.toString('utf8').replaceAll('LOCAL_FORWARD_PORT', String(listener.port))
+              .replace('SSH_FORWARD_DESTINATION', destination);
+          } else if (document && release) {
+            data = bytes.toString('utf8').replace('<head>', `<head>\n<meta name="selvedge-release" content="${release.id}">`);
+          }
           const headers = { 'content-type': contentType, 'cache-control': document ? 'no-store' : 'no-cache',
             ...(url.pathname === '/' ? { 'set-cookie': `selvedge-session=${token}; Path=/api; HttpOnly; SameSite=Strict` } : {}),
             // Browser annotations use inline styles. Admitted MCP icons are embedded raster images.

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>打开 Selvedge 语音入口</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-voice-help>
+  <main>
+    <h1>打开 Selvedge 语音入口</h1>
+    <p>当前地址无法访问麦克风。请用部署方提供的 HTTPS 地址打开 Selvedge，或按下面的步骤在本机打开。</p>
+    <section>
+      <h2>使用本机转发</h2>
+      <p>如果已经在这台设备上建立了转发，可以直接打开本机地址。</p>
+      <p><a href="http://127.0.0.1:LOCAL_FORWARD_PORT/">打开本机语音入口</a></p>
+      <p>如果还未转发，并且拥有 VPS 的 SSH 访问权限，请在电脑终端运行下面的命令。把最后一项替换成你连接这台 VPS 时使用的 SSH 地址或主机别名。</p>
+      <pre><code>ssh -N -L 127.0.0.1:LOCAL_FORWARD_PORT:SSH_FORWARD_DESTINATION:LOCAL_FORWARD_PORT &lt;SSH 地址或主机别名&gt;</code></pre>
+      <p>保持命令运行，然后打开上方的本机地址。进入 Selvedge 后，点麦克风图标，选择听写或开始语音对话。</p>
+    </section>
+    <p>没有 SSH 访问权限时，请联系部署方获取可用的 HTTPS 入口。</p>
+  </main>
+</body>
+</html>

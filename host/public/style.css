@@ -441,7 +441,7 @@ body:has(> #surface[data-viewport-clipped]) {
 [data-semantic-key="connection-notice"] button[data-feedback="failed"] {
   --feedback-foreground: var(--selvedge-on-accent);
 }
-body:has(dialog[open] [data-semantic-key="editor-reconnect"], [data-semantic-key="history-reconnect"])
+body:has(dialog[open] [data-semantic-key="editor-reconnect"], main [data-semantic-key="history-query"])
   [data-semantic-key="connection-notice"] {
   display: none !important;
 }
@@ -982,10 +982,41 @@ dialog[data-semantic-key="side-conversation"] {
   border-radius: 9px;
   background: var(--selvedge-surface) !important;
   box-shadow: 0 6px 20px #0002;
-  & :is(button, [data-semantic-key="speech-microphone-unavailable"], [data-semantic-key="speech/status"]) {
+  & :is(button, [data-semantic-key="speech-microphone-unavailable"], [data-semantic-key="speech-microphone-help"],
+    [data-semantic-key="speech/status"]) {
     font-size: var(--rich-support-size, .8125rem) !important;
     line-height: var(--rich-support-line, 1.4) !important;
   }
+}
+[data-semantic-key="speech-microphone-help"] {
+  color: var(--selvedge-accent) !important;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+[data-voice-controls-body]:has([data-semantic-key="speech-microphone-unavailable"])
+  :is([data-semantic-key="speech-notice"], [data-semantic-key="speech/refresh"]) {
+  display: none !important;
+}
+[data-voice-help] > main {
+  box-sizing: border-box;
+  max-inline-size: 42rem;
+  margin: auto;
+  padding: min(6vw, 2rem);
+  line-height: 1.6;
+  & > * + *, & section > * + * { margin-block-start: .75rem; }
+  & h1, & h2 { line-height: 1.25; }
+  & h1 { font-size: 1.65rem; text-wrap: balance; }
+  & h2 { font-size: 1.125rem; }
+  & section { padding-block: 1rem; border-block: 1px solid var(--selvedge-border); }
+  & pre {
+    padding: .75rem;
+    border-radius: .35rem;
+    background: var(--selvedge-inset);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  & code { font-family: ui-monospace, monospace; font-size: .8125em; }
+  & a { color: var(--selvedge-accent); text-underline-offset: .18em; }
 }
 @supports (anchor-scope: --voice-trigger) and (top: anchor(top)) {
   [data-voice-controls] { anchor-scope: --voice-trigger; }

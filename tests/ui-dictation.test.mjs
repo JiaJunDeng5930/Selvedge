@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { browserFixture } from './fixtures/browser.mjs';
 
 test('the voice menu explains unavailable microphone access before an action', async t => {
-  const { page } = await browserFixture(t);
+  const { page, running } = await browserFixture(t);
   await page.addInitScript(() => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }));
   await page.route('**/api/audio/capabilities', route => route.fulfill({
     json: { connections: [{ id: 'fixture', label: 'Fixture microphone', asr: true, voice: true }] },
@@ -16,6 +16,19 @@ test('the voice menu explains unavailable microphone access before an action', a
   assert.match(await guidance.textContent(), /当前地址无法使用麦克风。/);
   assert.ok(await tools.getByRole('button', { name: '听写', exact: true }).isDisabled());
   assert.ok(await tools.getByRole('button', { name: '开始语音对话', exact: true }).isDisabled());
+  const popup = page.waitForEvent('popup');
+  await tools.getByRole('link', { name: '查看如何打开语音入口', exact: true }).click();
+  const help = await popup;
+  await help.getByRole('heading', { name: '打开 Selvedge 语音入口', exact: true }).waitFor();
+  const forward = help.getByRole('link', { name: '打开本机语音入口', exact: true });
+  const { port } = new URL(running.address);
+  assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/`);
+  assert.match(await help.locator('code').textContent(),
+    new RegExp(`ssh -N -L 127\\.0\\.0\\.1:${port}:127\\.0\\.0\\.1:${port} `));
+  await forward.click();
+  await help.getByRole('heading', { name: '新建对话', exact: true }).waitFor();
+  await help.close();
+  assert.ok(await tools.locator('summary').isVisible(), 'Opening the recovery path preserves the original tab');
 });
 
 test('a retained dictation is appended on its own line after draft edits', async t => {

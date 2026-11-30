@@ -33,7 +33,7 @@ Definition idle_with_notice message s := Speech(connections s)(selected s)(next 
 Definition with_next n s := Speech(connections s)(selected s)n(current s)(notice s)(live_text s)(sign_in s)(microphone_available s).
 Definition with_login value s := Speech(connections s)(selected s)(next s)(current s)(notice s)(live_text s)value(microphone_available s).
 Definition microphone_ready s := value_or false (microphone_available s).
-Definition microphone_unavailable := "当前地址无法使用麦克风。请从 HTTPS 地址或已配置的本机转发打开 Selvedge。".
+Definition microphone_unavailable := "当前地址无法使用麦克风。".
 Definition at_phase phase dialog s :=
  with_login (Some(Login(login_occurrence dialog)(login_trigger dialog)phase))s.
 Definition capable (realtime:bool) (c:connection) := if realtime then voice c else asr c.

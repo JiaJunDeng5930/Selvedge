@@ -340,7 +340,7 @@ Definition account_sign_in_button parent label unavailable (speech : Speech.spee
    (Input.SpeechInput (Speech.Authorize (part parent key)))
    (if Speech.can_authorize speech then Available else Unavailable unavailable)).
 Definition sign_in_button parent := account_sign_in_button parent
- "Sign in with ChatGPT" "Sign-in is unavailable in the current state".
+ "使用 ChatGPT 登录" "当前无法登录".
 
 Definition form_setting parent services speech entry :=
  let path := Config.setting_path entry in

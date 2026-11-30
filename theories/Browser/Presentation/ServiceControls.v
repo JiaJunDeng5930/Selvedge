@@ -41,9 +41,10 @@ Definition begin_voice_availability speech realtime :=
  end.
 Definition speech_controls s e revision parent (speech:Speech.speech) :=
  let free:=Speech.free speech in
- let choices:=match Speech.connections speech with
- |[]=>[Settings.sign_in_button (part parent "speech") speech]
- |values=>map(fun connection=>let selected:=match Speech.selected speech with Some selected=>String.eqb selected(Speech.connection_id connection)|None=>false end in
+ let choices:=match Speech.microphone_available speech,Speech.connections speech with
+ |None,_|Some false,_=>[]
+ |Some true,[]=>[Settings.sign_in_button (part parent "speech") speech]
+ |Some true,values=>map(fun connection=>let selected:=match Speech.selected speech with Some selected=>String.eqb selected(Speech.connection_id connection)|None=>false end in
    declared parent(if selected then Roles.SelectedButton else Roles.Button)
     (Control(String.append "speech/connection/"(Speech.connection_id connection))(Speech.connection_label connection)Secondary
       (Input.SpeechInput(Speech.Select(Speech.connection_id connection)))
@@ -76,7 +77,9 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
  region parent "speech-controls" "语音输入"Roles.Toolbar
   (List.app choices(List.app
    (match Speech.microphone_available speech with
-    |Some false=>[information parent "speech-microphone-unavailable" Information.Description Speech.microphone_unavailable]
+    |Some false=>[information parent "speech-microphone-unavailable" Information.Description Speech.microphone_unavailable;
+      Node(part parent "speech-microphone-help") "speech-microphone-help" "查看如何打开语音入口"
+        Roles.Content (ExternalLink "/voice-help.html") []]
     |_=>[]end)(List.app activity(List.app
    (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
    (List.app(if String.eqb(Speech.live_text speech)""then[]else[read_only parent "speech-live" "语音"(Speech.live_text speech)])

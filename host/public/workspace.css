@@ -102,6 +102,7 @@ main > [data-page-region="collection-actions"]:has(> [data-semantic-key="history
   justify-content: flex-start !important;
   gap: .25rem .65rem !important;
   & > [data-semantic-key="connection-status"] { inline-size: auto !important; }
+  & > button[data-help]::after { display: none !important; }
 }
 
 [data-page-region="collection-actions"] > [data-semantic-key="history-query"] {
@@ -109,6 +110,8 @@ main > [data-page-region="collection-actions"]:has(> [data-semantic-key="history
   align-self: end !important;
   min-inline-size: min(14rem, 100%) !important;
   max-inline-size: 100% !important;
+  font-size: .8125rem !important;
+  line-height: 1.45 !important;
 }
 
 [data-page-region="collection-actions"] > :has(> [data-semantic-key="history-scope"]) {
