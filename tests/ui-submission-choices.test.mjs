@@ -127,7 +127,7 @@ test('the Task model picker switches between its model list and effort control a
   await catalogBox.evaluate(node => { node.scrollTop = node.scrollHeight; });
   assert.ok(await catalogBox.evaluate(node => node.scrollTop > 0), 'The long catalog has its own scroll area');
   assert.deepEqual(await search.boundingBox(), searchBeforeScroll, 'The search stays above the scrolling list');
-  await picker.getByRole('button', { name: 'Back to reasoning effort' }).click();
+  await picker.getByRole('button', { name: '返回推理强度' }).click();
   await summary.waitFor();
   assert.equal(await effort.getAttribute('aria-valuetext'), '默认');
   await summary.click();
