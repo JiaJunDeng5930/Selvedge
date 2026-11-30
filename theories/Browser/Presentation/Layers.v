@@ -344,6 +344,7 @@ Definition behavior s capacity layer :=
  let beside:=match kind with TrailingDetails=>details_beside_timeline capacity|_=>false end in
  let dismissal:=match State.layer_panel layer with
   |State.InformationPanel(State.TaskDetails _)|State.SideConversationPanel _=>false
+  |State.EditorPanel owner=>negb (State.card_save_in_progress owner s)
   |_=>negb beside end in
  LayerBehavior kind beside(State.layer_occurrence layer)(State.layer_initial_attention layer)
   (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel dismissal dismissal.
@@ -453,7 +454,7 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
   |State.Confirmation _ _ _=>content
   |State.ObjectActionsPanel _|State.CardDecisionPanel _ _=>
     let feedback:=match State.layer_feedback layer with
-      |None=>[]|Some reason=>[Node(part parent "feedback")"menu-feedback" "Action failed" Roles.Alert
+      |None=>[]|Some reason=>[Node(part parent "feedback")"menu-feedback" "操作失败" Roles.Alert
         (ReadOnly(Codec.diagnostic_message reason))[]]end in
     match panel with
     |State.CardDecisionPanel _ _=>[dismissible_heading parent (panel_title panel);dialog_body parent (List.app feedback content)]

@@ -512,6 +512,12 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
       |None=>[] end
    |None=>[] end))%list
    else []
+ |Card (Some _)=>match Session.pending_card_save e s with
+   |Some entry=>[information parent "editor-commit-status" Information.Status
+     (match Session.outcome_unknown entry with
+      |Some _=>"保存结果待确认。可关闭编辑器后在看板查看。"
+      |None=>"正在保存卡片…" end)]
+   |None=>[] end
  |_=>commit_status parent unit end in
  let submit:=Control "submit"(submit_label snapshot draft e)Primary(Input.Submit e(part parent "submit"))
   availability in
@@ -557,8 +563,9 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
    (dialog_body parent body::
     [dialog_actions parent
       (reason ++ status ++
-       consequence ++ capture ++ [declared parent Roles.Button(secondary "cancel"
+       consequence ++ capture ++ [declared parent Roles.Button(Control "cancel"
         (match e with WorkflowStart _=>if busy then "关闭" else "取消"
-         |Card _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Input.ClosePanel)] ++
+         |Card _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Secondary Input.ClosePanel
+         (if Session.card_save_in_progress e s then Unavailable "请等待卡片保存完成。" else Available))] ++
        [Node(part parent "submit")"submit"(control_label submit)
          (commit_role unit(draft_feedback draft))(ActionCommit e assessment submit)[]])%list])].

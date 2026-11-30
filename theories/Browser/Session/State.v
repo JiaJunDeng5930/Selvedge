@@ -128,6 +128,16 @@ Definition pending_editor owner state:=existsb(fun pending=>match purpose pendin
 |LanguageSubmission editor _ _ _=>same_editor owner editor
 |_=>false end)(awaiting(authoring_state state)).
 Definition pending_command command state:=existsb(fun pending=>CommandAssessment.same_command command(accepted_command pending))(awaiting(authoring_state state)).
+Definition pending_card_save owner state :=
+ match owner with
+ |Identity.Card (Some _) => find (fun entry=>match purpose entry with
+   |DraftSubmission draft _ _ _=>same_editor owner (Draft.owner draft)
+   |_=>false end) (awaiting (authoring_state state))
+ |_=>None end.
+Definition card_save_in_progress owner state :=
+ match pending_card_save owner state with
+ |Some entry=>match outcome_unknown entry with None=>true|Some _=>false end
+ |None=>false end.
 Definition workflow_start_card (command : public_command) :=
  let source:=Schema.encode_command command in
  if String.eqb (Codec.text "op" source) "start_ticket_workflow"

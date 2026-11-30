@@ -175,6 +175,7 @@ Definition discard_draft_on_dismiss owner :=
 Definition dismiss_panel state := match State.layers(State.navigation_state state)with
  |layer::_=>match State.layer_panel layer with
   |State.EditorPanel owner=>
+    if State.card_save_in_progress owner state then keep state else
     let closed:=close_panel state in
     if discard_draft_on_dismiss owner
     then changed(result_state closed)(CancelEditor owner::result_effects closed)
