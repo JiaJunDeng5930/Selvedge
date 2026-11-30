@@ -27,7 +27,9 @@ Definition attachment (source : json) :=
   if is_object record && equal (get record "version") (number 1) && equal (get record "id") (get source "id") &&
     equal (get record "bytes") (get source "bytes") && equal (get record "mime") (get source "mime") &&
     equal (get source "hash") (get source "id") then
-    let name := filename (get record "name") in
+    let stored_name := filename (get record "name") in
+    let name := if has source "name" then filename (get source "name") else stored_name in
+    if negb (boolean_field stored_name "ok") then stored_name else
     if boolean_field name "ok" then success (JObject [("id",get source "id");("name",get name "value");
       ("mime",get record "mime");("path",get source "path");("bytes",JString (decimal (num source "bytes")))])
     else name

@@ -22,6 +22,7 @@
     "impit": "0.14.6",
     "jose": "6.2.12",
     "openid-client": "6.8.8",
+    "pngjs": "7.0.0",
     "tencentcloud-sdk-nodejs-common": "4.1.220",
     "tencentcloud-sdk-nodejs-cvm": "4.1.316",
     "ws": "8.22.0"
