@@ -61,7 +61,9 @@ Definition decisions snapshot clock subject :=
 
 Definition return_decision snapshot task :=
  parent<-Read.task_side_parent snapshot task;;
- Some(immediate "return" ("追加回 task #"++show_natural parent)%string
+ let target:=value_or ("会话 #"++show_natural parent)%string
+   (option_map Read.task_title (Read.find_task parent snapshot)) in
+ Some(immediate "return" ("追加回 "++target)%string
    (G.Cmd_return_side_conversation(G.Build_return_side_conversation task))).
 Definition approval_decision task operation (allow:bool) :=
  let decision : denote(KEnum "allow" ["deny"]) := if allow then exist _ "allow"(or_introl eq_refl)

@@ -608,7 +608,7 @@ Definition archived_conversations snapshot parent services :=
  let id := part parent "archived-list" in
  let raw := Services.archived_query services in
  let query := BoardFilter.lower_text (BoardFilter.trim raw) in
- let search := Node (part parent "archived-query") "archived-query" "搜索已归档会话" Roles.Field
+ let search := Node (part parent "archived-query") "archived-query" "按标题搜索已归档会话" Roles.Field
    (SearchChoices raw (fun value => option_map
      (fun text => Input.ServiceInput (Services.WriteArchivedQuery text)) (as_string value))) [] in
  search :: match Read.tasks snapshot with
@@ -618,7 +618,7 @@ Definition archived_conversations snapshot parent services :=
      BoardFilter.contains query (BoardFilter.lower_text (Read.task_title task))) tasks) in
    match rows with
    | [] => [information parent "archive-empty" Information.Status
-       (if String.eqb query "" then "还没有已归档会话。" else "没有匹配的已归档会话。")]
+       (if String.eqb query "" then "还没有已归档会话。" else "没有匹配该标题的已归档会话。")]
    | _ => [Node id "archived-list" "已归档会话" Roles.Section Region
        (map (fun task =>
          declared id Roles.Button (secondary ("archived/" ++ show_natural (Read.task_id task))

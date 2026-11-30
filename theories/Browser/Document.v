@@ -1462,7 +1462,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     |_=>String.eqb(S.semantic_key child)"speech/transcript" end)(S.node_children value)in
    DOM.Element key "details" (attrs++[("data-voice-controls","")]++(if live then [("open","")]else[]))
      [("min-inline-size","0")] [] empty
-     [DOM.Element (key++"/summary")%string "summary" [("aria-label","Voice");("title","Voice")] [] [] empty (artwork "microphone");
+    [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");
       DOM.Element (key++"/controls")%string "div" [("data-voice-controls-body","")]
        (styles++[("flex-wrap","wrap");("block-size","auto")]) [] empty children]
   else element (if String.eqb(S.semantic_key value)"choice-consequences" then "span" else role_tag role)

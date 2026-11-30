@@ -343,14 +343,7 @@ dialog[data-native-layer="menu"][data-semantic-key="project-selection"] {
 [data-native-layer="menu"][data-semantic-key="project-selection"] button[data-semantic-key="project/new"] {
   inline-size: 100% !important;
   justify-content: flex-start !important;
-  position: relative;
-  margin-block-start: var(--layer-gap);
-}
-[data-native-layer="menu"][data-semantic-key="project-selection"] button[data-semantic-key="project/new"]::before {
-  content: "";
-  position: absolute;
-  inset: calc(-.5 * var(--layer-gap)) 0 auto;
-  border-block-start: 1px solid var(--selvedge-border);
+  border-block-end: 1px solid var(--selvedge-border) !important;
 }
 button[data-activity-destination] {
   white-space: normal !important;
@@ -961,6 +954,30 @@ dialog[data-semantic-key="side-conversation"] {
   color: var(--selvedge-muted);
 }
 [data-voice-controls] { position: relative; flex: none !important; }
+[data-semantic-key="composer/accessories"] > [data-semantic-key="speech/finish"] {
+  min-block-size: 36px !important;
+  max-inline-size: 100%;
+  block-size: auto !important;
+  padding: .2rem .35rem !important;
+  border: 1px solid currentColor !important;
+  border-radius: 6px;
+  color: var(--selvedge-danger) !important;
+  font-size: .75rem !important;
+  white-space: normal !important;
+}
+[data-semantic-key="speech/finish"]::before {
+  content: "";
+  flex: none;
+  inline-size: .42rem;
+  block-size: .42rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-semantic-key="speech/finish"] :is([data-overflow-label], [data-single-line-content]) {
+  overflow: visible !important;
+  white-space: normal !important;
+  mask-image: none !important;
+}
 [data-editor-options] > summary {
   cursor: pointer;
   padding-block: 8px;
@@ -1258,8 +1275,17 @@ main:has(> [data-page-region="creation-introduction"]) {
   overflow-wrap: anywhere;
 }
 @container composer (inline-size < 28rem) {
-  :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] > textarea:placeholder-shown {
-    min-block-size: max(36px, 1.2lh + .75rem) !important;
+  @supports not (field-sizing: content) {
+    :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] > textarea:placeholder-shown {
+      min-block-size: max(36px, 1.2lh + .75rem) !important;
+    }
+  }
+  @supports (field-sizing: content) {
+    :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] > textarea {
+      field-sizing: content;
+      resize: none;
+      min-block-size: max(36px, 1lh + .55rem) !important;
+    }
   }
 }
 [data-semantic-key="creation-worktree"] > span[aria-hidden="true"] {

@@ -182,6 +182,14 @@ test('the fork editor waits for a side conversation to return to its parent', { 
   await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
   await main.getByRole('button', { name: '打开侧对话', exact: true }).click();
   const side = page.getByRole('dialog', { name: sideTask.title, exact: true });
+  const inherited = side.locator('details').filter({ hasText: '展开来源对话' });
+  const parentAnswer = side.getByText('Here is the original answer.', { exact: true });
+  await side.getByText('Here is the side answer to include in the fork.', { exact: true }).waitFor();
+  await parentAnswer.waitFor({ state: 'hidden' });
+  await inherited.locator('summary').click();
+  await parentAnswer.waitFor();
+  await inherited.locator('summary').click();
+  await parentAnswer.waitFor({ state: 'hidden' });
   const requested = Promise.withResolvers();
   const release = Promise.withResolvers();
   t.after(() => release.resolve());

@@ -77,12 +77,15 @@ test('a retained dictation is appended on its own line after draft edits', async
   await draft.fill('Draft before the recording.');
   await tools.locator('summary').click();
   await tools.getByRole('button', { name: '听写', exact: true }).click();
-  const finish = tools.getByRole('button', { name: '结束听写', exact: true });
+  const finish = main.getByRole('button', { name: '录音中 · 停止', exact: true });
   await finish.waitFor();
+  await tools.locator('summary').click();
+  await tools.getByText('正在录音…', { exact: true }).waitFor({ state: 'hidden' });
   const edited = 'My updated draft';
   await draft.fill(edited);
   await page.waitForFunction(() => window.fixtureMicrophoneTime?.() > 0.1);
   await finish.click();
+  await finish.waitFor({ state: 'hidden' });
   await tools.getByRole('button', { name: '追加到原草稿', exact: true }).click();
   assert.equal(await draft.inputValue(), edited + '\n' + transcript);
 });

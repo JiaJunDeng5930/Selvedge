@@ -28,12 +28,17 @@ test('a card can select a workflow entrance as soon as an unpin is published', {
     connections: [{ key: 'begin', source: 'start', target: 'work' },
       { key: 'complete', source: 'work', target: 'finish' }] });
   const title = 'Card that changes before selecting an entrance';
-  await command({ op: 'create_card', title });
+  const description = 'Review the acceptance notes before starting the workflow.';
+  await command({ op: 'create_card', title, description });
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   await page.getByRole('button', { name: `打开 ${title}`, exact: true }).click();
   const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
   const unpin = details.getByRole('button', { name: '取消置顶', exact: true });
   const select = details.getByRole('button', { name: `选择 ${name} · start`, exact: true });
+  await details.getByText(description, { exact: true }).waitFor();
+  await select.waitFor({ state: 'hidden' });
+  await details.getByText('选择工作流入口', { exact: true }).click();
+  await select.waitFor();
   await details.getByRole('button', { name: '置顶卡片', exact: true }).click();
   await unpin.and(page.locator(':enabled')).waitFor();
   const committed = Promise.withResolvers();
@@ -104,6 +109,7 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   });
   await page.getByRole('button', { name: '打开 Workflow acceptance ticket', exact: true }).click();
   const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText('选择工作流入口', { exact: true }).click();
   await details.getByRole('button', { name: '选择 Implement and review · alternative', exact: true }).click();
   await details.getByText('Implement and review · alternative', { exact: true }).waitFor();
   await page.setViewportSize({ width: 768, height: 1024 });

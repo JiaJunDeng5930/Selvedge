@@ -479,8 +479,8 @@ Definition project_menu snapshot (s:State.state) e occurrence parent behavior:=
   (match Read.projects snapshot with None=>[read_only parent "unavailable" "项目" "无法读取项目信息。"]|Some _=>[]end))%list end in
  Node parent "project-selection" "选择项目"Roles.Dialog(LayerRegion behavior)
   [dialog_header parent [workspace_context_header s e occurrence parent "选择项目"];dialog_body parent
-    (content++[declared parent Roles.Button(secondary "project/new" "新建项目"
-      (Input.OpenEditor(Identity.Project None)(part parent "project/new")))])].
+    (declared parent Roles.Button(secondary "project/new" "新建项目"
+      (Input.OpenEditor(Identity.Project None)(part parent "project/new")))::content)].
 Definition project_request request:=match request with Act.PropertyActivity UX.ProjectProperty=>true|_=>false end.
 Definition activity_view snapshot (s:State.state) e request occurrence source_expanded parent behavior compact_model_picker :=
  if is_run_environment_request request then run_environment_menu snapshot s e occurrence parent behavior else

@@ -167,7 +167,11 @@ Definition prepend_section item tail :=
    end
  end.
 
-Definition project (history operations : list json) : list section :=
+Definition project_split (offset : nat) (history operations : list json) : list section * list section :=
  let history := indexed 0 history in
  let calls := fold_left index_entry history (fold_left index_operation operations (Calls.empty evidence)) in
- fold_right (fun item tail => prepend_section (visible calls item) tail) [] history.
+ let sections := fold_right (fun item tail => prepend_section (visible calls item) tail) [] in
+ (sections (firstn offset history), sections (skipn offset history)).
+
+Definition project (history operations : list json) : list section :=
+ snd (project_split 0 history operations).

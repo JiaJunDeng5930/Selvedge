@@ -187,26 +187,29 @@ Definition card_details snapshot s id parent :=match Read.find_card id snapshot 
 |Some card=>
  let face:=Collections.card_face snapshot s card in
  let '(workflow,entrances):=Collections.ticket_workflow_controls snapshot s parent card in
- let '(launch,choices):=match Read.ticket_workflow snapshot id with
- |Some _=> (ticket_workflow_launch snapshot s parent id,
-    match entrances with
-    |[]=>[]
-    |_=>[Node (part parent "workflow-entrances") "workflow-entrances" "更改工作流入口" Roles.Section ContentDisclosure entrances] end)
- |None=>([],match entrances with
-    |[]=>[]
-    |_=>group_title (part parent "workflow-entrances") "选择工作流入口" :: entrances end)
- end in
- ([read_only parent "identifier" "卡片编号"(Read.card_identifier card);read_only parent "title" "标题"(Model.card_title face)]++
+ let configured:=Read.ticket_workflow snapshot id in
+ let launch:=match configured with Some _=>ticket_workflow_launch snapshot s parent id|None=>[]end in
+ let choices:=match entrances with
+ |[]=>[]
+ |_=>let '(destination,caption):=match configured with
+       |Some value=>("workflow-entrances/"++show_natural (value_or 0%N (natural_field "workflow_id" value))
+                     ++"/"++text "entrance" value,"更改工作流入口")
+       |None=>("workflow-entrances","选择工作流入口")end in
+     [Node (part parent destination) "workflow-entrances" caption Roles.Section ContentDisclosure entrances] end in
+ ([read_only parent "title" "标题"(Model.card_title face);
+   read_only parent "description" "描述"(Model.card_description face);
+   read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label(Read.card_stage card))]++
  (match State.card_change_obstruction id s with
  |Some reason=>[information parent "card-change-status" Information.Status reason]|None=>[]end)++
  workflow++launch++choices++
  (match Read.ticket_instance snapshot id with
  |Some instance=>[Collections.workflow_instance_summary parent instance]|None=>[] end)++
- [read_only parent "description" "描述"(Model.card_description face);read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label(Read.card_stage card))]++
  (match Read.ticket_instance snapshot id with None=>[read_only parent "activity" "执行"(Model.card_status face)]|Some _=>[]end)++
- [read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label(Model.card_priority face));
+ [read_only parent "project" "项目"(Model.card_project face);
   read_only parent "owner" "负责人"(Model.card_owner face);
-  read_only parent "project" "项目"(Model.card_project face);read_only parent "labels" "标签"(String.concat "
+  read_only parent "identifier" "卡片编号"(Read.card_identifier card);
+  read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label(Model.card_priority face));
+  read_only parent "labels" "标签"(String.concat "
 "(Model.card_labels face));
   read_only parent "enrichment" "生成"(Read.generation_caption(Read.card_generation card))]++
  (if String.eqb (Read.card_start_error card) "" then [] else
@@ -219,7 +222,7 @@ Definition card_details snapshot s id parent :=match Read.find_card id snapshot 
   |None=>Collections.card_conversation (fun task=>Read.find_task task snapshot) parent card "" end)++
  [region parent "card-detail-actions" "卡片操作" Roles.Toolbar
    (detail_action_nodes snapshot s(CardActions id)parent
-     (match Read.ticket_workflow snapshot id with Some _=>["run"]|None=>[]end))])%list end.
+     (match configured with Some _=>["run"]|None=>[]end))])%list end.
 Definition board_automation_description (automatic:bool) :=
  if automatic then "关闭后，正在运行的对话会继续。"
  else "启用后，符合条件的现有卡片会自动排队。".

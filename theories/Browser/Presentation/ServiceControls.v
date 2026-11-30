@@ -31,6 +31,10 @@ Definition speech_button parent id label (enabled:bool) event :=
  declared parent Roles.Button(Control("speech/"++id)label Secondary(Input.SpeechInput event)
   (if enabled then Available else Unavailable "音频功能正在使用中")).
 Definition speech_status parent text:node Input.input:=information parent "speech/status" Information.Status text.
+Definition finish_dictation parent (speech:Speech.speech) :=
+ match Speech.current speech with
+ |Speech.Recording _ _=>[speech_button parent "finish" "录音中 · 停止" true Speech.FinishDictation]
+ |_=>[]end.
 Definition begin_voice_availability speech realtime :=
  match Speech.microphone_available speech with
  |None=>Unavailable "正在检查麦克风是否可用。"
@@ -66,7 +70,7 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
        |Available=>domain_availability(Authoring.new_voice_availability s e)
        |reason=>reason end))]|_=>[]end)
  |Speech.Acquiring _ _ _=>[speech_status parent "正在请求麦克风权限…";cancel "取消"]
- |Speech.Recording _ _=>[speech_status parent "正在录音…";speech_button parent "finish" "结束听写"true Speech.FinishDictation;cancel "取消"]
+ |Speech.Recording _ _=>[speech_status parent "正在录音…";cancel "取消"]
  |Speech.Transcribing _ _=>[speech_status parent "正在转写…";cancel "取消"]
  |Speech.Retained _ transcript=>[read_only parent "speech/transcript" "草稿有改动，已保留转写"transcript;
    speech_button parent "insert" "追加到原草稿"true Speech.InsertTranscript;

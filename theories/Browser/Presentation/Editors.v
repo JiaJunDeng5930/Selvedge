@@ -24,6 +24,7 @@ Module Observe := Selvedge.Interaction.Experience.Observation.
 
 Definition graph_creation_label := "创建对话转发".
 Definition graph_edit_label := "编辑对话转发".
+Definition server_workspace_label := "服务端".
 Definition editor_title e := match e with
 |NewTask _=>"New conversation"|Message _=>"Message"
 |Identity.Project None=>"新建项目"|Identity.Project(Some _)=>"编辑项目"|Card None=>"新建卡片"|Card(Some _)=>"编辑卡片"
@@ -93,7 +94,7 @@ Definition workspace_directory_controls snapshot s parent e (workspace : Domain.
     let machines:=match current with
      |Some id=>if existsb (String.eqb id) machines then machines else id::machines
      |None=>machines end in
-    let options:=Fields.ChoiceValue "" "本机"::map (fun id=>Fields.ChoiceValue id id) machines in
+    let options:=Fields.ChoiceValue "" server_workspace_label::map (fun id=>Fields.ChoiceValue id id) machines in
     let receive value:=id<-as_string value;;
       Some(Input.ChooseWorkspaceMachine e (if String.eqb id "" then None else Some id)) in
     Node(part parent "workspace-machine-picker")"workspace-machine-picker" "目录所在机器" Roles.Field
@@ -201,7 +202,7 @@ Definition composer_tools snapshot (s:Session.state) e parent :=
  let selected property:=match UX.property_kind_of property with
  |UX.ModelProperty|UX.PermissionsProperty|UX.DeliveryProperty=>true|_=>false end in
  property_controls snapshot s e parent(filter selected(Observe.observe_properties snapshot s e)).
-Definition workspace_machine workspace := value_or "服务端" (Domain.workspace_environment workspace).
+Definition workspace_machine workspace := value_or server_workspace_label (Domain.workspace_environment workspace).
 Definition creation_workspace snapshot (s:Session.state) e parent (property:UX.property e) :=
  let draft:=Session.current_draft s e in
  let key:="composer/workspace" in
@@ -308,8 +309,9 @@ Definition composer_view snapshot (s:Session.state) e parent :=
     |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert
         [information parent "speech-message" Information.Status notice]] end))%list
-  [ServiceControls.file_picker e parent s "Attach files";
-   ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent(Session.speech_state s)]
+  ([ServiceControls.file_picker e parent s "Attach files";
+    ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent(Session.speech_state s)]++
+   ServiceControls.finish_dictation parent(Session.speech_state s))%list
   tools assessment commit feedback)end.
 
 (** Product sections reference the shared parameter declaration; they do not

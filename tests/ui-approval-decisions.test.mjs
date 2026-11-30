@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { browserFixture } from './fixtures/browser.mjs';
 
-test('an approval presents the whole command before the decision and accepts only one request', async t => {
+test('a long command can be reviewed while its decision stays visible and accepts only one request', async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile } = fixture;
   const title = 'Decide whether to run a command';
-  const shellCommand = 'printf "%s\\n" earliest-argument second-argument third-argument fourth-argument final-review-marker';
+  const commandEnd = 'final-review-marker';
+  const shellCommand = ['printf "%s\\n"', ...Array.from({ length: 12 }, (_, i) => 'review-argument-' + i),
+    commandEnd].join(' ');
   await command({ op: 'create', profile, message: title, settings: { approval: { mode: 'ask-for-approval' } } });
   for (let attempt = 0; !fixture.requests.length && attempt < 200; attempt++) await delay(25);
   assert.ok(fixture.requests.length, 'The task reached the test provider');
@@ -30,29 +32,29 @@ test('an approval presents the whole command before the decision and accepts onl
   await page.getByRole('main').getByRole('button', { name: title, exact: true }).first().click();
 
   const queue = page.getByRole('region', { name: '待审批请求', exact: true });
+  const details = queue.getByRole('region', { name: '待执行内容', exact: true });
   const approve = page.getByRole('button', { name: '批准一次', exact: true });
   const deny = page.getByRole('button', { name: '拒绝', exact: true });
   await approve.waitFor();
   assert.ok(await approve.isEnabled());
   assert.ok(await deny.isEnabled());
-  const commandText = queue.getByText(shellCommand, { exact: true });
+  const commandText = details.getByText(shellCommand, { exact: true });
   await commandText.waitFor();
-  const presentation = await commandText.evaluate(element => {
-    const queue = element.closest('[data-semantic-key="approval-queue"]');
-    const card = element.closest('[data-surface-role="approval"]');
-    const approve = card.querySelector('button[data-semantic-key="approve"]');
-    const command = element.getBoundingClientRect();
-    const actions = card.querySelector('[data-semantic-key="approval-actions"]').getBoundingClientRect();
-    const { bottom } = queue.getBoundingClientRect();
-    return { commandBottom: command.bottom, actionsTop: actions.top, visibleBottom: bottom,
-      approveTop: approve?.getBoundingClientRect().top ?? actions.top };
+  const presentation = await details.evaluate(element => {
+    const port = element.getBoundingClientRect();
+    const firstField = element.firstElementChild.getBoundingClientRect();
+    return { top: port.top, bottom: port.bottom, firstField: firstField.top,
+      scrollable: element.scrollHeight > element.clientHeight };
   });
-  assert.ok(presentation.commandBottom > presentation.visibleBottom);
-  assert.ok(presentation.actionsTop >= presentation.commandBottom);
-  assert.ok(presentation.approveTop >= presentation.visibleBottom, 'The initial viewport cannot reach past a clipped command');
-  await queue.focus();
-  await queue.press('PageDown');
-  await queue.press('PageDown');
+  assert.ok(presentation.scrollable);
+  assert.ok(presentation.firstField >= presentation.top && presentation.firstField < presentation.bottom);
+  assert.match(await details.locator(':scope > *').first().innerText(), /命令/u);
+  const decideBefore = await approve.boundingBox();
+  assert.ok(decideBefore.y >= presentation.bottom && decideBefore.y + decideBefore.height <= 720);
+  await details.focus();
+  await details.press('PageDown');
+  await page.waitForFunction(id => document.getElementById(id)?.scrollTop > 0, await details.getAttribute('id'));
+  assert.deepEqual(await approve.boundingBox(), decideBefore);
   await approve.click({ trial: true });
 
   const submitted = Promise.withResolvers();

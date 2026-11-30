@@ -125,7 +125,7 @@ test('opening conversation details preserves the desktop reading position and co
   await compactDetails.getByRole('heading', { name: '运行信息', exact: true }).waitFor();
   const compactBounds = await compactDetails.boundingBox();
   assert.ok(compactBounds.x >= 0 && compactBounds.x + compactBounds.width <= 390);
-  await compactDetails.getByRole('button', { name: '任务详情', exact: true, expanded: true }).press('Enter');
+  await compactDetails.getByRole('button', { name: '关闭任务详情', exact: true }).press('Enter');
   await compactDetails.waitFor({ state: 'hidden' });
   const compact = await measure();
   assert.ok(compact.scrolls && compact.bounds.right <= 390 && compact.gutter >= 6 && compact.gutter < 20 &&
@@ -357,9 +357,9 @@ test('the status menu resumes a paused conversation and its archive restores the
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('radio', { name: '已归档会话', exact: true }).click();
-  const search = settings.getByRole('searchbox', { name: '搜索已归档会话', exact: true });
+  const search = settings.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true });
   await search.fill('没有匹配的词');
-  await settings.getByText('没有匹配的已归档会话。', { exact: true }).waitFor();
+  await settings.getByText('没有匹配该标题的已归档会话。', { exact: true }).waitFor();
   await search.fill(title);
   await settings.getByRole('button', { name: title, exact: true }).click();
   await settings.waitFor({ state: 'hidden' });

@@ -112,7 +112,8 @@ Definition workspace_overlay_with owner snapshot state capacity compact layer :=
  let current:=Layers.layer_view snapshot state capacity compact layer hide_side_details in
  match owner with
  |Some (details,view)=>place_details_trigger (State.layer_occurrence details)
-   (Pages.task_details_control state(task_view_task view)(task_parent view)) current
+   (Node (part (task_parent view) "details") "details" "关闭任务详情" Roles.Button
+     (PanelToggle true (secondary "details" "关闭任务详情" Input.ClosePanel)) []) current
  |None=>current end.
 Definition view_workspace_overlay snapshot state capacity compact layer :=
  workspace_overlay_with (details_owner snapshot state capacity) snapshot state capacity compact layer.

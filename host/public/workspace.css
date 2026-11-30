@@ -560,6 +560,19 @@ dialog[data-semantic-key="card-details"] {
   overflow-wrap: anywhere;
 }
 
+[data-semantic-key="card-details"] [data-semantic-key="workflow-entrances"] {
+  padding: .4rem .55rem !important;
+  border: 1px solid var(--selvedge-border) !important;
+  border-radius: 6px;
+}
+[data-semantic-key="card-details"] [data-semantic-key="workflow-entrances"] > summary {
+  cursor: pointer;
+  padding-block: .2rem;
+}
+[data-semantic-key="card-details"] [data-semantic-key="workflow-entrances"][open] > summary {
+  margin-block-end: .3rem;
+}
+
 [data-semantic-key="card-details"] button[data-semantic-key^="workflow-choice/"] {
   display: block !important;
   flex: none !important;

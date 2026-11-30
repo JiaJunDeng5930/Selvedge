@@ -87,31 +87,28 @@ Definition approval_node s task parent operation :=
  |None=>if human then"需要审批"else"自动审批中"
  end in
  let status_node:=information key "approval-status" Information.Status status in
+ let '(command,other_arguments):=partition
+   (fun argument=>String.eqb (semantic_key argument) "argument/command")
+   (approval_arguments key operation) in
  let decisions:=if human then flat_map(fun allow=>match ObjectActions.approval_action s task id allow with
     |Some action=>match ObjectActions.command action with
      |Some command=>[declared key(if allow then Roles.PrimaryButton else Roles.Button)
        (Control(ObjectActions.action_key action)(ObjectActions.action_label action)Secondary(Input.Command command)(approval_availability action))]
      |None=>[]end|None=>[]end)[false;true] else [] in
  Node key "approval" status Roles.Approval Region
-  ([region key "approval-heading" "" Roles.Section
-     (group_title key(Read.operation_tool operation)::match pending with None=>[status_node]|Some _=>[]end)]
-   ++ (if human then
-       match bind (Read.operation_arguments operation) (field "command") with
-       |Some _=>[information key "approval-scroll-hint" Information.Description "向下查看完整命令及审批操作。"]
-       |None=>[]end
-      else [])
-   ++ [
-    region key "approval-details" "申请理由和命令" Roles.Section
-     (approval_arguments key operation ++
+  [region key "approval-heading" "" Roles.Section
+     [group_title key(Read.operation_tool operation);status_node];
+    region key "approval-details" "待执行内容" Roles.ApprovalQueue
+     (command ++
       (match Read.operation_environment operation with
        |Some environment=>[read_only key "workspace-machine" "执行机器" environment]|None=>[]end) ++
       (match Read.operation_directory operation with
        |Some directory=>[read_only key "directory" "工作目录" directory]|None=>[]end) ++
+      other_arguments ++
       if human then [] else [read_only key "reviewer" "审批模型"
        (value_or "审批模型暂不可用"(Read.operation_reviewer operation))]);
     region key "approval-actions" "审批决定" Roles.Toolbar
-       ((match pending with Some _=>[status_node]|None=>[]end)++
-        decisions++operation_cancel_control s task key id)])%list.
+       (decisions++operation_cancel_control s task key id)].
 Definition approvals s task parent operations :=
  match Read.pending_approvals operations with []=>[]|first::rest=>
   [page_region parent Composition.ApprovalDecisions Composition.DockPosition

@@ -36,6 +36,15 @@ Proof.
    rewrite prepend_step_keeps_anchor; reflexivity.
 Qed.
 
+Local Lemma reading_sections_keep_entries : forall calls entries,
+ flat_map section_entries
+   (fold_right (fun item tail => prepend_section (visible calls item) tail) [] entries) =
+ flat_map (fun item => event_entries (visible calls item)) entries.
+Proof.
+ intros calls entries. induction entries as [|item rest IH]; [reflexivity|].
+ cbn [fold_right flat_map]. rewrite prepend_section_keeps_anchor, IH. reflexivity.
+Qed.
+
 (** The history's visible anchors stay in chronological order. A result shown
     inside an invocation changes its details, but does not supply its anchor. *)
 Theorem grouping_preserves_visible_history_positions : forall history operations,
@@ -45,9 +54,17 @@ Theorem grouping_preserves_visible_history_positions : forall history operations
  flat_map (fun item => event_entries (visible calls item)) entries.
 Proof.
  intros history operations entries calls.
- unfold project; fold entries calls.
- clearbody calls entries. induction entries as [|item rest IH]; [reflexivity|].
- cbn [fold_right flat_map]. rewrite prepend_section_keeps_anchor, IH. reflexivity.
+ unfold project, project_split. cbn [snd skipn].
+ apply reading_sections_keep_entries.
+Qed.
+
+Theorem the_source_discussion_boundary_preserves_visible_history_positions : forall offset history operations,
+ let '(source,discussion) := project_split offset history operations in
+ flat_map section_entries (source ++ discussion) = flat_map section_entries (project history operations).
+Proof.
+ intros offset history operations. unfold project_split at 1.
+ rewrite flat_map_app, !reading_sections_keep_entries, <- flat_map_app, firstn_skipn.
+ apply eq_sym, grouping_preserves_visible_history_positions.
 Qed.
 
 (** A result processor can change a tool outcome. Matching outcomes require
