@@ -538,6 +538,7 @@ dialog[data-semantic-key="model-picker"] {
   }
   & input[type="search"] {
     inline-size: 100% !important;
+    min-inline-size: 0 !important;
     max-inline-size: none !important;
   }
   & [data-semantic-key="model-picker-models"] {

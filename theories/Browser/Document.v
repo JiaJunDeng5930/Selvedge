@@ -843,7 +843,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
   |_,S.InformationText Information.NavigationCaption=>true
   |_,S.InformationText Information.FieldValue=>String.eqb (S.semantic_key value) "name"
   |_,S.InformationText _=>existsb (String.eqb (S.semantic_key value))
-     ["side/parent";"model-name";"task-graph/title";"task-graph/project";"attachment-name"]
+     ["side/parent";"task-graph/title";"task-graph/project";"attachment-name"]
   |_,_=>false end in
  let current_area:=area_for inherited_area role meaning in
  let activity:=match meaning with S.ActivityGroup _ _ _ _|S.ActivityRow _=>true
