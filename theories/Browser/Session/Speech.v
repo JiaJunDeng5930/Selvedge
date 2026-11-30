@@ -143,7 +143,7 @@ Definition speech_step input s :=
   |FinishDictation=>match current s,eligible false s with Recording t capture,Some c=>result(with_activity(Transcribing t capture)s)[Transcribe t(connection_id c)]|_,_=>keep s end
   |Transcribed t text=>match current s with Transcribing u capture=>if N.eqb t u then SpeechResult(with_activity(Retained capture text)s)[Release t](Some(capture,text))else keep s|_=>keep s end
   |InsertTranscript=>match current s with Retained capture text=>SpeechResult s[](Some(capture,text))|_=>keep s end
-  |DismissTranscript=>match current s with Retained _ _=>keep(with_activity Idle s)|_=>keep s end
+  |DismissTranscript=>match current s with Retained _ _=>keep(idle_with_notice "" s)|_=>keep s end
   |BeginVoice task=>begin_voice task s
   |BeginNewVoice origin revision generation command=>if free s then match eligible true s with Some _=>let t:=next s in result(with_next(N.succ t)(with_activity(CreatingTask t origin revision generation)(with_notice "" s)))[CreateTask t command]|None=>keep s end else keep s
   |TaskCreated t task=>match current s with CreatingTask u _ _ _=>if N.eqb t u then
@@ -157,7 +157,7 @@ Definition speech_step input s :=
   |Failed t e|Ended t e=>if owns t(current s)then result(idle_with_notice e s)(release s)else keep s
   |Released=>keep s
   end.
-Definition acknowledge s := with_activity Idle s.
+Definition acknowledge s := idle_with_notice "" s.
 Definition encode_connection c:=JObject[("id",JString(connection_id c));("label",JString(connection_label c));("asr",JBool(asr c));("voice",JBool(voice c))].
 Definition decode_connection j:=id<-string_field "id" j;;l<-string_field "label" j;;a<-bool_field "asr" j;;v<-bool_field "voice" j;;Some(Connection id l a v).
 Definition encode_target t:=JObject[("editor",encode_editor(target_editor t));("revision",number(target_revision t));("start",number(selection_start t));("end",number(selection_end t))].

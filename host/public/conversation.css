@@ -273,14 +273,15 @@
 /* Keep the dock from using the whole reading viewport when an operation has
    long arguments. Its decisions remain outside the argument scrollport. */
 [data-page-region="approval-decisions"] [data-semantic-key="approval-queue"] {
-  max-block-size: min(46dvh, 19rem);
+  max-block-size: min(54dvh, 21rem);
   overscroll-behavior: contain;
 }
 [data-surface-role="approval"] {
   flex: none !important;
   padding: .5rem .7rem !important;
   gap: .4rem !important;
-  background: color-mix(in srgb, var(--selvedge-surface) 94%, var(--selvedge-warning)) !important;
+  --approval-surface: color-mix(in srgb, var(--selvedge-surface) 94%, var(--selvedge-warning));
+  background: var(--approval-surface) !important;
 }
 [data-semantic-key="approval-heading"], [data-semantic-key="approval-actions"] {
   flex: none !important;
@@ -303,22 +304,37 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .35rem .65rem !important;
   min-block-size: 0 !important;
-  max-block-size: clamp(3lh, calc(46dvh - 6lh), 13rem);
+  max-block-size: clamp(3lh, calc(54dvh - 5lh), 13rem);
   overflow: auto !important;
   align-content: start;
   scrollbar-width: thin;
+  scrollbar-color: var(--selvedge-connector) transparent;
+  background:
+    linear-gradient(var(--approval-surface) 55%, transparent) top / 100% .9rem local no-repeat,
+    linear-gradient(transparent, var(--approval-surface) 45%) bottom / 100% .9rem local no-repeat,
+    linear-gradient(color-mix(in srgb, var(--selvedge-warning) 24%, transparent), transparent) top / 100% .45rem scroll no-repeat,
+    linear-gradient(transparent, color-mix(in srgb, var(--selvedge-warning) 24%, transparent)) bottom / 100% .45rem scroll no-repeat;
 }
 [data-semantic-key="approval-details"] > :is([data-semantic-key="argument/command"], [data-semantic-key="argument/justification"], [data-semantic-key="directory"]) {
   grid-column: 1 / -1;
 }
 [data-semantic-key="approval-details"] > * { gap: .15rem !important; }
 [data-semantic-key="approval-details"] > [data-semantic-key="argument/justification"] { order: -3; }
-[data-semantic-key="approval-details"] > [data-semantic-key="directory"] { order: -2; }
-[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] { order: -1; }
+[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] { order: -2; }
+[data-semantic-key="approval-details"] > [data-semantic-key="directory"] { order: -1; }
 [data-semantic-key="approval-details"] [data-semantic-key="label"] {
   color: var(--selvedge-muted) !important;
   font-size: var(--rich-support-size) !important;
   line-height: var(--rich-support-line) !important;
+}
+[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] {
+  flex-direction: row !important;
+  align-items: baseline !important;
+  gap: .45rem !important;
+}
+[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] > [data-semantic-key="label"] {
+  flex: none;
+  inline-size: auto !important;
 }
 [data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] > [data-semantic-key="value"] {
   padding: .35rem .5rem;
@@ -326,6 +342,19 @@
   background: var(--selvedge-inset) !important;
   font-family: var(--rich-code-font) !important;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[data-approval-history-fields] {
+  display: grid;
+  gap: .15rem;
+  & dt { color: var(--selvedge-muted); }
+  & dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+  & dd + dt { margin-block-start: .25rem; }
+}
+[data-approval-history-source] {
+  margin-block-start: .4rem;
+  & summary { cursor: pointer; color: var(--selvedge-muted); }
+  & pre { overflow-x: auto; }
 }
 
 :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock]:focus-within { outline: none; }

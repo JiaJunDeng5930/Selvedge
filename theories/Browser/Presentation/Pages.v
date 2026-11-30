@@ -87,7 +87,7 @@ Definition approval_node s task parent operation :=
  Node key "approval" status Roles.Approval Region
   ([region key "approval-heading" "" Roles.Section
      [group_title key(Read.operation_tool operation);information key "approval-status" Information.Description status];
-    region key "approval-details" "" Roles.Section
+    region key "approval-details" "申请理由和命令" Roles.Section
      (approval_arguments key operation ++
       (match Read.operation_environment operation with
        |Some environment=>[read_only key "workspace-machine" "执行机器" environment]|None=>[]end) ++

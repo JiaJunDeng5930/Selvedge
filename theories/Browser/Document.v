@@ -1316,13 +1316,23 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |S.ActivityContent expanded audit=>element "section" [("data-expanded",flag expanded)] [] empty
  (children ++ if expanded then map(fun face=>
  let face_key:=String.append key (String.append "/audit/" (text_number(Audit.face_occurrence face))) in
+ let source:=Audit.face_source face in
  let titled:=match Audit.face_kind face with
   |Audit.Diagnostic=>negb (String.eqb label (Audit.face_title face))
   |_=>true end in
+ let body:=match Audit.approval_fields source with
+ |Some fields=>
+   [DOM.Element "" "dl" [("data-approval-history-fields","")] [] [] empty
+    (flat_map (fun '(caption,value)=>
+      [DOM.Element "" "dt" [] [] [] empty [DOM.Text caption];
+       DOM.Element "" "dd" [] [] [] empty [DOM.Text value]]) fields);
+    DOM.Element (face_key++"/source") "details" [("data-approval-history-source","")] [] [] empty
+     [DOM.Element "" "summary" [] [] [] empty [DOM.Text "查看原始审批记录"];
+      DOM.Element "" "pre" [] [] [] empty [DOM.Text(TextJson.render_json source)]]]
+ |None=>[physical_markdown env Typography.Support NativeAppearance.PublishedMarkdown (String.append face_key "/@physical-markdown") ""
+   (Audit.detail source) true (JObject [])] end in
  DOM.Element face_key "section" [] [] [] empty
- ((if titled then [DOM.Element "" "h4" [] [] [] empty [DOM.Text(Audit.face_title face)]] else [])++
-  [physical_markdown env Typography.Support NativeAppearance.PublishedMarkdown (String.append face_key "/@physical-markdown") ""
-   (Audit.detail(Audit.face_source face)) true (JObject [])]))audit else [])
+ ((if titled then [DOM.Element "" "h4" [] [] [] empty [DOM.Text(Audit.face_title face)]] else [])++body))audit else [])
  |S.SummaryList=>element "ul" [("role","list")]
  [] empty (map(fun child=>DOM.Element "" "li" [] [] [] empty [child])children)
  |S.SkillSuggestions field expanded active=>DOM.Element key "div"

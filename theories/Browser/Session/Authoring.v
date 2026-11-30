@@ -646,7 +646,7 @@ Definition directories_completed (snapshot:json) ticket outcome state:=
 Definition insert_transcript (snapshot:json) (explicit:bool) capture text state:=
  let owner:=Speech.target_editor capture in
  if SS.pending_editor owner state then
-  SS.with_speech(Speech.with_notice "Wait for the current submission before inserting the transcript."(SS.speech_state state))state else
+  SS.with_speech(Speech.with_notice "请等当前提交完成，再插入转写。"(SS.speech_state state))state else
  let draft:=SS.current_draft state owner in
  match draft_text draft with
  |None=>state
@@ -656,7 +656,7 @@ Definition insert_transcript (snapshot:json) (explicit:bool) capture text state:
   let finish:=if explicit then start else N.to_nat(Speech.selection_end capture)in
   match with_text(Draft.Text(splice start finish text source)(Draft.text_images message))draft with
   |Some updated=>SS.save_draft updated(SS.with_speech(Speech.acknowledge(SS.speech_state state))state)|None=>state end
- else SS.with_speech(Speech.with_notice "The draft changed; insert the transcript explicitly."(SS.speech_state state))state end.
+ else SS.with_speech(Speech.with_notice "草稿已改动。可将保留的转写追加到原草稿。"(SS.speech_state state))state end.
 Definition speech_step snapshot input state:=
  let decision:=Speech.speech_step input(SS.speech_state state)in
  let state:=SS.with_speech(Speech.speech_state decision)state in

@@ -71,7 +71,7 @@ Definition declarations snapshot clock subject :=
    (Decisions.decisions snapshot clock subject) in
  match subject with
  |TaskActions id=>local "compact" "压缩上下文"(Editor(Compact id))::
-  (commands++[local "side" "侧边对话"(SideConversation id)])
+  (commands++[local "side" "新建侧边对话"(SideConversation id)])
  |ProjectActions id=>local "edit" "编辑项目"(Editor(Project(Some id)))::commands
  |CardActions id=>local "edit" "编辑卡片"(Editor(Card(Some id)))::commands
  |GraphActions id=>local "edit" "Edit task graph"(Editor(graph_editor(Some id)None))::commands

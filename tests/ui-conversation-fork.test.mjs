@@ -74,7 +74,7 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   ]);
   for (const name of ['暂停对话', '归档对话'])
     await menu.getByRole('button', { name, exact: true, disabled: false }).waitFor();
-  for (const name of ['暂停对话', '归档对话', '侧边对话', '压缩上下文']) {
+  for (const name of ['暂停对话', '归档对话', '新建侧边对话', '压缩上下文']) {
     const action = menu.getByRole('button', { name, exact: true });
     await action.waitFor();
     assert.equal(await action.locator('svg').count(), 1);
