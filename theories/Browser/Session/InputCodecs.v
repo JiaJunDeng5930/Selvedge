@@ -12,7 +12,7 @@ Definition service_receipts := ["connect";"command_assessed";"workspace_git_comp
  "service_configuration_loaded";"service_configuration_written"].
 Definition speech_receipts := ["audio_capabilities";"audio_capabilities_failed";"audio_microphone_available";
  "audio_login_browser_opened";"audio_login_code_received";"audio_login_finished";"audio_login_copy_finished";
- "audio_captured";"audio_transcribed";"voice_task_created";"voice_ready";"voice_observed";"voice_text";
+ "audio_captured";"audio_transcribed";"voice_task_created";"voice_ready";"voice_observed";"voice_text";"voice_settled";
  "audio_failed";"audio_ended";"audio_released"].
 (** Runtime receipts settle retained, typed requests. User actions are resolved
     from the current semantic surface; no arbitrary command/editor input codec

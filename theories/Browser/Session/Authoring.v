@@ -326,6 +326,7 @@ Definition adopt_navigation snapshot decision:=
  fold_left(fun result effect=>let state:=result_state result in
  append result(match effect with
  |Navigation.Attend target=>changed state[focus target]
+ |Navigation.AttendCollection target=>changed state[emit "focus"[("key",JString target);("reveal_content",JBool true)]]
  |Navigation.EnsureDraft owner=>keep(reopen_draft snapshot owner state)
  |Navigation.CancelEditor owner=>discard_editor owner state
  |Navigation.Issue command purpose=>issue command purpose state

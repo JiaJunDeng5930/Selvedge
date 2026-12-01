@@ -1,7 +1,8 @@
+import { chineseWordBreaks } from './chinese-word-breaks.mjs';
+
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
-const chineseWords = new Intl.Segmenter('zh', { granularity: 'word' });
 const nodeNameSelector = '[data-semantic-key="workflow-node-name"] > summary';
 const previewNameSelector = '[data-semantic-key="workflow-preview-name"]';
 const overflowSelector = '[data-workflow-overflow]';
@@ -14,18 +15,10 @@ function cardNameTarget(target, nameSelector) {
 }
 
 function wrapWorkflowName(target) {
-  const text = target.textContent;
-  if (target.childElementCount || !/\p{Script=Han}/u.test(text)) return;
+  if (target.childElementCount) return;
   // Preserve the product term and parenthetical phrases when ICU separates them.
-  const words = text.split(/(工作流|（[^（）]+）|\([^()]+\))/u).flatMap((part, index) =>
-    index % 2 ? [part] : Array.from(chineseWords.segment(part), entry => entry.segment));
-  if (words.length < 2) return;
-  const content = target.ownerDocument.createDocumentFragment();
-  for (const word of words) {
-    if (content.firstChild) content.append(target.ownerDocument.createElement('wbr'));
-    content.append(word);
-  }
-  target.replaceChildren(content);
+  const nodes = chineseWordBreaks(target.ownerDocument, target.textContent, /(工作流|（[^（）]+）|\([^()]+\))/u);
+  if (nodes.length) target.replaceChildren(...nodes);
 }
 
 function limitNodeNameLines(summary) {

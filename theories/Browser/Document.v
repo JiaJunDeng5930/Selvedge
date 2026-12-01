@@ -421,7 +421,7 @@ Definition area_for {A} inherited role (meaning:S.meaning A) := match meaning wi
  |S.ActivityGroup _ _ _ behavior|S.LayerRegion behavior=>
    match Model.layer_presentation behavior with Model.AnchoredMenu|Model.ComposerMenu=>MenuArea|_=>DialogArea end
  |S.ChoiceGroup|S.DecisionGroup _ _=>match inherited with MenuArea=>MenuArea|_=>ChoiceGroupArea end
- |S.BoardGroup S.ViewChoices=>BoardViewArea
+ |S.BoardGroup S.ViewChoices|S.BoardGroup S.SearchArea=>BoardViewArea
  |S.BoardGroup S.SecondaryActions|S.BoardGroup S.PrimaryAction=>ToolbarArea
  |_=>match role with Roles.Composer|Roles.ComposerActions=>ComposerArea
  |Roles.Main=>PageArea|Roles.CodeBlock=>CodeArea|Roles.Field=>CollectionArea
@@ -580,11 +580,13 @@ Definition control_styles purpose role := let purpose:=C.action_purpose purpose 
  |_,Roles.CompactNavigationEntry _=>[("inline-size","100%");("justify-content","start")]
  |C.ActivityDestination,_=>[("inline-size","100%");("justify-content","space-between");("text-align","start")]
  |_,_=>[]end.
-Definition navigation_title key label children :=
+Definition word_break_attributes := [("data-chinese-word-breaks","")].
+Definition navigation_title key label word_breaks children :=
  DOM.Element key "span"
   ([("data-navigation-slot","title")]++ControlContent.single_line_attributes label)
   (ControlContent.single_line_properties++[("flex","1 1 0%");("text-align","start")]) [] empty
-  (ControlContent.single_line_content (match children with []=>[DOM.Text label]|_=>children end)).
+  [ControlContent.box "" "span" (("data-single-line-content","")::word_breaks) []
+    (match children with []=>[DOM.Text label]|_=>children end)].
 Definition navigation_glyph key slot attrs content :=
  DOM.Element key "span" (("data-navigation-slot",slot)::attrs)
   [("display","inline-grid");("place-items","center");("inline-size","16px");
@@ -596,22 +598,22 @@ Definition face_children purpose area role label children :=
    |_=>children end in
  let icon:=match purpose_icon purpose with Some name=>glyph name|None=>[]end in
  match role with
- |Roles.WorkTab _=>[navigation_title "" label children]
+ |Roles.WorkTab _=>[navigation_title "" label [] children]
  |Roles.WorkOverviewButton count=>artwork "columns"++[DOM.Text(text_number count)]
  |Roles.CompactWorkScope title _=>
    artwork "columns"++
    [ControlContent.single_line_span "" (ControlContent.single_line_attributes title)
      (ControlContent.single_line_properties++[("flex","1 1 0%");("text-align","start")]) title]++
    artwork "chevron-down"
- |Roles.GlobalNavigationEntry _ compact=>if compact then icon else icon++[navigation_title "" label children]
+ |Roles.GlobalNavigationEntry _ compact=>if compact then icon else icon++[navigation_title "" label [] children]
  |Roles.CompactNavigationEntry _=>
-   [navigation_glyph "" "leading" [] icon;navigation_title "" label children]
+   [navigation_glyph "" "leading" [] icon;navigation_title "" label [] children]
  |Roles.NavigationEntry _=>match purpose,area with
    |C.NavigateTo "home",NavigationArea=>
     [DOM.Element "" "span" [("data-selvedge-mark","");("aria-hidden","true")] [] [] empty [DOM.Text "S"];
      DOM.Element "" "span" [] [("font-weight","600")] [] empty [DOM.Text "Selvedge"]]
    |_,_=>match icon with []=>[]|_=>[navigation_glyph "" "leading" [] icon]end++
-    [navigation_title "" label children] end
+    [navigation_title "" label [] children] end
  |_=>match purpose with
  |C.ChooseValue _|C.WorkspacePicker _=>icon++text++artwork "chevron-down"
  |C.ActivityDestination=>text++artwork "chevron-right"
@@ -992,10 +994,11 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  else face_children purpose current_area role(Model.control_label action)children
  |S.WorkChoice _ _ _,_=>artwork "columns"++children
  |S.TaskRow _ _ _ _,C.NavigateTo _=>
+   let word_breaks:=match current_area with NavigationArea|TouchNavigationArea=>[]|_=>word_break_attributes end in
    match S.node_children value,children with
    |heading::_::[], heading_node::identity::[]=>
-     [navigation_title (key++"/title-slot")%string (S.node_label heading) [heading_node];identity]
-   |_,_=>[navigation_title (key++"/title-slot")%string (Model.control_label action) children] end
+     [navigation_title (key++"/title-slot")%string (S.node_label heading) word_breaks [heading_node];identity]
+   |_,_=>[navigation_title (key++"/title-slot")%string (Model.control_label action) word_breaks children] end
  |S.TaskRow _ _ _ _,C.MoreActions _=>
    match status_action with Some(_,symbol,_)=>glyph symbol|None=>[]end
  |_,_=>match linked_status with
@@ -1023,11 +1026,17 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    [("id",String.append key "/help");("class","visually-hidden")] [] [] empty
    [DOM.Text help]] else []))in
  match meaning with
- |S.InformationText info=>if String.eqb (S.semantic_key value) "workflow-run-time"
+ |S.InformationText info=>
+   let task_title:=String.eqb (S.semantic_key value) "task-visible-title" &&
+     match current_area with NavigationArea|TouchNavigationArea=>false|_=>true end in
+   if String.eqb (S.semantic_key value) "workflow-run-time"
    then element "time" [("data-epoch-seconds",label)] [] empty []
-   else element (text_tag info) ([("tabindex","-1")] ++
+   else element (text_tag info) ([("tabindex","-1")] ++ (if task_title then word_break_attributes else []) ++
    match info with Information.Status=>[("role","status")]|_=>[]end) [] empty
-   (if single_line then ControlContent.single_line_content [DOM.Text label]
+   (if single_line then match source with
+    |S.PageRegion Composition.ProjectTitle _=>
+      [ControlContent.box "" "span" (("data-single-line-content","")::word_break_attributes) [] [DOM.Text label]]
+    |_=>ControlContent.single_line_content [DOM.Text label] end
     else if existsb (String.eqb (S.semantic_key value)) ["full-path";"project-path-description"]
     then directory_path_parts "" label else [DOM.Text label])
  |S.ReadOnly text=>if String.eqb (S.semantic_key value) "workflow-instance-dot" then
@@ -1274,7 +1283,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
      let stage_select:=DOM.Element (key++"/jump-to-stage")%string "select"
        [("data-board-stage-jump","");("aria-label","跳到状态列")] [] [] empty
        (DOM.Element (key++"/choose-stage")%string "option" [("value","")] [] [] empty
-         [DOM.Text "跳到状态列"] :: map stage_option Selvedge.Features.Domain.stages) in
+         [DOM.Text "跳到列"] :: map stage_option Selvedge.Features.Domain.stages) in
      element (role_tag role) region_attr [] empty (children++
        [DOM.Element (key++"/scroll")%string "div" [("data-board-scroll-controls","");("hidden","")] [] [] empty
          [stage_select; button "previous" "向左查看更多状态列" "chevron-left";
@@ -1440,7 +1449,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        ([ControlContent.single_line_span "" (ControlContent.single_line_attributes label)
          ControlContent.single_line_properties label], children)
      else ([DOM.Text label], children) in
-   DOM.Element key "details" attrs styles [] empty
+   DOM.Element key "details" (attrs++[("data-content-disclosure","")]) styles [] empty
      (DOM.Element (key++"/summary")%string "summary" [] [] [] empty summary::body)
  |S.WorkflowWorkspace targets=>
    let canvas:=(key++"/viewport")%string in

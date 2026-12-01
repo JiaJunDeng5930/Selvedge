@@ -316,9 +316,15 @@
   overflow-wrap: anywhere;
 }
 :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"]) { flex: none !important; }
-[data-semantic-key="conversation-empty"], [data-semantic-key="conversation-unavailable"] {
+[data-workspace-heading] > [data-semantic-key="open-archived-settings"] { flex: none !important; }
+[data-semantic-key="conversation-empty"], [data-semantic-key="conversation-unavailable"],
+[data-semantic-key="voice-completion"] {
   margin-block-start: .75rem;
   overflow-wrap: anywhere;
+}
+[data-semantic-key="voice-completion"] {
+  font-size: var(--rich-support-size) !important;
+  line-height: var(--rich-support-line) !important;
 }
 [data-page-region="latest-action"] {
   position: absolute !important;
@@ -391,13 +397,28 @@
 [data-semantic-key="approval-actions"] {
   justify-content: flex-end !important;
 }
+[data-semantic-key="approval-actions"] > button {
+  min-block-size: max(44px, 2lh) !important;
+  max-inline-size: 100% !important;
+  font-size: var(--rich-support-size) !important;
+  line-height: var(--rich-support-line) !important;
+}
 [data-surface-role="approval"] button[aria-busy="true"]::after { display: none !important; }
+[data-view]:has([data-surface-role="approval"]) [data-page-region="conversation-title"] > [data-semantic-key="heading"],
+[data-semantic-key="approval-heading"] > [data-semantic-key="heading"] {
+  font-size: var(--rich-body-size) !important;
+  line-height: var(--rich-body-line) !important;
+}
 [data-semantic-key="approval-heading"] > [data-semantic-key="heading"] {
   flex: 1 1 auto !important;
   inline-size: auto !important;
 }
-[data-semantic-key="approval-status"] {
+[data-semantic-key="approval-status"], [data-semantic-key="approval-receipt"] > [data-semantic-key="approval-outcome"] {
   inline-size: auto !important;
+  font-size: var(--rich-support-size) !important;
+  line-height: var(--rich-support-line) !important;
+}
+[data-semantic-key="approval-status"] {
   color: var(--selvedge-warning) !important;
 }
 [data-semantic-key="approval-receipt"] {
@@ -406,7 +427,6 @@
   gap: .125rem .5rem !important;
   padding-inline: .5rem !important;
   color: var(--selvedge-muted) !important;
-  & > [data-semantic-key="approval-outcome"] { inline-size: auto !important; }
 }
 [data-semantic-key="approval-details"] {
   display: grid !important;

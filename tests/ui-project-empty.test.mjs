@@ -152,9 +152,23 @@ test('a used project can be archived and restored while its archived conversatio
   assert.equal(await main.getByRole('button', { name, exact: true }).count(), 0);
   await main.getByText('已归档项目', { exact: true }).click();
   await main.getByRole('button', { name, exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await main.getByText('已归档对话', { exact: true }).click();
-  await main.getByRole('button', { name: task.title, exact: true }).click();
+  const archivedTask = main.getByRole('button', { name: task.title, exact: true });
+  await archivedTask.click();
   await page.getByText('The release shipped successfully.', { exact: true }).waitFor();
+  const returnToProject = main.getByRole('button', { name: '返回项目', exact: true });
+  await main.getByRole('button', { name: '查看全局归档', exact: true }).waitFor();
+  assert.equal(await main.getByRole('button', { name: '返回已归档会话', exact: true }).count(), 0);
+  await returnToProject.click();
+  await archivedTask.and(page.locator(':focus')).waitFor();
+  await archivedTask.click();
+  await page.getByText('The release shipped successfully.', { exact: true }).waitFor();
+  await page.goBack();
+  await archivedTask.and(page.locator(':focus')).waitFor();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
 
   await nav.getByRole('button', { name: '项目', exact: true }).click();
   const disclosure = main.locator('details').filter({ hasText: '已归档项目' });

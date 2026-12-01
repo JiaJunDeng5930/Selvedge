@@ -163,3 +163,74 @@ test('a draft waits for dictation with the menu closed and sends the completed t
   assert.deepEqual(receipt.request().postDataJSON().command.message, [{ type: 'text', text: sent }]);
   assert.equal((await receipt.json()).reply.ok, true);
 });
+
+test('ending a voice conversation shows progress until its spoken words enter history', async t => {
+  const { page, running, command } = await browserFixture(t);
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const { task } = await command({ op: 'read', task_id });
+  await page.addInitScript(() => {
+    const track = { enabled: false, stop() { window.fixtureTrackStopped = true; } };
+    navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [track], getAudioTracks: () => [track] });
+    const EventStream = window.EventSource;
+    window.EventSource = function(url, options) {
+      if (!url.includes('/api/audio/sessions/')) return new EventStream(url, options);
+      const stream = { close() {} };
+      window.fixtureVoiceEvent = payload => stream.onmessage({ data: JSON.stringify(payload) });
+      setTimeout(() => window.fixtureVoiceEvent({ type: 'ready' }), 0);
+      return stream;
+    };
+    window.RTCPeerConnection = class {
+      iceGatheringState = 'complete';
+      addTrack() {}
+      createDataChannel() { return this.channel = { close() {} }; }
+      async createOffer() { return { type: 'offer', sdp: 'fixture offer' }; }
+      async setLocalDescription(value) { this.localDescription = value; }
+      async setRemoteDescription() {
+        this.connectionState = 'connected';
+        this.channel.readyState = 'open';
+        this.channel.onmessage({ data: '{"type":"session.created"}' });
+      }
+      close() {}
+    };
+  });
+  await page.route('**/api/audio/capabilities', route => route.fulfill({
+    json: { connections: [{ id: 'fixture', label: 'Fixture microphone', asr: true, voice: true }] },
+  }));
+  const session = 'voice-hangup-fixture';
+  await page.route('**/api/audio/sessions', route => route.fulfill({ json: { id: session, sdp: 'fixture answer' } }));
+  const stopping = Promise.withResolvers();
+  const drained = Promise.withResolvers();
+  t.after(() => drained.resolve());
+  await page.route(`**/api/audio/sessions/${session}/stop?*`, async route => {
+    stopping.resolve();
+    await drained.promise;
+    await route.fulfill({ body: 'null', contentType: 'application/json' });
+  });
+  await page.reload();
+  await page.getByRole('navigation', { name: 'Task tree', exact: true })
+    .getByRole('button', { name: task.title, exact: true }).click();
+  const main = page.getByRole('main');
+  const tools = main.locator('details[data-voice-controls]');
+  await tools.locator('summary').click();
+  await tools.getByRole('button', { name: '开始语音对话', exact: true }).click();
+  const end = tools.getByRole('button', { name: '结束语音对话', exact: true });
+  await end.waitFor();
+  const transcript = 'Check the platform before leaving.';
+  await page.evaluate(text => window.fixtureVoiceEvent({ type: 'transcript', role: 'user', text }), transcript);
+  await tools.getByText(transcript, { exact: true }).waitFor();
+  await end.click();
+  await stopping.promise;
+  const pending = main.getByRole('status').filter({ hasText: '正在将收到的转写写入对话' });
+  await pending.waitFor();
+  await page.waitForFunction(() => window.fixtureTrackStopped);
+  assert.equal(await main.getByText('消息和任务进展会显示在这里。', { exact: true }).count(), 0);
+  const committed = await running.service.journal.execute({ kind: 'command', command: {
+    op: 'record_speech_transcript', task_id, session_id: session, item_id: 'utterance', speaker: 'user',
+    completion: 'interrupted', text: transcript,
+  } });
+  assert.equal(committed.reply.ok, true);
+  drained.resolve();
+  await pending.waitFor({ state: 'hidden' });
+  await main.getByRole('status').filter({ hasText: '语音对话已结束。对话会显示已保存的转写。' }).waitFor();
+  await main.locator('[data-reading-root]').getByText(transcript, { exact: true }).waitFor();
+});

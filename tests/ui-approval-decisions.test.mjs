@@ -38,6 +38,18 @@ test('a long command can be reviewed while its decision stays visible and accept
   await approve.waitFor();
   assert.ok(await approve.isEnabled());
   assert.ok(await deny.isEnabled());
+  const status = queue.getByText('需要审批', { exact: true });
+  const heading = page.getByRole('main').getByRole('heading', { name: title, exact: true });
+  const pixels = locator => locator.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+  const labels = [heading, status, approve, deny];
+  const large = await Promise.all(labels.map(pixels));
+  const largeDecisionHeight = (await approve.boundingBox()).height;
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  const regular = await Promise.all(labels.map(pixels));
+  for (const [index, size] of regular.entries()) assert.equal(large[index], size * 2);
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.waitForFunction(({ id, height }) => document.getElementById(id)?.getBoundingClientRect().height === height,
+    { id: await approve.getAttribute('id'), height: largeDecisionHeight });
   const commandText = details.getByText(shellCommand, { exact: true });
   await commandText.waitFor();
   const presentation = await details.evaluate(element => {

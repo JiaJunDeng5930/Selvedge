@@ -47,7 +47,7 @@ export class AudioRuntime {
     return entry;
   }
   fail(entry, error) {
-    if (!this.current(entry)) return;
+    if (!this.current(entry) || entry.finishing) return;
     this.observe('Failed', { ticket: entry.ticket, reason: error.message ?? String(error) });
     this.release(entry.ticket);
   }
@@ -145,7 +145,7 @@ export class AudioRuntime {
       entry.output.autoplay = true;
       entry.output.playsInline = true;
       entry.peer.ontrack = event => {
-        if (!this.current(entry)) return;
+        if (!this.current(entry) || entry.finishing) return;
         entry.output.srcObject = event.streams[0] ?? new MediaStream([event.track]);
         entry.output.play().catch(error => this.fail(entry, error));
       };
@@ -200,8 +200,12 @@ export class AudioRuntime {
         }
         if (message.type === 'ready') { entry.controlReady = true; this.ready(entry); }
         else if (message.type === 'account_changed') this.accountChanged(message.error);
-        else if (message.type === 'error') this.fail(entry, new Error(message.message ?? 'Voice control connection failed'));
+        else if (message.type === 'error') {
+          if (entry.finishing) entry.stopFailed = true;
+          else this.fail(entry, new Error(message.message ?? 'Voice control connection failed'));
+        }
         else if (message.type === 'stopped') {
+          if (entry.finishing) return;
           this.observe('Ended', { ticket: entry.ticket, reason: message.reason ?? '' });
           this.release(entry.ticket);
         } else if (message.type === 'transcript') {
@@ -263,6 +267,34 @@ export class AudioRuntime {
     if (entry.output) entry.output.muted = effect.muted;
   }
   stopTracks(entry) { for (const track of entry.stream?.getTracks() ?? []) track.stop(); }
+  async finishVoice(ticket) {
+    const entry = this.resources.get(ticket);
+    // DEFENSE: A provider disconnect can release the call before the browser receives its observation.
+    if (!entry?.session) {
+      this.observe('VoiceSettled', { ticket, saved: false });
+      return;
+    }
+    entry.finishing = true;
+    clearTimeout(entry.durationTimer);
+    this.stopTracks(entry);
+    entry.output?.pause();
+    if (entry.output) entry.output.srcObject = null;
+    const id = entry.session;
+    entry.session = null;
+    let saved = false;
+    try {
+      // Keep the event stream open until the stop endpoint drains and acknowledges the final transcripts.
+      await this.request(this.url(`/api/audio/sessions/${encodeURIComponent(id)}/stop`), {
+        method: 'POST', signal: AbortSignal.any([
+          entry.controller.signal, AbortSignal.timeout(Number(this.limits.connect_timeout_ms)),
+        ]),
+      });
+      saved = !entry.stopFailed;
+    } catch {
+      // DEFENSE: A disconnect or a timeout can leave the transcript outcome unknown.
+    }
+    if (this.current(entry)) this.observe('VoiceSettled', { ticket, saved });
+  }
   stopSession(entry, keepalive = false) {
     if (!entry.session) return;
     const id = entry.session;
@@ -299,6 +331,7 @@ export class AudioRuntime {
       case 'Transcribe': return this.transcribe(effect);
       case 'CreateTask': return this.create(effect);
       case 'ConnectVoice': return this.connect(effect);
+      case 'FinishVoice': return this.finishVoice(effect.ticket);
       case 'SetInputMute': return this.muteInput(effect);
       case 'SetOutputMute': return this.muteOutput(effect);
       case 'Release': return this.release(effect.ticket);

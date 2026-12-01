@@ -7,7 +7,7 @@ From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Browser.Session Require Import Input InputCodecs.
 From Selvedge.Browser.Presentation Require Import ActionPurpose.
 From Selvedge.Browser Require Import Documents DocumentState AuditReading.
-From Selvedge.Browser.Session Require State Codec Runtime Authoring Navigation NavigationCodec.
+From Selvedge.Browser.Session Require State Codec Runtime Authoring Navigation NavigationCodec Speech.
 From Selvedge.Browser.Scene Require Construction.
 From Selvedge.Interaction.Submission Require DraftCodec.
 From Selvedge.Browser.Presentation Require Gesture.
@@ -378,7 +378,12 @@ Definition changed_navigation_rows before after :=
  changed.
 Definition main_world_changed before after :=
  match current_route after with
- |Conversation task=>task_availability_changed task before after
+ |Conversation task=>task_availability_changed task before after ||
+   match Pages.conversation_return_controls (prepared_state after) (PrimaryTask task) V.main_key with
+   |[]=>false
+   |_=>let archived context:=value_or false (option_map Read.task_archived
+      (Read.find_task task (prepared_world context))) in
+     negb(Bool.eqb (archived before) (archived after)) end
  |Start|GraphConversation _ _=>world_fields_changed
    ["projects";"works";"profiles";"defaults";"worktrees";"graphs"] before after
  |Graphs=>world_fields_changed ["works";"graphs";"tasks";"workflows";"workflow_instances"] before after
@@ -703,8 +708,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
    let operations:=(snapshot && operation_projection_changed task before context) ||
      (command_state_changed &&
        match Read.task_operations task world with Some (_::_)=>true|_=>false end) in
+   let voice_completion source:=match Speech.current(Session.speech_state(prepared_state source)) with
+    |Speech.EndingVoice _ owner|Speech.VoiceFinished owner _=>N.eqb task owner
+    |_=>false end in
+   let voice_changed:=(voice_completion before || voice_completion context) &&
+     state_changed ["speech"] before context in
    let tail:=loaded && (operations || (lifecycle && reply_projection_changed task before context) ||
-     (snapshot && task_field_changed ["working"] task before context)) in
+     voice_changed || (snapshot && task_field_changed ["working"] task before context)) in
    let discarded:=loaded && lifecycle && discarded_projection_changed task before context in
    let patch name project:=conversation_change controls before context view name project in
    let title_change:=match view with

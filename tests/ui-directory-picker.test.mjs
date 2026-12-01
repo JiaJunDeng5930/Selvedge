@@ -166,12 +166,22 @@ test('a failed directory visit keeps the address editable and can return to the 
 
   await page.getByRole('navigation', { name: 'Global navigation', exact: true })
     .getByRole('button', { name: '项目', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await page.getByRole('main').getByRole('button', { name: '新建项目', exact: true }).click();
   const project = page.getByRole('dialog', { name: '新建项目', exact: true });
   const name = project.getByRole('textbox', { name: '项目名称', exact: true });
   const browse = project.getByRole('button', { name: '浏览…', exact: true });
+  await browse.waitFor();
+  assert.ok(await browse.evaluate(button => {
+    const body = button.closest('[data-surface-role="dialog-body"]');
+    const port = body.getBoundingClientRect();
+    const bounds = button.getBoundingClientRect();
+    return body.scrollTop === 0 && bounds.top >= port.top && bounds.bottom <= port.bottom + 1;
+  }), 'Browse is fully visible when the large-type project editor first opens');
   await name.fill('目录恢复测试');
   await browse.click();
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
 
   const picker = page.getByRole('dialog', { name: '选择 Selvedge 主机上的目录', exact: true });
   const location = picker.getByRole('textbox', { name: '目录路径', exact: true });

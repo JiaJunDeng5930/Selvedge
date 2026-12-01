@@ -201,18 +201,18 @@ Definition board_toolbar snapshot s parent (empty_working:bool) :=
    [information filter_key "label" Information.OptionLabel "筛选"] in
  [board_group parent "search-area" SearchArea
    [Node(part parent "search")"board-search" "搜索卡片"Roles.Field
-     (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[]];
-  board_group parent "view-choices" ViewChoices
-   (map (fun '(key,label)=>tab key label) views ++
-    [Node (part parent "board-view-picker") "board-view-picker" "看板视图" Roles.Field
-      (ConfigurationField false selected (Some(map (fun '(key,label)=>Fields.ChoiceValue key label) views)) true
-        (fun value=>option_map Input.BoardTab(as_string value))) [];
-     filters]);
+     (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[];
+    filters];
   board_group parent "secondary-actions" SecondaryActions
    [declared parent Roles.Button(secondary "settings" "看板设置"(Input.OpenBoard State.BoardSettings(part parent "settings")));
     Node(part parent "archive-destination")"board/archive" "归档卡片"Roles.Section
      (CardArchive(N.of_nat(List.length(value_or[](archived_cards snapshot)))))
-     [declared(part parent "archive-destination")Roles.Button(secondary "open" "归档卡片"(Input.OpenBoard State.ArchivedCards(part(part parent "archive-destination")"open")))]]].
+     [declared(part parent "archive-destination")Roles.Button(secondary "open" "归档卡片"(Input.OpenBoard State.ArchivedCards(part(part parent "archive-destination")"open")))]];
+  board_group parent "view-choices" ViewChoices
+   (map (fun '(key,label)=>tab key label) views ++
+    [Node (part parent "board-view-picker") "board-view-picker" "看板视图" Roles.Field
+      (ConfigurationField false selected (Some(map (fun '(key,label)=>Fields.ChoiceValue key label) views)) true
+        (fun value=>option_map Input.BoardTab(as_string value))) []])].
 Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :=
  match Projection.current_board_save snapshot s with
  |Some(receipt,card)=>

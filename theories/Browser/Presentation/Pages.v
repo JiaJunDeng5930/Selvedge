@@ -10,7 +10,7 @@ From Selvedge.Browser.Session Require Import Input ObjectActions.
 From Selvedge.Browser Require Import AuditReading Documents.
 From Selvedge.Interaction.Experience Require Model Observation Read HistoryObservation Activity.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Browser.Session Require State Observation Navigation Services Authoring.
+From Selvedge.Browser.Session Require State Observation Navigation Services Authoring Speech.
 Module SessionNavigation := Selvedge.Browser.Session.Navigation.
 From Selvedge.Interaction.Submission Require Fields.
 From Selvedge.Browser.Scene Require Import Surface Model Construction.
@@ -201,15 +201,17 @@ Definition archive_restore_control snapshot s task parent :=
      "原工作环境暂不可用。可以在这里阅读历史记录。"]
  | _ => []
  end.
-Definition task_actions_with_details snapshot s task parent hide_details :=
+Definition archived_settings_action parent label :=
+ declared parent Roles.Button (secondary "open-archived-settings" label
+  (Input.ServiceInput (Services.OpenArchivedSettings (part parent "open-archived-settings")))).
+Definition task_actions_with_details snapshot s task parent hide_details (has_return:bool) :=
  let id:=task_id task in
  page_region parent Composition.TaskActions Composition.HeadingPosition
   (task_run_controls snapshot s task parent++
    task_details_controls s id parent hide_details++
    (if task_archived task then
      archive_restore_control snapshot s task parent ++
-     [declared parent Roles.Button (secondary "open-archived-settings" "返回已归档会话"
-       (Input.ServiceInput (Services.OpenArchivedSettings (part parent "open-archived-settings"))))]
+     (if has_return then [] else [archived_settings_action parent "返回已归档会话"])
     else [Collections.more parent(TaskActions id)])++
    task_side_controls snapshot s id parent).
 Definition task_has_composer s task :=negb(task_archived task)||
@@ -268,16 +270,35 @@ Definition task_title_region snapshot task parent : node Input.input :=
  page_region parent Composition.ConversationTitle Composition.HeadingPosition
    (title parent(task_title task)::worktree_feedback snapshot(task_id task)parent).
 Definition task_header snapshot s view parent task hide_details :=
+ let returns:=conversation_return_controls s view parent in
+ let has_return:=match returns with []=>false|_=>true end in
  page_region parent Composition.ConversationHeader Composition.HeadingPosition
-   (conversation_return_controls s view parent ++
-    [task_title_region snapshot task parent;task_actions_with_details snapshot s task parent hide_details]).
+   (returns ++
+    (if has_return && task_archived task then [archived_settings_action parent "查看全局归档"] else []) ++
+    [task_title_region snapshot task parent;
+     task_actions_with_details snapshot s task parent hide_details has_return]).
+Definition voice_completion s parent task : list (node Input.input) :=
+ let speech:=State.speech_state s in
+ let status message:=[information parent "voice-completion" Information.Status message] in
+ match Speech.current speech with
+ |Speech.EndingVoice _ owner=>if N.eqb owner task then
+    status "语音对话已结束，正在将收到的转写写入对话…" else []
+ |Speech.VoiceFinished owner saved=>if N.eqb owner task then
+    if saved then status "语音对话已结束。对话会显示已保存的转写。"
+    else status "语音对话已结束。无法确认转写是否保存。" ++
+      (let captured:=Speech.live_text speech in
+       if String.eqb captured "" then [] else
+        [read_only parent "voice-unconfirmed-text" "最后收到的实时转写" captured;
+         declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))])
+    else []
+ |_=>[]end.
 Definition timeline_tail snapshot s view parent task has_history :=
  let context:=document_context snapshot s in
  let reply:=AuditReading.task_reading_tail reading_actions context
    (State.document_retention s) (State.interactive_state s) view in
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
- let contents:=List.app reply fork in
+ let contents:=(reply ++ voice_completion s parent (task_id task) ++ fork)%list in
  let status:=if String.eqb (Read.task_status task) "frozen" then
    [information parent "reply-paused" Information.Status "对话已暂停。恢复后可继续处理。"]
  else match reply with

@@ -99,6 +99,7 @@ Definition acknowledges_feedback (incoming:input) := match incoming with
  |Speech.Refresh|Speech.Capabilities _|Speech.CapabilitiesFailed _
  |Speech.Captured _ _ _|Speech.Transcribed _ _|Speech.TaskCreated _ _
  |Speech.VoiceReady _|Speech.VoiceObserved _ _|Speech.LiveText _ _|Speech.Failed _ _|Speech.Ended _ _
+ |Speech.VoiceSettled _ _
  |Speech.Released=>false
  |_=>true end
 |Interactive language=>match language with

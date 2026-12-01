@@ -173,7 +173,8 @@ Definition view_composer snapshot state (view : option task_view) : option (node
 Definition view_task_actions snapshot state capacity task : option (node Input.input) :=
  task_record<-Read.find_task task snapshot;;
  Some(Pages.task_actions_with_details snapshot state task_record main_key
-   (is_relocated (details_owner snapshot state capacity) (PrimaryTask task))).
+   (is_relocated (details_owner snapshot state capacity) (PrimaryTask task))
+   (match Pages.conversation_return_controls state (PrimaryTask task) main_key with []=>false|_=>true end)).
 Definition view_side_actions snapshot state capacity task : option (node Input.input) :=
  let view:=SideTask task in
  if view_task_mounted snapshot state view then

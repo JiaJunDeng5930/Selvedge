@@ -18,7 +18,7 @@ Import ListNotations.
 Open Scope list_scope.
 Open Scope string_scope.
 
-Inductive effect := Attend (target:string) | EnsureDraft (owner:editor)
+Inductive effect := Attend (target:string) | AttendCollection (target:string) | EnsureDraft (owner:editor)
 | CancelEditor (owner:editor)
 | Issue (command:State.public_command)(purpose:State.pending_purpose)
 | LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N)
@@ -129,7 +129,7 @@ Definition restore_collection snapshot source trigger state :=
     negb (Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state)))) then
    let restored:=visit snapshot source state in
    match result_error restored with
-   |None=>changed (result_state restored) [Attend trigger]
+   |None=>changed (result_state restored) [AttendCollection trigger]
    |Some _=>restored
    end
  else keep state.

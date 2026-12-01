@@ -538,7 +538,9 @@ function retryFocus() {
   // DEFENSE: a native focus request can outlive another focus or its journal.
   if (pending.attempt !== focusRequest || pending.namespace !== publication.namespace) { pendingFocus = null; return; }
   if (document.visibilityState !== 'visible' || !admitted(renderer.generation)) return;
-  const target = renderer.resolveTarget(pending.effect.key, { fallback: pending.effect.fallback, recoverMissing: true });
+  const target = renderer.resolveTarget(pending.effect.key, {
+    fallback: pending.effect.fallback, recoverMissing: true, revealContent: pending.effect.reveal_content === true,
+  });
   if (!target) return;
   pendingFocus = null;
   revealAndFocus(target);
@@ -1538,7 +1540,7 @@ const audioEventNames = {
   MicrophoneAvailable: 'audio_microphone_available',
   Refresh: 'audio_refresh', Captured: 'audio_captured', Transcribed: 'audio_transcribed',
   TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', VoiceObserved: 'voice_observed', LiveText: 'voice_text',
-  Failed: 'audio_failed', Ended: 'audio_ended', Released: 'audio_released',
+  Failed: 'audio_failed', Ended: 'audio_ended', VoiceSettled: 'voice_settled', Released: 'audio_released',
 };
 const audio = new AudioRuntime({
   emit(name, values) {
@@ -2048,6 +2050,7 @@ async function execute(effect, collectionPosition) {
     case 'release_audio': return audio.execute('Release', { ...effect, ticket: integral(effect.ticket) });
     case 'voice_create_task': return audio.execute('CreateTask', { ...effect, ticket: integral(effect.ticket) });
     case 'connect_voice': return audio.execute('ConnectVoice', { ...effect, ticket: integral(effect.ticket), task: integral(effect.task_id) });
+    case 'finish_voice': return audio.execute('FinishVoice', { ticket: integral(effect.ticket) });
     case 'voice_input_mute': return audio.execute('SetInputMute', { ...effect, ticket: integral(effect.ticket) });
     case 'voice_output_mute': return audio.execute('SetOutputMute', { ...effect, ticket: integral(effect.ticket) });
     case 'interactive_parse': {

@@ -20,7 +20,8 @@ async function assertConversationActivity(card, caption) {
 test('the large-type board opens views and filters without scrolling the toolbar sideways', async t => {
   const { page, command } = await browserFixture(t);
   const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
-  const title = 'Read the board in large type';
+  const query = '发布前检查';
+  const title = `${query}清单`;
   await command({ op: 'create_card', title, task_id, priority: 'urgent' });
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   const board = page.getByRole('main');
@@ -29,23 +30,39 @@ test('the large-type board opens views and filters without scrolling the toolbar
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   const views = board.getByRole('combobox', { name: '看板视图', exact: true });
   const filters = board.getByRole('button', { name: '筛选卡片', exact: true });
+  const stages = board.getByRole('combobox', { name: '跳到状态列', exact: true });
   await views.waitFor();
+  await filters.getByText('筛选', { exact: true }).waitFor();
   const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
   const linked = board.getByRole('article', { name: title, exact: true }).getByRole('button', { name: '打开对话', exact: true });
   for (const width of [420, 900]) {
     await page.setViewportSize({ width, height: 720 });
-    const [searchBox, viewBox, filterBox, cardAction] = await Promise.all([
-      search.boundingBox(), views.boundingBox(), filters.boundingBox(), linked.boundingBox(),
+    const [searchBox, viewBox, filterBox, stageBox, cardAction] = await Promise.all([
+      search.boundingBox(), views.boundingBox(), filters.boundingBox(), stages.boundingBox(), linked.boundingBox(),
     ]);
-    assert.ok(Math.abs(searchBox.y - filterBox.y) < Math.max(searchBox.height, filterBox.height) &&
-      Math.abs(viewBox.y - filterBox.y) < Math.max(viewBox.height, filterBox.height));
+    assert.ok(Math.abs(searchBox.y - filterBox.y) < Math.max(searchBox.height, filterBox.height));
+    assert.ok(Math.abs(viewBox.y - stageBox.y) < Math.max(viewBox.height, stageBox.height));
+    assert.ok(viewBox.y >= searchBox.y + searchBox.height);
     assert.ok(cardAction.y + cardAction.height <= 718, `The linked conversation action is visible at ${width}px`);
   }
   await page.setViewportSize({ width: 420, height: 720 });
+  await search.fill(query);
+  await linked.click();
+  await page.getByRole('button', { name: '返回看板', exact: true }).click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), query);
+  assert.ok(await search.evaluate(input => {
+    const style = getComputedStyle(input);
+    const canvas = document.createElement('canvas').getContext('2d');
+    canvas.font = style.font;
+    const usable = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return input.scrollLeft === 0 && canvas.measureText(input.value).width + parseFloat(style.fontSize) <= usable;
+  }), 'The full query and its clear affordance fit after returning from the linked conversation');
   assert.equal(await filters.evaluate(button => {
     const box = button.getBoundingClientRect();
     return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button;
   }), true);
+  await search.fill('');
   await views.selectOption('working');
   await board.getByText('没有正在执行的卡片', { exact: true }).waitFor();
   await filters.click();
