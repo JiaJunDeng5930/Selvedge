@@ -141,6 +141,17 @@ test('a large-type reply leaves space for the source message and keeps its contr
   assert.equal(await tooltipDisplay(actions), 'none');
   await page.mouse.move(5, 500);
   assert.equal(await tooltipDisplay(actions), 'block');
+  await trigger.click();
+  await details.waitFor();
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'hidden' });
+  await trigger.and(page.locator(':focus')).waitFor();
+  await trigger.hover();
+  assert.ok(await trigger.evaluate(button => button.matches(':hover')));
+  await composer.press('End');
+  await composer.press('!');
+  assert.equal(await tooltipDisplay(trigger), 'none');
+  await composer.press('Backspace');
   assert.equal(await composer.inputValue(), reply);
 });
 

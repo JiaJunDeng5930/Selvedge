@@ -17,7 +17,7 @@ From Selvedge.Browser Require Import DocumentState AuditReading.
 From Selvedge.Interaction.Submission Require Import Draft.
 From Selvedge.Browser.Session Require Import State.
 From Selvedge.Interaction.Submission Require DraftCodec.
-From Selvedge.Browser.Session Require Observation Navigation.
+From Selvedge.Browser.Session Require Observation Navigation NavigationCodec.
 From Selvedge.Interaction.Submission Require Initialize.
 From Selvedge.Interaction.Submission Require Fields Parameters Values Command.
 From Selvedge.Interaction.Submission Require Observation.
@@ -144,7 +144,16 @@ Definition observed_command_availability snapshot state command :=
  |None=>command_availability state command end.
 Definition request_command state command:=
  if negb(Services.connected(SS.service_state state))then fail state "正在重新连接服务…" else
- issue command SS.DirectSubmission state.
+ match SS.workflow_restore_target command,SS.layers(SS.navigation_state state) with
+ |Some workflow,layer::_=>match SS.layer_panel layer with
+  |SS.InformationPanel SS.ArchivedWorkflowDefinitions=>
+   if SS.pending_workflow_restore workflow state then keep state else
+   let occurrence:=SS.layer_occurrence layer in
+   let updated:=Navigation.modify_top occurrence
+     (fun current=>Some(set SS.layer_feedback(fun _=>None)current))state in
+   issue command (SS.WorkflowRestoreSubmission occurrence) (Navigation.result_state updated)
+  |_=>issue command SS.DirectSubmission state end
+ |_,_=>issue command SS.DirectSubmission state end.
 Definition submission_obstruction snapshot draft state:option string:=
  if negb(Services.connected(SS.service_state state))then Some "Connect to continue."else
  let owner:=Draft.owner draft in
@@ -334,8 +343,8 @@ Definition adopt_navigation snapshot decision:=
    [("task_id",number task);("message_index",match index with Some id=>number id|None=>JNull end);
     ("trigger",JString trigger)]]
  |Navigation.LeaveHistoryResult=>changed state[emit "leave_history_result"[]]
- |Navigation.PushCollectionConversation source task trigger=>changed state[emit "push_collection_conversation"
-   [("route",encode_route source);("task_id",number task);("trigger",JString trigger)]]
+ |Navigation.PushCollectionConversation origin task=>changed state[emit "push_collection_conversation"
+   [("origin",NavigationCodec.encode_collection_return origin);("task_id",number task)]]
  |Navigation.LeaveCollectionConversation=>changed state[emit "leave_collection_conversation"[]]
  |Navigation.FollowTaskLatest task=>match find(fun view=>N.eqb task(NavigationIdentity.task_view_task view))(Navigation.visible_task_views state)with
    |Some view=>changed state[emit "follow_latest"[("key",JString(NavigationIdentity.task_view_key view "timeline"))]]|None=>keep state end
@@ -487,6 +496,20 @@ Definition complete snapshot (executed:SS.public_command) purpose outcome state:
    if owns_panel then adopt_navigation snapshot(Navigation.modify_top occurrence
     (fun layer=>Some(set SS.layer_feedback(fun _=>Some diagnostic)layer))state)
    else alert_diagnostic state diagnostic)
+|SS.WorkflowRestoreSubmission occurrence=>
+ let success:=completion_success outcome in
+ let feedback:=if success then
+   option_map (fun workflow=>JObject[("restored_workflow",number workflow)]) (SS.workflow_restore_target executed)
+   else Some(completion_error outcome) in
+ let current:=Navigation.modify_top occurrence
+   (fun layer=>Some(set SS.layer_feedback(fun _=>feedback)layer))state in
+ let updated:=Navigation.result_state current in
+ Some(if success then match SS.layers(SS.navigation_state updated) with
+  |layer::_=>if N.eqb(SS.layer_occurrence layer)occurrence then
+    changed updated [focus(NavigationIdentity.key_part (Navigation.panel_key(SS.layer_panel layer)) "workflow-restore-receipt")]
+    else keep updated
+  |[]=>keep updated end
+ else alert_diagnostic updated (completion_error outcome))
 |SS.ProjectPreference captured command generation layer trigger=>Some(if completion_success outcome then
   (* The prepared command belongs to the captured draft. The host checks
      its canonical workspace again when creating the worktree. *)

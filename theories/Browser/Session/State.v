@@ -57,6 +57,12 @@ Record layer := Layer {
   layer_pending : bool
 }.
 Inductive navigation_visibility := AutomaticNavigation | OpenNavigation | ClosedNavigation.
+Inductive collection_origin :=
+| CollectionEntry (source : route) (trigger : string)
+| CardDetailsEntry (card : N) (card_trigger link_trigger query : string).
+Definition collection_route origin := match origin with
+ |CollectionEntry source _=>source
+ |CardDetailsEntry _ _ _ _=>Board end.
 Record navigation := Navigation {
   location : route;
   active_work : option N;
@@ -65,7 +71,7 @@ Record navigation := Navigation {
   desktop_task_list_visible : bool;
   generation : N;
   layers : list layer;
-  collection_return : option (route * string)
+  collection_return : option collection_origin
 }.
 Definition side_task n:=fold_right(fun layer rest=>match layer_panel layer with
 |SideConversationPanel task=>Some task|_=>rest end)None(layers n).
@@ -75,6 +81,7 @@ Inductive pending_purpose := DraftSubmission (snapshot : draft) (navigation_gene
 | ProjectPreference (snapshot : draft) (prepared : public_command) (navigation_generation layer_generation : N) (trigger : string)
 | DirectSubmission
 | MenuSubmission (occurrence : N)
+| WorkflowRestoreSubmission (occurrence : N)
 | SideCreation (parent navigation_generation layer_generation:N)(trigger:string)
 | SearchSubmission(query:string)(project work:option N)(search_ticket:N)
 | LanguageSubmission (editor : Identity.editor) (owner : Selvedge.Interaction.Interactive.Types.owner) (path : string) (ticket : N).
@@ -178,6 +185,15 @@ Definition operation_decision_pending command state :=
  |Some(task,operation)=>match pending_operation_decision task operation state with
    |Some _=>true|None=>false end
  |None=>false end.
+Definition workflow_restore_target (command : public_command) :=
+ let source:=Schema.encode_command command in
+ match Codec.text "op" source,bool_field "archived" source with
+ |"set_workflow_archived",Some false=>Codec.natural_field "workflow_id" source
+ |_,_=>None end.
+Definition pending_workflow_restore workflow state :=
+ existsb (fun entry=>match workflow_restore_target (accepted_command entry) with
+  |Some target=>N.eqb target workflow|None=>false end)
+  (awaiting (authoring_state state)).
 Definition pending_card_save owner state :=
  match owner with
  |Identity.Card (Some _) => find (fun entry=>match purpose entry with

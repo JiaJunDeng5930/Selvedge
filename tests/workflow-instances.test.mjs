@@ -450,6 +450,48 @@ test('workflows identify an unconnected task before launch and in the completed 
   await result.getByText('start → finish', { exact: true }).first().waitFor();
 });
 
+test('restoring a workflow shows pending feedback and a named receipt in the archive', async t => {
+  const { page, command } = await browserFixture(t);
+  const name = '验收用恢复工作流';
+  const { workflow_id } = await command({ op: 'create_workflow', name,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'complete', source: 'start', target: 'finish' }] });
+  await command({ op: 'set_workflow_archived', workflow_id, archived: true });
+  await page.getByRole('button', { name: '任务图', exact: true }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '已归档工作流', exact: true }).click();
+  const archive = page.getByRole('dialog', { name: '已归档工作流', exact: true });
+  const row = archive.getByRole('region', { name, exact: true });
+  const submitted = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  let requests = 0;
+  await page.route('**/api/browser/command', async route => {
+    const request = route.request().postDataJSON()?.command;
+    if (request?.op !== 'set_workflow_archived' || request.archived !== false) return route.continue();
+    requests++;
+    const response = await route.fetch();
+    submitted.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await row.getByRole('button', { name: '恢复工作流', exact: true }).click();
+  await submitted.promise;
+  const busy = row.getByRole('button', { name: '正在恢复…', exact: true });
+  await busy.waitFor();
+  assert.equal(await busy.isDisabled(), true);
+  await busy.press('Enter');
+  assert.equal(requests, 1);
+  release.resolve();
+  const receipt = archive.getByRole('status').filter({
+    hasText: `已恢复「${name}」。可在活动工作流中选择。`,
+  });
+  await receipt.and(page.locator(':focus')).waitFor();
+  await row.waitFor({ state: 'hidden' });
+  await archive.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await main.getByRole('combobox', { name: '定位工作流', exact: true }).selectOption({ label: name });
+});
+
 test('workflows can be authored and started in place from the browser', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile } = fixture;

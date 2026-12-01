@@ -30,7 +30,12 @@ Definition flag (name:string) (source:json) := match bool_field name source with
 Definition selected (values:list string) (value:string) := match values with []=>true | _=>existsb (String.eqb value) values end.
 Definition labels (values:list string) (actual:list string) := match values with []=>true | _=>existsb (fun item=>existsb (String.eqb item) actual) values end.
 Definition lower (c:ascii) := let n:=nat_of_ascii c in if Nat.leb 65 n && Nat.leb n 90 then ascii_of_nat (n+32) else c.
-Fixpoint lower_text (source:string) := match source with EmptyString=>EmptyString | String c rest=>String (lower c) (lower_text rest) end.
+Fixpoint lower_text_bytes (source : string) (reversed : list ascii) :=
+ match source with
+ | EmptyString=>String.string_of_list_ascii (List.rev_append reversed [])
+ | String c rest=>lower_text_bytes rest (lower c::reversed)
+ end.
+Definition lower_text (source : string) := lower_text_bytes source [].
 Fixpoint contains (needle haystack:string) := match haystack with EmptyString=>String.eqb needle "" | String _ rest=>String.prefix needle haystack || contains needle rest end.
 Definition trim (source:string) := match Utf8.chunks source with Some values=>Utf8.render_chunks (Titles.trim_both Utf8.whitespace values) | None=>source end.
 Definition elapsed (now then_:N) := N.sub now then_.

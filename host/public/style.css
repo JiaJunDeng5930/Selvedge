@@ -816,8 +816,9 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
 }
 @container conversation-heading (max-width: 375px) {
   [data-workspace-heading] [data-semantic-key="task-actions"] > button:is([data-help], [data-overflow-help])::after {
-    position-area: bottom span-left;
+    position-area: top span-left;
     justify-self: end;
+    position-try-fallbacks: --control-help-confined;
   }
   [data-workspace-heading] :is([data-semantic-key="details"], [data-semantic-key="side/show"]) {
     justify-content: center !important;
@@ -826,6 +827,25 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   }
   [data-workspace-heading] :is([data-semantic-key="details"], [data-semantic-key="side/show"]) > span {
     display: none !important;
+  }
+}
+@container conversation-heading (inline-size < 16rem) {
+  [data-workspace-heading]:has(> :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"])) {
+    anchor-scope: --task-details-anchor;
+    & > [data-semantic-key="task-actions"]:has(> button[data-semantic-key="details"]:first-of-type) {
+      & > button[data-semantic-key="details"] { anchor-name: --task-details-anchor; }
+      & > button:is([data-help], [data-overflow-help])::after {
+        position-anchor: --task-details-anchor;
+        position-area: none;
+        position-try-fallbacks: none;
+        inset: anchor(center) anchor(left) auto auto;
+        translate: 0 -50%;
+        margin: 0 6px 0 0;
+        padding-block: 2px;
+        font-size: max(13px, .625rem);
+        line-height: 1.25;
+      }
+    }
   }
 }
 @media (max-width: 600px) {

@@ -331,6 +331,55 @@ test('narrow board search brings a matching card into view again after opening i
   await verifyReturn();
 });
 
+test('returning from a linked conversation restores the card detail and its scroll position', { timeout: 60000 }, async t => {
+  const { page, command } = await browserFixture(t);
+  const title = '发布前检查的关联对话';
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const { task: { title: linkedTitle } } = await command({ op: 'read', task_id });
+  await command({ op: 'create_card', title, status: 'done', task_id,
+    description: '请记录本次验收的版本和关键操作。'.repeat(90) });
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.getByRole('button', { name: '全局导航', exact: true }).click();
+  await page.getByRole('button', { name: '卡片看板', exact: true }).filter({ visible: true }).click();
+  const search = page.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  const opener = page.getByRole('button', { name: `打开 ${title}`, exact: true });
+  const dialog = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  const link = dialog.getByRole('button', { name: linkedTitle, exact: true });
+  const body = dialog.locator(':scope > [data-surface-role="dialog-body"]');
+  const reader = page.locator(`[data-view="main-task/${task_id}"]`).filter({ visible: true });
+  await search.fill('发布前检查');
+  for (const width of [420, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    await opener.click();
+    await link.waitFor();
+    assert.equal(await dialog.getByText('生成', { exact: true }).count(), 0);
+    for (const field of ['项目', '负责人', '标签']) {
+      assert.equal(await dialog.getByText(field, { exact: true }).count(), 0);
+    }
+    for (const control of [link, dialog.getByRole('button', { name: '编辑卡片', exact: true })]) {
+      assert.ok(await control.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }), 'The link and common card action are on the first screen');
+    }
+    await body.hover({ position: { x: 15, y: 80 } });
+    await page.mouse.wheel(0, 38);
+    await page.waitForFunction(() =>
+      document.querySelector('dialog[data-semantic-key="card-details"] > [data-surface-role="dialog-body"]').scrollTop > 15);
+    const position = await body.evaluate(node => node.scrollTop);
+    await link.click();
+    await reader.waitFor();
+    if (width === 420) await reader.getByRole('button', { name: '返回看板', exact: true }).click();
+    else await page.goBack();
+    await link.and(page.locator(':focus')).waitFor();
+    assert.equal(await body.evaluate(node => node.scrollTop), position);
+    assert.equal(await search.inputValue(), '发布前检查');
+    await dialog.getByRole('button', { name: '关闭面板', exact: true }).click();
+    await opener.and(page.locator(':focus')).waitFor();
+  }
+});
+
 test('a renamed card remains accessible when the current query excludes it', async t => {
   const { page, command } = await browserFixture(t);
   const oldTitle = 'Prior release check';

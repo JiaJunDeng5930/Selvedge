@@ -499,6 +499,8 @@ function renderRecovery(reason) {
     root_font_size_milli: physical.viewport().root_font_size_milli, generation: publication.generation, reason,
   }, ops), publication.generation);
 }
+const cardDetailsBody = () => surface.querySelector(
+  'dialog[data-semantic-key="card-details"][open] > [data-surface-role="dialog-body"]');
 function dispatch(input) {
   if (disposed) return;
   const decision = interaction('step', { state, input, world, environment, generation: publication.generation,
@@ -509,6 +511,7 @@ function dispatch(input) {
   const position = collection ? {
     page: surface.querySelector('[data-measure-region="main"] > main')?.scrollTop ?? 0,
     board: boardTrack?.scrollLeft ?? 0,
+    detail: Object.hasOwn(collection.origin, 'card') ? cardDetailsBody()?.scrollTop : undefined,
   } : undefined;
   state = decision.state;
   const retainedFiles = new Set(decision.file_handles);
@@ -1727,6 +1730,15 @@ surface.addEventListener('click', event => {
   if (event.detail > 0 && send && send.getAttribute('aria-disabled') !== 'true')
     send.setAttribute('data-help-dismissed', '');
 }, true);
+for (const name of ['focusin', 'input']) surface.addEventListener(name, event => {
+  if (event.target.matches('[data-composer-dock] > textarea')) {
+    const heading = event.target.closest('[data-view^="main-task/"]')?.querySelector('[data-workspace-heading]');
+    for (const node of heading?.querySelectorAll(
+      '[data-semantic-key="task-actions"] > button:is([data-help], [data-overflow-help]):hover') ?? []) {
+      node.setAttribute('data-help-dismissed', '');
+    }
+  }
+}, true);
 // The DOM supplies clipping and responsive visibility. A button's existing help
 // takes precedence so the measured label uses the same visual channel.
 for (const name of ['pointerover', 'focusin']) surface.addEventListener(name, event => {
@@ -1743,6 +1755,7 @@ for (const name of ['pointerover', 'focusin']) surface.addEventListener(name, ev
     const taskActions = button.closest('[data-workspace-heading] [data-semantic-key="task-actions"]');
     if (taskActions && button.matches('[data-help], [data-overflow-help]') &&
         (name === 'focusin' ? button.matches(':focus-visible') : !button.contains(event.relatedTarget))) {
+      button.removeAttribute('data-help-dismissed');
       taskActions.querySelector('[data-task-help-current]')?.removeAttribute('data-task-help-current');
       button.setAttribute('data-task-help-current', '');
     }
@@ -2008,7 +2021,7 @@ async function execute(effect, collectionPosition) {
       return;
     }
     case 'push_collection_conversation': {
-      const payload = stringifyJson({ route: effect.route, task_id: effect.task_id, trigger: effect.trigger });
+      const payload = stringifyJson({ ...effect.origin, task_id: effect.task_id });
       const current = history.state?.selvedgeCollectionConversation;
       if (current?.namespace === namespace && current.payload === payload) return;
       history.replaceState({ selvedgeCollectionSource: { namespace, payload, position: collectionPosition } }, '');
@@ -2136,6 +2149,9 @@ window.addEventListener('popstate', event => {
     if (restored?.handled && restored.error === null) {
       surface.querySelector('[data-measure-region="main"] > main')?.scrollTo(0, source.position.page);
       boardTrack?.scrollTo({ left: source.position.board, behavior: 'instant' });
+      if (Number.isFinite(source.position.detail)) {
+        cardDetailsBody()?.scrollTo({ top: source.position.detail, behavior: 'instant' });
+      }
     }
     return;
   }

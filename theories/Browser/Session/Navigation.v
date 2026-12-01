@@ -23,7 +23,7 @@ Inductive effect := Attend (target:string) | AttendCollection (target:string) | 
 | Issue (command:State.public_command)(purpose:State.pending_purpose)
 | LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N)
 | PushHistoryResult(task:N)(index:option N)(trigger:string) | LeaveHistoryResult
-| PushCollectionConversation(source:route)(task:N)(trigger:string) | LeaveCollectionConversation.
+| PushCollectionConversation(origin:State.collection_origin)(task:N) | LeaveCollectionConversation.
 Record result := Result {
  result_state:State.state;
  result_effects:list effect;
@@ -111,39 +111,6 @@ Definition visit snapshot destination state :=
  changed state(List.app draft_effects [Attend attention])
  else refuse "The requested destination is no longer available."state.
 
-Definition open_collection_conversation snapshot task trigger state :=
- let source:=State.location(State.navigation_state state) in
- let opened:=visit snapshot (Conversation task) state in
- if collection_source source then
-   match result_error opened with
-   |Some _=>opened
-   |None=>
-     let state:=result_state opened in
-     let navigation:=set State.collection_return(fun _=>Some(source,trigger))(State.navigation_state state) in
-     changed (State.with_navigation navigation state)
-       (result_effects opened++[PushCollectionConversation source task trigger])%list
-   end
- else opened.
-Definition restore_collection snapshot source trigger state :=
- if collection_source source &&
-    negb (Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state)))) then
-   let restored:=visit snapshot source state in
-   match result_error restored with
-   |None=>changed (result_state restored) [AttendCollection trigger]
-   |Some _=>restored
-   end
- else keep state.
-Definition return_to_collection snapshot state :=
- match State.collection_return(State.navigation_state state) with
- |Some(source,trigger)=>
-   let restored:=restore_collection snapshot source trigger state in
-   match result_error restored with
-   |None=>changed (result_state restored) (LeaveCollectionConversation::result_effects restored)
-   |Some _=>restored
-   end
- |None=>keep state
- end.
-
 Definition request_key request:=match request with
  |Activity.PropertyActivity kind=>match kind with Model.ProjectProperty=>"project"|Model.WorkspaceProperty=>"workspace"|Model.PermissionsProperty=>"permissions"|Model.ModelProperty=>"model"|Model.DeliveryProperty=>"delivery"end
  |Activity.SubjectActivity field=>"field/"++field|Activity.WorkspaceActivity=>"workspace"end.
@@ -182,15 +149,64 @@ Definition panel_initial_attention panel state:=match panel with
  |_=>initial_attention panel end.
 (** Closed layers never return their occurrence to the allocator: a delayed
     event from an earlier opening cannot acquire a later layer's ownership. *)
-Definition open_panel panel trigger state :=
+Definition open_panel_at panel trigger attention query state :=
  let navigation:=State.navigation_state state in
  let occurrence:=State.next_layer state in
- let attention:=panel_initial_attention panel state in
  let decision:=match panel with State.PropertyPanel owner(Activity.SubjectActivity name)=>Parameters.find_subject_field owner name|_=>None end in
- let layer:=State.Layer panel trigger attention "" occurrence false decision None None false in
+ let layer:=State.Layer panel trigger attention query occurrence false decision None None false in
  let layers:=layer::filter(fun current=>negb(String.eqb(panel_key panel)(panel_key(State.layer_panel current))))(State.layers navigation)in
  changed(State.with_next_layer(N.succ occurrence)(State.with_navigation(set State.layers(fun _=>layers)navigation)state))
  [Attend attention].
+Definition open_panel panel trigger state :=
+ open_panel_at panel trigger (panel_initial_attention panel state) "" state.
+Definition open_collection_from snapshot origin task state :=
+ let opened:=visit snapshot (Conversation task) state in
+ if collection_source (State.collection_route origin) then
+   match result_error opened with
+   |Some _=>opened
+   |None=>
+     let state:=result_state opened in
+     let navigation:=set State.collection_return(fun _=>Some origin)(State.navigation_state state) in
+     changed (State.with_navigation navigation state)
+       (result_effects opened++[PushCollectionConversation origin task])%list
+   end
+ else opened.
+Definition open_collection_conversation snapshot task trigger state :=
+ let navigation:=State.navigation_state state in
+ let source:=State.location navigation in
+ let origin:=match source, State.layers navigation with
+ |Board,layer::_=>match State.layer_panel layer with
+   |State.InformationPanel(State.CardDetails card)=>
+     State.CardDetailsEntry card (State.layer_trigger layer) trigger (State.layer_query layer)
+   |_=>State.CollectionEntry source trigger end
+ |_,_=>State.CollectionEntry source trigger end in
+ open_collection_from snapshot origin task state.
+Definition restore_collection snapshot origin state :=
+ let source:=State.collection_route origin in
+ if collection_source source &&
+    negb (Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state)))) then
+   let restored:=visit snapshot source state in
+   match result_error restored with
+   |Some _=>restored
+   |None=>let state:=result_state restored in
+     match origin with
+     |State.CollectionEntry _ trigger=>changed state [AttendCollection trigger]
+     |State.CardDetailsEntry card card_trigger link_trigger query=>
+       let panel:=State.InformationPanel(State.CardDetails card) in
+       open_panel_at panel card_trigger link_trigger query state
+     end
+   end
+ else keep state.
+Definition return_to_collection snapshot state :=
+ match State.collection_return(State.navigation_state state) with
+ |Some origin=>
+   let restored:=restore_collection snapshot origin state in
+   match result_error restored with
+   |None=>changed (result_state restored) (LeaveCollectionConversation::result_effects restored)
+   |Some _=>restored
+   end
+ |None=>keep state
+ end.
 Definition close_panel state := match State.layers(State.navigation_state state)with
  |[]=>keep state
  |layer::rest=>changed(State.with_navigation(set State.layers(fun _=>rest)(State.navigation_state state))state)[Attend(State.layer_trigger layer)]end.
@@ -500,10 +516,10 @@ Definition step snapshot input state:option result:=match input with
    (set_search(set State.search_editing(fun _=>true)(search_state state))state) [Attend target])
  |Input.OpenCollectionConversation task trigger=>Some(open_collection_conversation snapshot task trigger state)
  |Input.ReturnToCollection=>Some(return_to_collection snapshot state)
- |Input.RestoreCollection source trigger=>Some(restore_collection snapshot source trigger state)
- |Input.ReopenCollectionConversation source task trigger=>
-   Some (if Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state))) then
-     open_collection_conversation snapshot task trigger state else keep state)
+ |Input.RestoreCollection origin=>Some(restore_collection snapshot origin state)
+ |Input.ReopenCollectionConversation origin task=>
+   Some (if Json.equal (encode_route (State.collection_route origin)) (encode_route (State.location(State.navigation_state state))) then
+     open_collection_from snapshot origin task state else keep state)
  |Input.ReadTimeline task generation intent=>Some(read_current task generation intent state)
  |Input.FollowLatest task=>Some(follow_latest task state)
  |Input.SetDisclosure task group occurrence expanded=>Some(disclose task group occurrence expanded state)

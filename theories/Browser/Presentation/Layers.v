@@ -198,6 +198,13 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
 |None=>[information parent "missing" Information.Description "这张卡片已不存在。"]
 |Some card=>
  let face:=Collections.card_face snapshot s card in
+ let optional key label value :=
+   if String.eqb value "" then [] else [read_only parent key label value] in
+ let conversation:=match bind(Read.card_task card)(fun task=>find_task task snapshot)with
+  |Some entry=>[group_title (part parent "conversation") "关联对话";
+    Navigation.task_entry_tree_with Input.OpenCollectionConversation
+      (State.location(State.navigation_state s))[] parent(TaskTree entry [])]
+  |None=>Collections.card_conversation (fun task=>Read.find_task task snapshot) parent card "" end in
  let '(workflow,entrances):=Collections.ticket_workflow_controls snapshot s parent card in
  let configured:=Read.ticket_workflow snapshot id in
  let launch:=match configured with
@@ -228,39 +235,36 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
   |Selvedge.Features.Domain.Blocked=>"暂时受阻"
   |_=>"待处理"
   end in
+ let execution:=match Read.ticket_instance snapshot id with
+ |Some instance=>[Collections.workflow_instance_summary parent instance]
+ |None=>if support then [] else optional "activity" "执行" (Model.card_status face)
+ end in
  ([card_detail_title parent (Model.card_title face);
-   read_only parent "description" "描述"(Model.card_description face);
    if support then read_only parent "support-status" "办理状态" progress
    else read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label stage)]++
  (if support then Collections.voice_support_information parent card else [])++
  (match State.card_change_obstruction id s with
  |Some reason=>[information parent "card-change-status" Information.Status reason]|None=>[]end)++
+ conversation++execution++
+ [region parent "card-detail-actions" "卡片操作" Roles.Toolbar
+   (detail_action_nodes snapshot s(CardActions id)parent
+     (match configured with Some _=>["run"]|None=>[]end))]++
+ optional "description" "描述" (Model.card_description face)++
  workflow++launch++choices++
- (match Read.ticket_instance snapshot id with
- |Some instance=>[Collections.workflow_instance_summary parent instance]|None=>[] end)++
- (match support,Read.ticket_instance snapshot id with
-  |false,None=>[read_only parent "activity" "执行"(Model.card_status face)]
-  |_,_=>[]end)++
- [read_only parent "project" "项目"(Model.card_project face);
-  read_only parent "owner" "负责人"(Model.card_owner face)]++
+ optional "project" "项目" (Model.card_project face)++
+ optional "owner" "负责人" (Model.card_owner face)++
  (if support then [] else [read_only parent "identifier" "卡片编号"(Read.card_identifier card)])++
- [read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label(Model.card_priority face));
-  read_only parent "labels" "标签"(String.concat "
-"(Model.card_labels face));
-  read_only parent "enrichment" "生成"(Read.generation_caption(Read.card_generation card))]++
+ (match Model.card_priority face with
+ |Selvedge.Features.Domain.NoPriority=>[]
+ |priority=>[read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label priority)]
+ end)++
+ optional "labels" "标签" (String.concat "
+" (Model.card_labels face))++
+ optional "enrichment" "生成" (Read.generation_caption(Read.card_generation card))++
  (if String.eqb (Read.card_start_error card) "" then [] else
   [read_only parent "start-error" "启动错误"(Read.card_start_error card)])++
  map(fun file=>declared parent Roles.Button(secondary("preview/"++asset_id file)("Preview "++asset_name file)
-   (Input.ServiceInput(Services.OpenPreview file(part parent("preview/"++asset_id file))))))(Read.card_attachments card)++
- (match bind(Read.card_task card)(fun task=>find_task task snapshot)with
-  |Some entry=>[group_title (part parent "conversation") "关联对话";
-    Navigation.task_entry_tree_with
-      (fun task _=>Input.OpenCollectionConversation task (Collections.card_open_key "/main" id))
-      (State.location(State.navigation_state s))[] parent(TaskTree entry [])]
-  |None=>Collections.card_conversation (fun task=>Read.find_task task snapshot) parent card "" end)++
- [region parent "card-detail-actions" "卡片操作" Roles.Toolbar
-   (detail_action_nodes snapshot s(CardActions id)parent
-     (match configured with Some _=>["run"]|None=>[]end))])%list end.
+   (Input.ServiceInput(Services.OpenPreview file(part parent("preview/"++asset_id file))))))(Read.card_attachments card))%list end.
 Definition board_automation_description (automatic:bool) :=
  if automatic then "关闭后，正在运行的对话会继续。"
  else "启用后，符合条件的现有卡片会自动排队。".
@@ -393,7 +397,7 @@ Definition behavior s capacity layer :=
   |_,_=>dismissal end in
  LayerBehavior kind beside(State.layer_occurrence layer)(State.layer_initial_attention layer)
   (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel outside escape.
-Definition information_panel snapshot s kind parent occurrence query :=match kind with
+Definition information_panel snapshot s kind parent occurrence query feedback :=match kind with
 |State.TaskDetails task=>task_details snapshot s task parent
 |State.TaskContext task=>context_facts snapshot task parent
 |State.CardDetails card=>card_details snapshot s card parent occurrence query
@@ -402,7 +406,7 @@ Definition information_panel snapshot s kind parent occurrence query :=match kin
  |Some value=>Collections.workflow_instance_details snapshot parent value
  |None=>[information parent "instance-loading" Information.Status "正在读取实例…"] end
 |State.WorkflowHistory workflow=>Collections.workflow_history snapshot parent workflow
-|State.ArchivedWorkflowDefinitions=>Collections.archived_workflow_contents snapshot parent
+|State.ArchivedWorkflowDefinitions=>Collections.archived_workflow_contents snapshot s parent feedback
 |State.ConversationRelays=>Collections.relay_contents snapshot s parent
 |State.PropertySource e request=>
  match Observation.property_for_request snapshot s e request with
@@ -475,7 +479,8 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
      dialog_body parent [Navigation.task_navigation snapshot s]]
   |State.ObjectActionsPanel subject=>menu_nodes snapshot s subject(State.layer_occurrence layer)(State.layer_trigger layer)parent
   |State.CardDecisionPanel card decision=>card_choice_nodes snapshot s card decision(State.layer_occurrence layer)(State.layer_query layer)parent
-  |State.InformationPanel kind=>information_panel snapshot s kind parent (State.layer_occurrence layer) (State.layer_query layer)
+  |State.InformationPanel kind=>information_panel snapshot s kind parent (State.layer_occurrence layer)
+    (State.layer_query layer) (State.layer_feedback layer)
   |State.BoardSettingsPanel=>board_settings snapshot s parent
   |State.BoardFiltersPanel=>board_filters snapshot s(State.layer_occurrence layer)(State.layer_query layer)parent
   |State.ArchivedCardsPanel=>

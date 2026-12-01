@@ -88,11 +88,21 @@ Definition decode_visibility value:=match value with JString "automatic"=>Some S
 Definition encode_visit value:=JObject[("work",optional_id(fst value));("route",encode_route(snd value))].
 Definition decode_visit value:=work<-bind(field "work" value)decode_id;;route<-bind(field "route" value)decode_route;;Some(work,route).
 Definition encode_collection_return value :=
- let '(source,trigger):=value in JObject[("route",encode_route source);("trigger",JString trigger)].
+ let source := State.collection_route value in
+ JObject (("route",encode_route source)::match value with
+ |State.CollectionEntry _ trigger=>[("trigger",JString trigger)]
+ |State.CardDetailsEntry card card_trigger link_trigger query=>
+   [("trigger",JString link_trigger);("card",number card);
+    ("card_trigger",JString card_trigger);("query",JString query)]
+ end).
 Definition decode_collection_return value :=
  source<-bind(field "route" value)decode_route;;
  trigger<-string_field "trigger" value;;
- if collection_source source then Some(source,trigger) else None.
+ match field "card" value,source with
+ |None,_=>if collection_source source then Some(State.CollectionEntry source trigger) else None
+ |Some raw,Board=>card<-natural raw;;card_trigger<-string_field "card_trigger" value;;
+   query<-string_field "query" value;;Some(State.CardDetailsEntry card card_trigger trigger query)
+ |_,_=>None end.
 Definition encode_navigation value:=JObject[("location",encode_route(State.location value));
  ("work",optional_id(State.active_work value));("visits",JArray(map encode_visit(State.visits value)));
  ("visibility",encode_visibility(State.navigation_intent value));

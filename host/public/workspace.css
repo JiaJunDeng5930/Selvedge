@@ -817,6 +817,27 @@ main:has(> [data-page-region="board-stages"]) { overflow-y: auto !important; }
 dialog[data-semantic-key="card-details"] {
   container: board-card-details / inline-size;
 }
+[data-semantic-key="card-details"] > [data-surface-role="dialog-body"] {
+  gap: .4rem !important;
+}
+[data-semantic-key="card-detail-actions"] {
+  display: flex !important;
+  flex: none !important;
+  flex-flow: row wrap !important;
+  block-size: auto !important;
+  gap: .24rem .5rem !important;
+}
+@container board-card-details (max-width: 20rem) {
+  [data-semantic-key="card-details"] > [data-surface-role="dialog-body"]
+    > :is([data-semantic-key="stage"], [data-semantic-key="activity"], [data-semantic-key="priority"],
+          [data-semantic-key="identifier"], [data-semantic-key="support-status"]) {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    align-items: baseline !important;
+    gap: .3em .6em !important;
+    & > * { inline-size: auto !important; }
+  }
+}
 
 @container board-card-details (min-width: 20rem) {
   [data-semantic-key="card-details"] > [data-surface-role="dialog-body"]
@@ -1127,6 +1148,14 @@ dialog[data-semantic-key="card-details"] {
   display: contents !important;
   & > summary { display: none; }
   &::details-content { display: contents; content-visibility: visible; }
+}
+[data-semantic-key="workflow-restore-receipt"] {
+  padding: .3rem .5rem !important;
+  border: 1px solid var(--selvedge-border);
+  border-radius: .375rem;
+  background: var(--selvedge-inset) !important;
+  line-height: 1.4 !important;
+  overflow-wrap: anywhere;
 }
 @container workspace-browse (inline-size < 16rem) {
   :is([data-semantic-key="workflow-management"] > summary, [data-workflow-reading] [data-workflow-zoom="reading-actions"]) {

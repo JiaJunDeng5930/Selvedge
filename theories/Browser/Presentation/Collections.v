@@ -514,26 +514,43 @@ Definition workflow_instance_details snapshot parent value :=
     end) ++ links ++ results)%list.
 Definition workflow_section_key definition :=
  "workflow/" ++ show_natural (value_or 0%N (natural_field "workflow_id" definition)).
-Definition workflow_archive_action parent id archived :=
+Definition workflow_archive_action parent id (archived restoring : bool) :=
  match Selvedge.Programming.Schema.decode_command Selvedge.Kernel.Commands.command_specs
    (JObject [("op",JString "set_workflow_archived");("workflow_id",number id);("archived",JBool archived)]) with
  |None=>[]
  |Some command=>[declared parent Roles.Button
-   (secondary "workflow-archive-action" (if archived then "归档工作流" else "恢复工作流") (Input.RequestCommand command))]
+   (Control "workflow-archive-action"
+     (if restoring then "正在恢复…" else if archived then "归档工作流" else "恢复工作流")
+     Secondary (Input.RequestCommand command)
+     (if restoring then Busy "" else Available))]
  end.
 Definition workflow_history_action parent id :=
  declared parent Roles.Button (secondary "workflow-history" "运行记录"
    (Input.OpenInformation (State.WorkflowHistory id) (part parent "workflow-history"))).
-Definition archived_workflow_contents snapshot parent :=
- match rev (filter workflow_archived (workflow_list "workflows" snapshot)) with
- |[]=>[information parent "empty" Information.Status "没有已归档的工作流。"]
- |definitions=>map (fun graph=>
+Definition archived_workflow_contents snapshot s parent feedback :=
+ let definitions := workflow_list "workflows" snapshot in
+ let receipt:=match feedback with
+ |None=>[]
+ |Some result=>match natural_field "restored_workflow" result with
+  |Some restored=>match find (fun graph=>value_or false
+      (option_map (N.eqb restored) (natural_field "workflow_id" graph))) definitions with
+   |Some graph=>[information parent "workflow-restore-receipt" Information.Status
+      ("已恢复「" ++ workflow_field "name" graph ++ "」。可在活动工作流中选择。")%string]
+   |None=>[]end
+  |None=>[Node (part parent "workflow-restore-error") "workflow-restore-error" "" Roles.Alert
+    (ReadOnly (Codec.diagnostic_message result)) []]end
+ end in
+ let row graph :=
    let key:=part parent (workflow_section_key graph) in
    let id:=value_or 0%N (natural_field "workflow_id" graph) in
    region parent (workflow_section_key graph) (workflow_field "name" graph) Roles.Section
      (group_title key (workflow_field "name" graph) ::
-       workflow_history_action key id :: workflow_archive_action key id false)) definitions
- end.
+       workflow_history_action key id :: workflow_archive_action key id false (State.pending_workflow_restore id s)) in
+ (receipt ++ match rev (filter (fun graph=>workflow_archived graph ||
+   value_or false (option_map (fun id=>State.pending_workflow_restore id s) (natural_field "workflow_id" graph))) definitions) with
+ |[]=>[information parent "empty" Information.Status "没有已归档的工作流。"]
+ |archived=>map row archived
+ end)%list.
 Definition workflow_controls parent definition :=
  let id := value_or 0%N (natural_field "workflow_id" definition) in
  let section := workflow_section_key definition in
@@ -543,7 +560,7 @@ Definition workflow_controls parent definition :=
      (Input.OpenEditor (Identity.WorkflowDefinition (Some id) None) (part key "edit-workflow")));
    declared key Roles.PrimaryButton (primary "start-workflow" "启动工作流"
      (Input.OpenEditor (Identity.WorkflowStart id) (part key "start-workflow")));
-   workflow_history_action key id] ++ workflow_archive_action key id true)%list).
+   workflow_history_action key id] ++ workflow_archive_action key id true false)%list).
 Definition workflow_relationships snapshot parent definition :=
  let key := part parent "workflow-relationships" in
  let links := workflow_list "connections" definition in

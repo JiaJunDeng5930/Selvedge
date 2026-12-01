@@ -59,8 +59,8 @@ Inductive input :=
 | ReturnToHistorySearch | FocusHistoryQuery(target:string)
 | OpenCollectionConversation(task:N)(trigger:string)
 | ReturnToCollection
-| RestoreCollection(source:route)(trigger:string)
-| ReopenCollectionConversation(source:route)(task:N)(trigger:string)
+| RestoreCollection(origin:State.collection_origin)
+| ReopenCollectionConversation(origin:State.collection_origin)(task:N)
 | OpenConversationLink(task:N) | OpenVoiceSupport
 | ReadTimeline(task generation:N)(intent:State.reading_intent)
 | FollowLatest(task:N) | SetDisclosure(task group occurrence:N)(expanded:bool)

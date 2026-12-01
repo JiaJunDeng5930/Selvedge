@@ -267,12 +267,12 @@ Definition conversation_return_controls s view parent :=
  match view with
  |SideTask _=>[]
  |PrimaryTask _=>match State.search_return(SessionNavigation.search_state s),
-    State.collection_return(State.navigation_state s) with
+    option_map State.collection_route (State.collection_return(State.navigation_state s)) with
   |Some _,_=>[declared parent Roles.Button
       (secondary "return-to-search" "返回搜索结果" Input.ReturnToHistorySearch)]
-  |None,Some(ProjectHome _,_)=>[declared parent Roles.Button
+  |None,Some(ProjectHome _)=>[declared parent Roles.Button
       (secondary "return-to-collection" "返回项目" Input.ReturnToCollection)]
-  |None,Some(Board,_)=>[declared parent Roles.Button
+  |None,Some Board=>[declared parent Roles.Button
       (secondary "return-to-collection" "返回看板" Input.ReturnToCollection)]
   |_,_=>[]end end.
 Definition task_title_region snapshot task parent : node Input.input :=
