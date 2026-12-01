@@ -450,7 +450,7 @@ Definition purpose_icon purpose := let purpose:=C.action_purpose purpose in matc
  |C.Connect true _=>Some "spinner"|_=>None end.
 Definition icon_only purpose area := let purpose:=C.action_purpose purpose in match purpose,area with
  |C.WorkCreation,DialogArea|C.WorkCreation,DialogActionsArea|C.WorkCreation,TouchNavigationArea|C.WorkCreation,MenuArea
- |C.Dismiss,DialogActionsArea=>false
+ |C.Dismiss,DialogActionsArea|C.OpenPanel "filter-funnel" _ _,BoardViewArea=>false
  |C.WorkCreation,_|C.EditItem,NavigationArea|C.EditItem,TouchNavigationArea
  |C.ForkTask,PageArea|C.ForkTask,DialogArea
  |C.MessageSubmission,ComposerArea|C.Dismiss,_|C.MoreActions _,_|C.Latest,_|C.ToggleNavigation _,_

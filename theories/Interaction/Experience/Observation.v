@@ -269,11 +269,11 @@ Definition information_of snapshot {e}(subject:Model.subject e)(value:Fields.obs
     if ModelSelection.permitted_profile profile effort then
     match subject_declaration subject with
     |Fields.ReasoningEffort=>present(Model.TextValue effort)
-    |_=>PresentInformation(SummaryValue subject(NamedChoice label "Model"))
+    |_=>PresentInformation(SummaryValue subject(NamedChoice label "模型"))
       (related_summary(e:=e)Fields.ReasoningEffort(Model.TextValue effort))end
     else match subject_declaration subject with
       |Fields.ReasoningEffort=>RequiredAbsence "Choose an allowed reasoning effort"
-      |_=>present(NamedChoice label "Model")end end
+      |_=>present(NamedChoice label "模型")end end
  |Fields.WorkspaceValue workspace=>workspace_information subject workspace false
  |Fields.ContextValue(Context.ContextUnavailable reason)_=>UnavailableInformation reason
  |Fields.ContextValue(Context.ProspectiveContext _ project workspace sandbox approval _)_=>

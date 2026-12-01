@@ -100,8 +100,8 @@ test('closing a completed workflow returns focus to the same card in its new lan
   await instance.waitFor();
   fixture.finish(work.index, { text: 'Reviewed the acceptance notes.' });
   await instance.getByText('已完成', { exact: true }).first().waitFor();
-  await instance.getByRole('button', { name: 'Close panel', exact: true }).click();
-  await details.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await instance.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await details.getByRole('button', { name: '关闭面板', exact: true }).click();
   await card.and(page.locator(':focus')).waitFor();
   assert.equal(await card.evaluate(button => button.closest('[data-board-stage]').dataset.boardStage), 'done');
   await board.getByRole('status').filter({ hasText: /工作流已完成，卡片当前位于「已完成」/ }).waitFor();
@@ -221,7 +221,7 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   await conversation.waitFor();
   assert.equal(await conversation.locator('h1,h2,h3').first().innerText(), taskTitle);
   await conversation.getByRole('button', { name: /关闭|Close/ }).first().click();
-  await instance.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await instance.getByRole('button', { name: '关闭面板', exact: true }).click();
 
   fixture.finish(first.index, { text: 'Implementation version one' });
   let review = await requestFor(fixture, 'Implementation version one');
@@ -267,8 +267,8 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   await history.getByRole('button', { name: `实例 #${instance_id} · 已完成`, exact: true }).click();
   await instance.getByText('review → finish', { exact: true }).waitFor();
   await instance.getByText('parallel → finish', { exact: true }).waitFor();
-  await instance.getByRole('button', { name: 'Close panel', exact: true }).click();
-  await history.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await instance.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await history.getByRole('button', { name: '关闭面板', exact: true }).click();
 
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -663,7 +663,7 @@ test('workflows can be authored and started in place from the browser', { timeou
   await receipt.click();
   assert.ok(Math.abs(await receipt.evaluate(el => el.getBoundingClientRect().top) - receiptTop) <= 1);
   assert.equal(await firstRun.getByText(first, { exact: true }).innerText(), first);
-  await firstRun.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await firstRun.getByRole('button', { name: '关闭面板', exact: true }).click();
   assert.equal(await graph.getByRole('button', { name: /^实例 #/ }).count(), 0);
   const workflow_id = (await command({ op: 'list_workflows' })).definitions.find(entry => entry.name === 'Browser workflow').workflow_id;
   const later = 'Second run with a different input';
@@ -676,7 +676,7 @@ test('workflows can be authored and started in place from the browser', { timeou
   const laterRow = history.getByRole('button', { name: /^实例 #\d+ · 已完成$/ }).filter({ hasText: later });
   await laterRow.click();
   await page.getByRole('dialog', { name: /^实例 #\d+$/ })
-    .getByRole('button', { name: 'Close panel', exact: true }).click();
+    .getByRole('button', { name: '关闭面板', exact: true }).click();
   const row = history.getByRole('button', { name: /^实例 #\d+ · 已完成$/ }).filter({ hasText: first.replace('\n', ' ') });
   assert.match(await row.locator('time').getAttribute('datetime'), /^\d{4}-\d{2}-\d{2}T/);
   await row.getByText(first, { exact: true }).waitFor();
@@ -685,8 +685,8 @@ test('workflows can be authored and started in place from the browser', { timeou
   await row.getByText('入口 · start', { exact: true }).click();
   await receipt.click();
   assert.equal(await firstRun.getByText(first, { exact: true }).innerText(), first);
-  await firstRun.getByRole('button', { name: 'Close panel', exact: true }).click();
-  await history.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await firstRun.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await history.getByRole('button', { name: '关闭面板', exact: true }).click();
   assert.equal(await transform(), beforeHistory);
   await page.setViewportSize({ width: 1440, height: 900 });
 

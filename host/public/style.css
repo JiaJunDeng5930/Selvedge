@@ -1400,11 +1400,11 @@ main:has(> [data-page-region="creation-introduction"]) {
     justify-self: start !important;
     inset-inline: calc(0px - var(--layer-clearance)) auto !important;
   }
-}
-@media (min-height: 640px) and (min-width: 601px) {
   :where(#surface:has(main > [data-page-region="creation-introduction"]))
     [data-composer-menu][data-semantic-key="model-picker"]:not([data-anchor-available="false"]) {
     position-area: bottom span-right !important;
+    align-self: start !important;
+    inset-block: calc(var(--layer-gap) - var(--layer-clearance)) auto !important;
   }
 }
 [data-composer-menu]:is([data-semantic-key="creation-environment"], [data-semantic-key="project-selection"],

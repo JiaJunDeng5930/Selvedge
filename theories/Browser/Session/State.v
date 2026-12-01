@@ -16,6 +16,14 @@ From Selvedge.Interaction.Submission Require Import Draft.
 Import ListNotations.
 Open Scope string_scope.
 Definition public_command := command_value command_specs.
+Definition voice_support_label := "语音入口申请"%string.
+Definition voice_support_labels labels := existsb (String.eqb voice_support_label) labels.
+Definition voice_support_draft draft :=
+ match Draft.contents draft with
+ |Draft.CardBody (Identity.BoardCard None) _ card _ _ _ =>
+   voice_support_labels (Selvedge.Features.Domain.draft_labels card)
+ |_=>false
+ end.
 
 Inductive information_panel := TaskDetails (task : N) | CardDetails (card : N)
 | WorkflowInstanceDetails (instance : N)
@@ -99,7 +107,7 @@ Record search := Search {
 }.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
 Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
-Record board_save_receipt := BoardSaveReceipt { saved_card:N; board_save_visit:N }.
+Record board_save_receipt := BoardSaveReceipt { saved_card:N; board_save_visit:N; saved_card_created:bool }.
 Record authoring := Authoring {
   drafts : list draft;
   next : N;

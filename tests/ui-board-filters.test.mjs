@@ -17,6 +17,28 @@ async function assertConversationActivity(card, caption) {
   assert.ok(statusId && (await action.getAttribute('aria-describedby'))?.split(/\s+/).includes(statusId));
 }
 
+test('the large-type board opens views and filters without scrolling the toolbar sideways', async t => {
+  const { page, command } = await browserFixture(t);
+  await command({ op: 'create_card', title: 'Read the board in large type' });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  await board.getByRole('heading', { name: '卡片看板', exact: true }).waitFor();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const views = board.getByRole('combobox', { name: '看板视图', exact: true });
+  const filters = board.getByRole('button', { name: '筛选卡片', exact: true });
+  await views.waitFor();
+  assert.equal(await filters.evaluate(button => {
+    const box = button.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button;
+  }), true);
+  await views.selectOption('working');
+  await board.getByText('没有正在执行的卡片', { exact: true }).waitFor();
+  await filters.click();
+  const dialog = page.getByRole('dialog', { name: '筛选卡片', exact: true });
+  await dialog.waitFor();
+});
+
 test('board filters provide a compact keyboard-searchable assignee list', async t => {
   const fixture = await browserFixture(t);
   const { page } = fixture;

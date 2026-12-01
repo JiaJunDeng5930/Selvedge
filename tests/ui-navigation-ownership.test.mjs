@@ -209,6 +209,43 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
 
 });
 
+test('opening the touch drawer from an old search hit reveals whole conversation rows', { timeout: 30000 }, async t => {
+  const { browser, running, command } = await browserFixture(t);
+  const query = 'drawer search acceptance';
+  const { task_id } = await command({ op: 'create', profile: 'demo', message: `Conversation before ${query}` });
+  for (let index = 1; index <= 16; index++) {
+    await command({ op: 'create', profile: 'demo', message: `Newer conversation row ${index}` });
+  }
+  const context = await browser.newContext({ viewport: { width: 420, height: 720 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => document.documentElement.style.setProperty('font-size', '200%', 'important'), { once: true });
+  });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '全局导航', exact: true }).tap();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).tap();
+  const main = page.getByRole('main');
+  await main.getByRole('searchbox').fill(query);
+  await main.getByRole('button', { name: '搜索', exact: true }).tap();
+  await main.getByRole('button', { name: /用户$/ }).first().tap();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).tap();
+  const drawer = page.getByRole('dialog', { name: '对话', exact: true });
+  const selected = drawer.locator(`[data-task-id="${task_id}"] > [data-task-tree-row]`);
+  await selected.waitFor();
+  await page.waitForFunction(key => {
+    const row = [...document.querySelectorAll('[data-task-tree-row]')].find(node => node.dataset.key === key);
+    const list = row?.closest('[data-workspace-navigation="collection"]');
+    if (!list || list.scrollTop <= 0) return false;
+    const port = list.getBoundingClientRect();
+    const selection = row.getBoundingClientRect();
+    if (selection.top < port.top - 1 || selection.bottom > port.bottom + 1) return false;
+    return ![...list.querySelectorAll('[data-task-tree-row]')].some(entry => {
+      const bounds = entry.getBoundingClientRect();
+      return bounds.top < port.top - 1 && bounds.bottom > port.top + 1;
+    });
+  }, await selected.getAttribute('data-key'));
+});
+
 test('collapsed desktop navigation can search and start a conversation with the keyboard', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile } = fixture;

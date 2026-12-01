@@ -97,7 +97,7 @@ test('a long selected project stays within its creation button and leaves the en
 test('an explicit send shows the captured new message in a temporary conversation before the command receipt', { timeout: 90_000 }, async t => {
   const fixture = await browserFixture(t);
   const { page } = fixture;
-  const model = page.getByRole('button', { name: /^Model:/ });
+  const model = page.getByRole('button', { name: /^模型:/ });
   if (!(await model.getAttribute('aria-label')).includes('interactive-fixture')) {
     await model.click();
     const picker = page.getByRole('dialog', { name: '模型', exact: true });

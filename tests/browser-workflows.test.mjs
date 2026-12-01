@@ -388,7 +388,7 @@ test('task graph setup creates its conversations in scope and routes replies', {
   async function createEndpoint(message) {
     await newConversation.click();
     await returnToGraph.waitFor();
-    const model = page.getByRole('button', { name: /^Model:/ });
+    const model = page.getByRole('button', { name: /^模型:/ });
     if (!(await model.getAttribute('aria-label')).includes('echo')) {
       await model.click();
       const picker = page.getByRole('dialog', { name: '模型', exact: true });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { browserFixture } from './fixtures/browser.mjs';
 
 test('the voice help opens the same conversation and leaves the guidance available', async t => {
-  const { page, running, command } = await browserFixture(t);
+  const { page, browser, running, command } = await browserFixture(t);
   const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
   const { task } = await command({ op: 'read', task_id });
   await page.addInitScript(() => {
@@ -41,13 +41,35 @@ test('the voice help opens the same conversation and leaves the guidance availab
   const supportPopup = help.waitForEvent('popup');
   await help.getByRole('link', { name: '在看板申请语音入口', exact: true }).click();
   const support = await supportPopup;
-  const request = support.getByRole('dialog', { name: '新建卡片', exact: true });
+  const request = support.getByRole('dialog', { name: '申请语音入口', exact: true });
   await request.getByRole('textbox', { name: '标题', exact: true }).waitFor();
   assert.equal(await request.getByRole('textbox', { name: '标题', exact: true }).inputValue(), '申请语音入口');
   assert.equal(new URL(support.url()).origin, new URL(help.url()).origin);
-  await request.getByRole('button', { name: '创建卡片', exact: true }).click();
-  await support.getByRole('main').getByRole('article', { name: '申请语音入口', exact: true }).waitFor();
+  await request.getByRole('button', { name: '提交申请', exact: true }).click();
+  const board = support.getByRole('main');
+  const receipt = board.getByRole('status').filter({ hasText: '语音入口申请已提交。' });
+  await receipt.waitFor();
+  const identifier = (await board.getByText(/^申请编号 SV-\d+$/).textContent()).match(/SV-\d+/)?.[0];
+  assert.ok(identifier, 'The receipt identifies this request for later lookup');
+  await board.getByRole('button', { name: '查看语音入口申请', exact: true }).click();
+  const details = support.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText(/打开卡片详情查看维护者在描述中填写的回复/).waitFor();
+  const response = '维护者已在这里回复申请。';
+  await details.getByRole('button', { name: '编辑卡片', exact: true }).click();
+  const editor = support.getByRole('dialog', { name: '编辑卡片', exact: true });
+  await editor.getByRole('textbox', { name: '描述', exact: true }).fill(response);
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
   await support.close();
+  const revisit = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await revisit.goto(running.url);
+  await revisit.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const reopenedBoard = revisit.getByRole('main');
+  await reopenedBoard.getByRole('searchbox', { name: '搜索卡片', exact: true }).fill(identifier);
+  await reopenedBoard.getByRole('article', { name: '申请语音入口', exact: true })
+    .getByRole('button', { name: '打开 申请语音入口', exact: true }).click();
+  await revisit.getByRole('dialog', { name: '卡片详情', exact: true }).getByText(response, { exact: true }).waitFor();
+  await revisit.close();
   assert.match(await help.locator('code').textContent(),
     new RegExp(`ssh -N -L 127\\.0\\.0\\.1:${port}:127\\.0\\.0\\.1:${port} `));
   const entry = help.waitForEvent('popup');

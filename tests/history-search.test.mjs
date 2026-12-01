@@ -392,6 +392,42 @@ test('Returning from a search hit restores its filtered results page and reading
   assert.equal(await main.evaluate(node => node.scrollTop), 0);
 });
 
+test('returning to a search result keeps its title readable below the large-type query summary', { timeout: 30000 }, async t => {
+  const { browser, running, command } = await browserFixture(t);
+  const keyword = 'walkthroughlanding';
+  for (let index = 1; index <= 8; index++) {
+    await command({ op: 'create', profile: 'demo', message: `${keyword} result heading ${index}` });
+  }
+  const context = await browser.newContext({ viewport: { width: 420, height: 720 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => document.documentElement.style.setProperty('font-size', '200%', 'important'), { once: true });
+  });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '全局导航', exact: true }).tap();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).tap();
+  const main = page.getByRole('main');
+  await main.getByRole('searchbox').fill(keyword);
+  await main.getByRole('button', { name: '搜索', exact: true }).tap();
+  const result = main.locator('[data-semantic-key="result"]').nth(1);
+  const hit = result.getByRole('button', { name: /用户$/ }).first();
+  await hit.waitFor();
+  await result.evaluate(card => {
+    const main = card.closest('main');
+    const summary = main.querySelector('[data-semantic-key="history-query-summary"]');
+    main.scrollTop += card.firstElementChild.getBoundingClientRect().top -
+      main.getBoundingClientRect().top - summary.getBoundingClientRect().height + 25;
+  });
+  await hit.tap();
+  await main.getByRole('button', { name: '返回搜索结果', exact: true }).tap();
+  await hit.and(page.locator(':focus')).waitFor();
+  const visibleTitle = await result.evaluate(card => {
+    const summary = card.closest('main').querySelector('[data-semantic-key="history-query-summary"]');
+    return card.firstElementChild.getBoundingClientRect().top >= summary.getBoundingClientRect().bottom - 1;
+  });
+  assert.equal(visibleTitle, true);
+});
+
 test('A search result opens and highlights a deep visible match while later replies render', { timeout: 60000 }, async t => {
   const title = 'Conversation reading fixture';
   const fixture = await browserFixture(t, { taskTitle: () => title });

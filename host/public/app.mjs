@@ -10,7 +10,7 @@ import { AudioRuntime } from './audio.mjs';
 import { copyText } from './clipboard.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
-import { createEditorRepairPlacement, createLayoutRevealer, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
+import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
 import { PresentationMotion } from './presentation-motion.mjs';
 import { ToolActivity } from './tool-activity.mjs';
 import { safeHref, scheduleDisplay, cancelDisplay } from './markdown.mjs';
@@ -542,6 +542,7 @@ function retryFocus() {
   if (!target) return;
   pendingFocus = null;
   revealAndFocus(target);
+  exposeSearchResultTitle(target);
 }
 function refreshClock() {
   // DEFENSE: Background tabs can still run throttled intervals, and their hidden UI should refresh when visible again.

@@ -7,7 +7,7 @@ From Selvedge.Features Require Domain BoardFilter.
 From Selvedge.Interaction Require CardDecisions.
 From Selvedge.Interaction Require World.
 From Selvedge.Interaction.Experience Require Read.
-From Selvedge.Interaction.Submission Require GraphAuthoring.
+From Selvedge.Interaction.Submission Require Fields GraphAuthoring.
 From Selvedge.Interaction.Interactive Require Presentation.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity.
@@ -156,22 +156,35 @@ Definition card_node snapshot s board_parent targets :=
        [information key "card/activity" Information.Description card_activity]) ++
      card_conversation (fun task=>bind (task_at task) Read.observe_task_summary) key value(snd activity))%list.
 Definition board_group {A} parent key grouping (children:list(node A)):=Node(part parent key)key ""Roles.Toolbar(BoardGroup grouping)children.
+Definition voice_support_card card := State.voice_support_labels (Read.card_labels card).
+Definition voice_support_information {A} parent card : list (node A) :=
+ [information parent "voice-support-identifier" Information.FieldLabel ("申请编号 "++Read.card_identifier card);
+  information parent "voice-support-follow-up" Information.Description
+    "以后在「卡片看板」搜索申请编号，打开卡片详情查看维护者在描述中填写的回复。"].
 Definition board_toolbar snapshot s parent (empty_working:bool) :=
  let selection:=State.board_selection s in
+ let selected:=BoardFilter.tab_name(BoardFilter.filter_tab selection) in
  let tab key label:=Node(part parent("view/"++key))(if String.eqb key "working" then "board/working" else "board/view")label Roles.Button
-   (Choice SingleChoice(String.eqb key(BoardFilter.tab_name(BoardFilter.filter_tab selection)))""
+   (Choice SingleChoice(String.eqb key selected)""
      (secondary("view/"++key)label(Input.BoardTab key)))[] in
  let working:="关联任务执行中"++(if empty_working then "" else
    match bind(State.now s)(count_working snapshot selection)with
    |Some count=>" · "++show_natural count
    |None=>""end) in
+ let views:=[("all","全部卡片");("assigned","分配给我");("unassigned","未分配");("working",working)] in
+ let filter_key:=part parent "filters" in
+ let filters:=Node filter_key "filters" "筛选卡片" Roles.Button
+   (Activate (secondary "filters" "筛选卡片" (Input.OpenBoard State.BoardFilters filter_key)))
+   [information filter_key "label" Information.OptionLabel "筛选"] in
  [board_group parent "search-area" SearchArea
    [Node(part parent "search")"board-search" "搜索卡片"Roles.Field
      (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[]];
   board_group parent "view-choices" ViewChoices
-   [tab "all" "全部卡片";tab "assigned" "分配给我";tab "unassigned" "未分配";
-    tab "working" working;
-    declared parent Roles.Button(secondary "filters" "筛选卡片"(Input.OpenBoard State.BoardFilters(part parent "filters")))];
+   (map (fun '(key,label)=>tab key label) views ++
+    [Node (part parent "board-view-picker") "board-view-picker" "看板视图" Roles.Field
+      (ConfigurationField false selected (Some(map (fun '(key,label)=>Fields.ChoiceValue key label) views)) true
+        (fun value=>option_map Input.BoardTab(as_string value))) [];
+     filters]);
   board_group parent "secondary-actions" SecondaryActions
    [declared parent Roles.Button(secondary "settings" "看板设置"(Input.OpenBoard State.BoardSettings(part parent "settings")));
     Node(part parent "archive-destination")"board/archive" "归档卡片"Roles.Section
@@ -185,21 +198,27 @@ Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :
    |Some card=>
      let key:=part parent "board-save-receipt" in
      let archived:=Read.card_archived card in
+     let support:=voice_support_card card && negb archived in
      let completed:=match Read.ticket_instance snapshot id with
        |Some instance=>String.eqb (text "state" instance) "completed"
        |None=>false end in
      let stage:=BoardDomain.stage_label(Read.card_stage card) in
-     let caption:="「"++Read.card_title card++"」"++
+     let caption:=if support then
+       (if State.saved_card_created receipt then "语音入口申请已提交。" else "语音入口申请已更新。") else
+       "「"++Read.card_title card++"」"++
        (if archived then "已归档。" else if completed then "工作流已完成，卡片当前位于「"++stage++"」。"
         else "已保存。") in
      let excluded:=value_or false (option_map (fun rows=>negb(existsb (fun row=>N.eqb id(Read.card_id row)) rows)) cards) in
      [region parent "board-save-receipt" "" Roles.Section
-       (information key "board-save-status" Information.Status
-         (caption++if excluded && negb archived then "当前筛选未显示这张卡片。" else "") ::
-        if archived then [declared key Roles.Button(secondary "open-archive" "查看归档卡片"
+       ([information key "board-save-status" Information.Status
+         (caption++if excluded && negb archived then "当前筛选未显示这张卡片。" else "")] ++
+        (if support then voice_support_information key card else []) ++
+        (if archived then [declared key Roles.Button(secondary "open-archive" "查看归档卡片"
           (Input.OpenBoard State.ArchivedCards(part key "open-archive")))]
+        else if support then [declared key Roles.Button(secondary "open-support-request" "查看语音入口申请"
+          (Input.OpenInformation(State.CardDetails id)(part key "open-support-request")))]
         else if excluded then [declared key Roles.Button(secondary "view-saved-card" "查看已保存的卡片"
-          (Input.OpenInformation(State.CardDetails id)(part key "view-saved-card")))] else [])]
+          (Input.OpenInformation(State.CardDetails id)(part key "view-saved-card")))] else []))]
    |None=>[]end
  else []
  |None=>[]end.

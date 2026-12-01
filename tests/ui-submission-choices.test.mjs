@@ -44,7 +44,7 @@ test('the Task model picker switches between its model list and effort control a
 
   await page.reload();
   await page.getByRole('navigation', { name: 'Global navigation', exact: true }).waitFor();
-  const trigger = page.getByRole('button', { name: /^Model:/ });
+  const trigger = page.getByRole('button', { name: /^模型:/ });
   const picker = page.getByRole('dialog', { name: '模型', exact: true });
   const draft = page.getByRole('combobox', { name: 'Task', exact: true });
   await draft.fill('Keep this draft while choosing a model.');

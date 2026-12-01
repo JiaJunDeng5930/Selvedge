@@ -35,7 +35,11 @@ Definition editor_title e := match e with
 |WorkName None=>"新建工作组"|WorkName(Some _) =>"重命名工作组"
 |TitlePrompts ConversationTitles=>Settings.conversation_titles_label
 |TitlePrompts BoardTitles=>"卡片提示词" end.
-Definition submit_label snapshot draft e :=match Draft.contents draft with
+Definition editor_title_for draft e :=
+ if Session.voice_support_draft draft then "申请语音入口" else editor_title e.
+Definition submit_label snapshot draft e :=
+ if Session.voice_support_draft draft then "提交申请" else
+ match Draft.contents draft with
 |Draft.MessageBody _ _ Fields.Steer=>
  if Observe.delivery_responding(Observe.delivery_task snapshot e)
  then Observe.delivery_label Fields.Steer else "发送"
@@ -320,7 +324,7 @@ Definition composer_view snapshot (s:Session.state) e parent :=
 (** Product sections reference the shared parameter declaration; they do not
     repeat field types, codecs, validation or assignments. *)
 Definition execution_section :=("Execution context",Parameters.context_fields).
-Definition model_section :=("Model",Parameters.model_fields).
+Definition model_section :=("模型",Parameters.model_fields).
 Definition editor_sections e :=match e with
 |NewTask _=>[("Message",[Fields.MessageText]);model_section;execution_section;("Workspace",[Fields.TaskEnvironment])]
 |Message _=>[("Message",[Fields.MessageText;Fields.DeliveryIntent]);model_section;
@@ -583,7 +587,11 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  |WorkflowStart _,Draft.Rejected _ diagnostic=>
    if busy then None else Some(value_or (Codec.diagnostic_message diagnostic) (string_field "message" diagnostic))
  |_,_=>draft_feedback draft end in
- let body : list (node Input.input) := (reconnect_notice s parent "editor-reconnect" ++ title_prompt_help e parent ++
+ let guidance := if Session.voice_support_draft draft then
+   [information parent "voice-support-guidance" Information.Description
+     "提交后会生成申请编号。请在卡片看板按编号查阅申请和维护者更新。"]
+   else [] in
+ let body : list (node Input.input) := (reconnect_notice s parent "editor-reconnect" ++ title_prompt_help e parent ++ guidance ++
    fields ++
    assessment_feedback ++
    Composer.action_feedback parent unit feedback)%list in
@@ -593,8 +601,9 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  let capture : list (node Input.input) :=match e with
    |Card None=>field_nodes snapshot s e parent [Fields.ContinueCapture]
    |_=>[]end in
- [dialog_header parent (context ++ [title parent(editor_title e)]);
-  Node parent "editor"(editor_title e)Roles.Section(ActionUnit e unit)
+ let caption := editor_title_for draft e in
+ [dialog_header parent (context ++ [title parent caption]);
+  Node parent "editor" caption Roles.Section(ActionUnit e unit)
    (dialog_body parent body::
     [dialog_actions parent
       (reason ++ status ++

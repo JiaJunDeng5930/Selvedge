@@ -218,19 +218,21 @@ Definition decode_stream_observation namespace source:=
 Definition apply_stream_observation event state:=match event with
  |Some event=>let '(streams,_) :=Streams.step Streams.browser_configuration event(SS.stream_state state)in Authoring.keep(SS.with_streams streams state)
  |None=>Authoring.fail state "The stream observation is not valid."end.
-Definition open_new_card snapshot title stage trigger state :=
+Definition open_new_card snapshot contents trigger state :=
  let owner:=Identity.Card None in
  let discarded:=Authoring.discard_editor owner state in
  let state:=Authoring.result_state discarded in
- let draft:=Draft.Draft(SS.next_layer state)(Draft.new_card (Identity.BoardCard None) title stage None)Draft.Editing "" None in
+ let draft:=Draft.Draft(SS.next_layer state)contents Draft.Editing "" None in
  Authoring.append discarded(Authoring.adopt_navigation snapshot
    (Navigation.edit_object snapshot owner trigger(SS.save_draft draft state))).
 Definition core namespace snapshot lagged input state:Authoring.result:=match input with
-|Input.NewCard stage trigger=>open_new_card snapshot "" stage trigger state
+|Input.NewCard stage trigger=>open_new_card snapshot (Draft.new_card (Identity.BoardCard None) "" stage None) trigger state
 |Input.OpenVoiceSupport=>
  let visited:=Navigation.visit snapshot NavigationIdentity.Board state in
  let current:=Authoring.result_state (Authoring.adopt_navigation snapshot visited) in
- open_new_card snapshot "申请语音入口" Selvedge.Features.Domain.Backlog
+ let request:=Selvedge.Features.Domain.CardDraft "申请语音入口" "" Selvedge.Features.Domain.Backlog
+   Selvedge.Features.Domain.NoPriority Selvedge.Features.Domain.Unassigned None [SS.voice_support_label] [] in
+ open_new_card snapshot (Draft.CardBody (Identity.BoardCard None) 0 request false "" false)
    (NavigationIdentity.key_part "/main" "card/new") current
 |Input.BeginTask project=>begin_task snapshot project state
 |Input.BeginVoiceNew owner=>begin_new_voice snapshot owner state

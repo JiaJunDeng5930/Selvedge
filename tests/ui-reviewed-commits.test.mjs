@@ -127,7 +127,7 @@ test('conversation and board controls distinguish same-name configurations and e
   assert.ok(fixed?.key);
   assert.ok(adaptive?.key);
   await page.reload();
-  await page.getByRole('button', { name: /^Model:/ }).click();
+  await page.getByRole('button', { name: /^模型:/ }).click();
   const picker = page.getByRole('dialog', { name: '模型', exact: true });
   const summary = picker.getByRole('button', { name: /^选择模型 ·/ });
   const ordinaryModel = picker.getByRole('menuitemradio', { name: 'image-fixture', exact: true });

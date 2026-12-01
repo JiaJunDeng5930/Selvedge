@@ -378,7 +378,8 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
      let id:=match existing with Some card=>Some card|None=>natural_field "card_id" reply end in
      match id with
       |Some card=>SS.with_authoring(set SS.last_board_save
-        (fun _=>Some(SS.BoardSaveReceipt card navigation))(SS.authoring_state state))state
+        (fun _=>Some(SS.BoardSaveReceipt card navigation (match existing with None=>true|Some _=>false end)))
+        (SS.authoring_state state))state
       |None=>state end
    |_,_=>state end
   else state in

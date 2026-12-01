@@ -208,9 +208,11 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
      [Node (part parent destination) "workflow-entrances" caption Roles.Section ContentDisclosure
        (Node (part parent "workflow-entrance-search") "workflow-entrance-search" "搜索工作流名称或入口" Roles.Field
           (SearchChoices query (fun value=>option_map (Input.ActivitySearch occurrence) (as_string value))) [] :: body)] end in
+ let support:=Collections.voice_support_card card && negb (Read.card_archived card) in
  ([read_only parent "title" "标题"(Model.card_title face);
    read_only parent "description" "描述"(Model.card_description face);
    read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label(Read.card_stage card))]++
+ (if support then Collections.voice_support_information parent card else [])++
  (match State.card_change_obstruction id s with
  |Some reason=>[information parent "card-change-status" Information.Status reason]|None=>[]end)++
  workflow++launch++choices++
@@ -218,9 +220,9 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
  |Some instance=>[Collections.workflow_instance_summary parent instance]|None=>[] end)++
  (match Read.ticket_instance snapshot id with None=>[read_only parent "activity" "执行"(Model.card_status face)]|Some _=>[]end)++
  [read_only parent "project" "项目"(Model.card_project face);
-  read_only parent "owner" "负责人"(Model.card_owner face);
-  read_only parent "identifier" "卡片编号"(Read.card_identifier card);
-  read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label(Model.card_priority face));
+  read_only parent "owner" "负责人"(Model.card_owner face)]++
+ (if support then [] else [read_only parent "identifier" "卡片编号"(Read.card_identifier card)])++
+ [read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label(Model.card_priority face));
   read_only parent "labels" "标签"(String.concat "
 "(Model.card_labels face));
   read_only parent "enrichment" "生成"(Read.generation_caption(Read.card_generation card))]++
@@ -424,8 +426,8 @@ Definition side_content snapshot s task parent hide_details :=
   dialog_body parent
    (side_source snapshot task parent++[side_actions snapshot s task parent hide_details]++
     Pages.conversation_page snapshot s(SideTask task)parent)].
-Definition panel_title panel := match panel with
- |State.EditorPanel owner=>Editors.editor_title owner
+Definition panel_title s panel := match panel with
+ |State.EditorPanel owner=>Editors.editor_title_for (State.current_draft s owner) owner
  |State.SideConversationPanel _=>"Side conversation"
  |State.NavigationPanel GlobalMenu=>"全局导航"
  |State.NavigationPanel WorkOverview=>Navigation.conversation_scope_label|State.NavigationPanel TasksDrawer=>"Task tree"
@@ -444,7 +446,7 @@ Definition panel_title panel := match panel with
  |State.PropertyPanel _ _=>"Settings"end.
 Definition dismissible_heading parent caption : node Input.input :=
  dialog_header parent [title parent caption;
-  declared parent Roles.Button(secondary "close" "Close panel" Input.ClosePanel)].
+  declared parent Roles.Button(secondary "close" "关闭面板" Input.ClosePanel)].
 Definition layer_view snapshot s capacity compact_model_picker layer hide_side_details :=
  let parent:=SessionNavigation.panel_key(State.layer_panel layer)in
  let behavior:=behavior s capacity layer in
@@ -503,20 +505,20 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
       |None=>[]|Some reason=>[Node(part parent "feedback")"menu-feedback" "操作失败" Roles.Alert
         (ReadOnly(Codec.diagnostic_message reason))[]]end in
     match panel with
-    |State.CardDecisionPanel _ _=>[dismissible_heading parent (panel_title panel);dialog_body parent (List.app feedback content)]
+    |State.CardDecisionPanel _ _=>[dismissible_heading parent (panel_title s panel);dialog_body parent (List.app feedback content)]
     |_=>List.app feedback content end
   |State.InformationPanel(State.TaskDetails _)=>
     [dialog_header parent [title parent Pages.task_details_label;
       declared parent Roles.Button(secondary "close" "关闭任务详情" Input.ClosePanel)]; dialog_body parent content]
   |State.BoardFiltersPanel=>
-    [dialog_header parent [title parent (panel_title panel);
+    [dialog_header parent [title parent (panel_title s panel);
       declared parent Roles.Button(secondary "close" "关闭筛选" Input.ClosePanel)];
      dialog_body parent (declared parent Roles.Button(secondary "filters/clear" "清除筛选" Input.BoardClear)::content)]
   |State.InformationPanel(State.TaskContext _)
   |State.InformationPanel(State.CardDetails _)|State.InformationPanel(State.WorkflowInstanceDetails _)|State.BoardSettingsPanel
   |State.InformationPanel(State.WorkflowHistory _)|State.InformationPanel State.ArchivedWorkflowDefinitions
   |State.InformationPanel State.ConversationRelays
-  |State.ArchivedCardsPanel=>[dismissible_heading parent (panel_title panel);dialog_body parent content]
+  |State.ArchivedCardsPanel=>[dismissible_heading parent (panel_title s panel);dialog_body parent content]
   |_=>if Model.modal_layer behavior then [dialog_body parent content] else content end in
   let semantic:=match panel with
     |State.SideConversationPanel _=>"side-conversation"
@@ -540,5 +542,5 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
     |State.ArchivedCardsPanel=>"archived-cards"
     |State.Confirmation _ _ _=>"confirmation"
     |_=>"layer"end in
-  Node(part parent "layer") semantic (panel_title panel)(match layer_presentation behavior with ModalDialog|AnchoredDialog=>Roles.Dialog|AnchoredMenu|ComposerMenu=>Roles.Menu|TrailingDetails=>Roles.Details end)
+  Node(part parent "layer") semantic (panel_title s panel)(match layer_presentation behavior with ModalDialog|AnchoredDialog=>Roles.Dialog|AnchoredMenu|ComposerMenu=>Roles.Menu|TrailingDetails=>Roles.Details end)
    (match State.layer_panel layer with State.NavigationPanel panel=>NavigationRegion panel behavior|_=>LayerRegion behavior end)content end.

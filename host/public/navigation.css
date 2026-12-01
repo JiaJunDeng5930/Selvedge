@@ -166,8 +166,9 @@ dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"]
   justify-content: space-between !important;
 }
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="collection"] {
-  mask-image: linear-gradient(to bottom, transparent, black .45rem);
-  padding-block-start: .45rem !important;
+  padding-block-end: var(--task-drawer-scroll-tail, 0px) !important;
+  scroll-snap-type: block proximity;
+  & :is([data-task-tree-row], [data-navigation-owner]) { scroll-snap-align: start; }
 }
 
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] h2 {
