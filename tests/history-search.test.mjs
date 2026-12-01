@@ -408,13 +408,15 @@ test('returning to a search result keeps its title readable below the large-type
   await page.getByRole('button', { name: '全局导航', exact: true }).tap();
   await page.getByRole('button', { name: '搜索对话', exact: true }).tap();
   const main = page.getByRole('main');
-  await main.getByRole('searchbox').fill(keyword);
-  await main.getByRole('button', { name: '搜索', exact: true }).tap();
+  const finder = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  await finder.fill(keyword);
+  await finder.press('Enter');
   const result = main.locator('[data-semantic-key="result"]').nth(1);
   const hit = result.getByRole('button', { name: /用户$/ }).first();
   await hit.waitFor();
-  const finder = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
   await finder.waitFor({ state: 'hidden' });
+  await main.locator('[data-semantic-key="result"]').first().getByRole('button').first()
+    .and(page.locator(':focus')).waitFor();
   const firstHit = main.locator('[data-semantic-key="result"]').first().getByRole('button', { name: /用户$/ }).first();
   assert.ok(await firstHit.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
   await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
@@ -448,13 +450,17 @@ test('search opens a readable question above its highlighted match on narrow scr
   for (const message of [question, identifierQuestion]) {
     const { task_id } = await command({ op: 'create', profile, message });
     const request = await until(() => requests.find(entry => !entry.closed), 'the reply to the test question');
-    finish(request.index, { text: Array.from({ length: 18 }, (_, index) => `核对项 ${index + 1}，记录看到的实际结果。`).join('\n\n') });
+    const checks = Array.from({ length: 18 }, (_, index) => `核对项 ${index + 1}，记录看到的实际结果。`);
+    finish(request.index, { text: [...checks, '```json\n{"checked":true}\n```'].join('\n\n') });
     await taskIdle(running.service, task_id);
   }
   const main = page.getByRole('main');
   await page.getByRole('button', { name: '搜索对话', exact: true }).click();
-  await main.getByRole('searchbox').fill('发布前');
-  await main.getByRole('button', { name: '搜索', exact: true }).click();
+  const finder = main.getByRole('searchbox');
+  await finder.fill('发布前');
+  await finder.press('Enter');
+  await main.getByRole('button', { name: title + ' · 用户', exact: true }).waitFor();
+  await finder.and(page.locator(':focus')).waitFor();
   for (const [width, height, textScale, expectedTitle, expectedQuestion] of [
     [320, 568, 100, title, question], [420, 720, 200, title, question],
     [420, 720, 200, identifierTitle, identifierQuestion],
@@ -462,7 +468,7 @@ test('search opens a readable question above its highlighted match on narrow scr
     await page.setViewportSize({ width, height });
     await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), textScale);
     const match = main.getByRole('button', { name: expectedTitle + ' · 用户', exact: true });
-    await match.click();
+    await match.press('Enter');
     await page.waitForFunction(() => CSS.highlights?.has('selvedge-history-match'));
     const original = main.locator('[data-reading-anchor] .markdown').getByText(expectedQuestion, { exact: true });
     const placement = await original.evaluate(node => {
@@ -489,6 +495,29 @@ test('search opens a readable question above its highlighted match on narrow scr
       }
       return Array.from(lines.values()).every(count => count > 1);
     }), 'The complete title is visible without a single-character line');
+    const reader = main.locator('[data-reading-root]');
+    const scrollTop = await reader.evaluate(node => node.scrollTop);
+    await page.keyboard.press('Tab');
+    await main.getByRole('button', { name: '返回最新消息', exact: true }).and(page.locator(':focus')).waitFor();
+    assert.equal(await reader.evaluate(node => node.scrollTop), scrollTop,
+      'Tab reaches a visible action without scrolling away from the original question');
+    if (width === 420 && expectedTitle === title) {
+      const code = reader.getByRole('toolbar', { name: '代码操作', exact: true });
+      await code.scrollIntoViewIfNeeded();
+      for (const name of ['复制代码', '代码换行']) {
+        const control = code.getByRole('button', { name, exact: true });
+        assert.ok(await control.evaluate(node => {
+          const text = [...node.childNodes].find(child => child.nodeType === Node.TEXT_NODE);
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const box = node.getBoundingClientRect();
+          const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+          return lines.length === 1 && lines[0].left >= box.left && lines[0].right <= box.right;
+        }), name);
+      }
+      await code.getByRole('button', { name: '代码换行', exact: true }).click();
+      assert.equal(await code.getByRole('button', { name: '取消换行', exact: true }).getAttribute('aria-pressed'), 'true');
+    }
     await main.getByRole('button', { name: '返回搜索结果', exact: true }).click();
     await match.and(page.locator(':focus')).waitFor();
   }
@@ -515,7 +544,7 @@ test('A search result opens and highlights a deep visible match while later repl
     '</ui>',
     '```',
   ].join('\n');
-  const visibleMatch = `The audit record uses **${marker}** to keep the earlier entries readable.`;
+  const visibleMatch = `The audit record uses **${marker}** to keep the earlier entries readable. [Read the record](https://example.com/record).`;
   fixture.finish((await requestFor(firstPrompt)).index, { text: [calculator, longText('Introduction', 48),
     '## Audit record', visibleMatch, longText('Audit details', 24)].join('\n\n') });
   const history = await taskIdle(fixture.running.service, task_id);
@@ -602,7 +631,8 @@ test('A search result opens and highlights a deep visible match while later repl
   await highlighted();
   await matchedMessage.and(page.locator(':focus-visible')).waitFor();
   await page.keyboard.press('Tab');
-  const focusedControl = matchedMessage.locator(':focus');
+  const focusedControl = matchedMessage.getByRole('link', { name: 'Read the record', exact: true })
+    .and(page.locator(':focus'));
   await focusedControl.waitFor();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await focusedControl.evaluate(isInViewport), true, 'Tab reveals the focused control in the matched message');

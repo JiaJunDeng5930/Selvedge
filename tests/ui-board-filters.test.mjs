@@ -291,7 +291,7 @@ test('narrow board search brings a matching card into view again after opening i
 test('a renamed card remains accessible when the current query excludes it', async t => {
   const { page, command } = await browserFixture(t);
   const oldTitle = 'Prior release check';
-  const newTitle = 'Completed design review';
+  const newTitle = 'VPSUXDA8 · 窄屏新卡去向';
   const { card_id } = await command({ op: 'create_card', title: oldTitle });
   await page.getByRole('navigation', { name: 'Global navigation', exact: true })
     .getByRole('button', { name: '卡片看板', exact: true }).click();
@@ -310,11 +310,21 @@ test('a renamed card remains accessible when the current query excludes it', asy
   await saved.waitFor();
   assert.equal(await search.inputValue(), oldTitle);
   assert.equal((await command({ op: 'read_card', card_id })).title, newTitle);
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await board.getByRole('button', { name: '查看已保存的卡片', exact: true }).click();
   const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
-  await details.getByText(newTitle, { exact: true }).waitFor();
+  const rendered = details.getByText(newTitle, { exact: true });
+  await rendered.waitFor();
+  assert.deepEqual(await rendered.evaluate(node => [...node.children].map(part => {
+    const range = document.createRange();
+    range.selectNodeContents(part);
+    return { text: part.textContent, lines: [...range.getClientRects()].filter(rect => rect.width > 0).length };
+  })), [{ text: 'VPSUXDA8 ·', lines: 1 }, { text: '窄屏新卡去向', lines: 1 }]);
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   await search.fill(newTitle);
   await board.getByRole('article', { name: newTitle, exact: true }).waitFor();
   await saved.waitFor({ state: 'hidden' });

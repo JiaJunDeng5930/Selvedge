@@ -189,6 +189,11 @@ Definition task_details snapshot s id parent :=match Projection.task_details_obs
 |None=>match Read.find_task id snapshot with
  |Some _=>[information parent "details-unavailable" Information.Status "暂时无法读取这条对话的详情。"]
  |None=>[read_only parent "missing" "任务不可用" "这条对话已不存在"]end end.
+Definition card_detail_title parent text : node Input.input :=
+ let key := part parent "title" in
+ region parent "title" "标题" Roles.Content
+   [information key "label" Information.FieldLabel "标题";
+    Node (part key "value") "card-title-value" "" Roles.Content (Fact text) []].
 Definition card_details snapshot s id parent occurrence query :=match Read.find_card id snapshot with
 |None=>[information parent "missing" Information.Description "这张卡片已不存在。"]
 |Some card=>
@@ -223,7 +228,7 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
   |Selvedge.Features.Domain.Blocked=>"暂时受阻"
   |_=>"待处理"
   end in
- ([read_only parent "title" "标题"(Model.card_title face);
+ ([card_detail_title parent (Model.card_title face);
    read_only parent "description" "描述"(Model.card_description face);
    if support then read_only parent "support-status" "办理状态" progress
    else read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label stage)]++

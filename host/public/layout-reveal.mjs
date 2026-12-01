@@ -25,6 +25,16 @@ export function exposeSearchResultTitle(target) {
   if (hit.bottom + overlap <= viewport.bottom + 1) main.scrollTop -= overlap;
 }
 
+export function focusCollapsedSearch(control, results) {
+  if (!control || control.getClientRects().length || !results) return;
+  const document = control.ownerDocument;
+  if (document.activeElement !== control && document.activeElement !== document.body) return;
+  const result = results.querySelector('[data-semantic-key="result"] button[data-semantic-key="open"]');
+  if (!result) return;
+  revealAndFocus(result);
+  exposeSearchResultTitle(result);
+}
+
 function alignDrawerList(node) {
   if (!node.matches('[data-task-tree-row]')) return;
   const drawer = node.closest('dialog[data-semantic-key="task-navigation"]');

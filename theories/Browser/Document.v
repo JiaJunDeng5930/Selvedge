@@ -22,6 +22,18 @@ Module S := Surface.
 Module IP := Selvedge.Interaction.Interactive.Presentation.
 Module UX := Selvedge.Interaction.Experience.Model.
 Definition text_number n := show_natural n.
+Definition card_title_parts (text : string) : list DOM.node :=
+ let separator := " · "%string in
+ match String.index 0 separator text with
+ | Some boundary =>
+   let after := boundary + String.length separator in
+   if (0 <? boundary)%nat && (after <? String.length text)%nat then
+     let segment value := DOM.Element "" "span" [("data-card-title-part","")] [] [] (JObject []) [DOM.Text value] in
+     [segment (String.substring 0 (after - 1) text); DOM.Text " ";
+      segment (String.substring after (String.length text) text)]
+   else [DOM.Text text]
+ | None => [DOM.Text text]
+ end.
 Definition flag (value:bool) := if value then "true" else "false".
 Definition empty := JObject [].
 Definition task_row_native_key key := (key++"/row")%string.
@@ -1028,11 +1040,13 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    else element "span" [] [] empty [DOM.Text text]
  |S.HistoryMatch before matched after=>element "span" [] [] empty
  [DOM.Text before;DOM.Element "" "mark" [] [] [] empty [DOM.Text matched];DOM.Text after]
- |S.Fact text=>element "span"
+ |S.Fact text=>let caption:=if String.eqb text ""then "—"else text in
+ element "span"
  [] [] empty
  (if String.eqb (S.semantic_key value) "directory-path-value"
   then directory_path_parts "" text
-  else [DOM.Text(if String.eqb text ""then "—"else text)])
+  else if String.eqb (S.semantic_key value) "card-title-value" then card_title_parts caption
+  else [DOM.Text caption])
  |S.ExternalLink url=>element "a"
  [("href",url);("target","_blank");("rel","noopener noreferrer")] [] empty [DOM.Text label]
  |S.ActionFeedback _ _ message=>element "p"

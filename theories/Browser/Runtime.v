@@ -329,7 +329,7 @@ Definition code_document env physical_view state : DOM.document :=
  [DOM.Binding "click" "activate" (DOM.CodeTarget(CodeBlock.encode_input(CodeBlock.control_input control)))]
  (JObject[]) (Document.glyph(match control with CodeBlock.WrapControl=>"wrap-lines"|CodeBlock.CopyControl=>
  match CodeBlock.presented_copy view with CodeBlock.Idle=>"copy-sheets"|CodeBlock.Pending _=>"spinner"|CodeBlock.Feedback _ true=>"check"|CodeBlock.Feedback _ false=>"warning"end end) ++
- [DOM.Text (CodeBlock.control_label view control)])%list)CodeBlock.controls))
+ [DOM.Text (CodeBlock.control_caption view control)])%list)CodeBlock.controls))
  "" 0 false [] [].
 Definition code_body_styles state := DOM.properties_json [
  ("white-space",if CodeBlock.wrap state then "pre-wrap" else "pre");

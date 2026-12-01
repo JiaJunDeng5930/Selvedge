@@ -10,11 +10,11 @@ import { AudioRuntime } from './audio.mjs';
 import { copyText } from './clipboard.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
-import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
+import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, focusCollapsedSearch, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
 import { PresentationMotion } from './presentation-motion.mjs';
 import { ToolActivity } from './tool-activity.mjs';
 import { safeHref, scheduleDisplay, cancelDisplay } from './markdown.mjs';
-import { findHistoryRange, firstRangeRect, historyMatchTop } from './history-location.mjs';
+import { findHistoryRange, firstRangeRect, historyMatchTop, nextHistoryFocus } from './history-location.mjs';
 import { createPhysicalMeasurer } from './physical-measurement.mjs';
 import { installModelPickerPreview } from './model-picker.mjs';
 import { installWorkflowViewport, showWorkflowTimes } from './workflow-viewport.mjs';
@@ -636,11 +636,14 @@ function present(mode) {
   const previousResults = historyResultsNode?.isConnected ? historyResultsNode : null;
   const scrollport = !streamed ? previousResults?.parentElement : null;
   const offset = scrollport?.scrollTop;
+  const active = document.activeElement;
+  const searchControl = active?.matches('[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
   const regions = !streamed && renderer.renderRegions(materialize('region'), generation);
   if (!streamed && !regions) throw new Error('Unable to publish the native regions');
   const pageChanged = starting || regions?.page_changed;
   if (pageChanged) {
     refreshPageLayout(previousResults, offset, regions?.route_changed);
+    focusCollapsedSearch(searchControl, historyResultsNode);
     synchronizeWorkflowViewport();
   }
   if (!streamed && draftRecovery) {
@@ -1110,6 +1113,13 @@ function readingState(key, node) {
   readings.set(readingKey(node), bound);
   return bound;
 }
+function alignHistoryLocation(node, { target, range }) {
+  const clearance = Number.parseFloat(getComputedStyle(node).scrollPaddingBlockStart);
+  const top = historyMatchTop(range, target, node.clientHeight, clearance);
+  node.scrollTo({ top: node.scrollTop + top - readingTop(node),
+    left: node.scrollLeft, behavior: 'instant' });
+  restoredReadingOffsets.set(node, node.scrollTop);
+}
 function acceptReading(key, node, decision, locationTarget, publishIntent = true) {
   const previous = readings.get(readingKey(node))?.intent ?? 'follow';
   readings.set(readingKey(node), decision.state);
@@ -1128,27 +1138,24 @@ function acceptReading(key, node, decision, locationTarget, publishIntent = true
     else if (effect.type === 'reserve_composer') node.style.setProperty('scroll-padding-block-end', effect.clearance);
     else if (effect.type === 'cancel_anchor') retireReadingMeasurement(node);
     else if (effect.type === 'locate_message' && locationTarget) {
-      const { target, range } = locationTarget;
-      const clearance = Number.parseFloat(getComputedStyle(node).scrollPaddingBlockStart);
-      const top = historyMatchTop(range, target, node.clientHeight, clearance);
-      node.scrollTo({ top: node.scrollTop + top - readingTop(node),
-        left: node.scrollLeft, behavior: 'instant' });
-      restoredReadingOffsets.set(node, node.scrollTop);
-      if (range) locationTarget.offset = (firstRangeRect(range)?.top ?? readingTop(node) + clearance) - readingTop(node);
-      observeReadingAnchor(node, decision.state, target);
+      alignHistoryLocation(node, locationTarget);
+      observeReadingAnchor(node, decision.state, locationTarget.target);
     }
     else if (effect.type === 'preserve_anchor' && !currentReadingMeasurement(node)) {
       const target = readingAnchor(node, effect.anchor.key);
       if (target) {
         const location = currentHistoryLocation(node);
-        const bounds = location?.target === target && location.range && firstRangeRect(location.range);
-        const block = readingBlocks.get(node);
-        const local = block?.anchor === target && target.contains(block.node) ? block : null;
-        node.scrollTop += (bounds?.top ?? (local?.node ?? target).getBoundingClientRect().top) - readingTop(node) -
-          (bounds ? location.offset : local?.offset ?? Number(effect.anchor.offset));
-        restoredReadingOffsets.set(node, node.scrollTop);
-        // Keep the ordinary message bookmark usable after this Range is retired.
-        if (bounds) observeReadingAnchor(node, decision.state, target);
+        if (location?.target === target && location.range) {
+          // Line wrapping can change the visible context before the same match.
+          alignHistoryLocation(node, location);
+          observeReadingAnchor(node, decision.state, target);
+        } else {
+          const block = readingBlocks.get(node);
+          const local = block?.anchor === target && target.contains(block.node) ? block : null;
+          node.scrollTop += (local?.node ?? target).getBoundingClientRect().top - readingTop(node) -
+            (local?.offset ?? Number(effect.anchor.offset));
+          restoredReadingOffsets.set(node, node.scrollTop);
+        }
       }
     } else if (effect.type === 'measure_anchor') {
       if (currentReadingMeasurement(node)) requestReadingAnchor(key, node);
@@ -1321,7 +1328,20 @@ function revealHistoryLocation(location) {
   const active = document.activeElement;
   if (active === document.body || active === location.invokingFocus || active === location.root) {
     target.setAttribute('tabindex', '-1');
-    target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    const advance = event => {
+      if (event.target !== target || event.key !== 'Tab' || event.defaultPrevented || event.isComposing ||
+          event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+          currentHistoryLocation(location.root) !== location) return;
+      const next = nextHistoryFocus(location.root, target, range);
+      if (!next) return;
+      event.preventDefault();
+      next.focus({ preventScroll: true });
+    };
+    target.addEventListener('keydown', advance);
+    target.addEventListener('blur', () => {
+      target.removeAttribute('tabindex');
+      target.removeEventListener('keydown', advance);
+    }, { once: true });
     target.focus({ preventScroll: true });
   }
   if (range && CSS.highlights && typeof Highlight === 'function') {

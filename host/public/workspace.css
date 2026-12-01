@@ -743,7 +743,7 @@ dialog[data-semantic-key="card-details"] {
 
 @container board-card-details (min-width: 20rem) {
   [data-semantic-key="card-details"] > [data-surface-role="dialog-body"]
-    > :has(> [data-semantic-key="label"] + [data-semantic-key="value"]) {
+    > :has(> [data-semantic-key="label"] + :is([data-semantic-key="value"], [data-semantic-key="card-title-value"])) {
     display: grid !important;
     grid-template-columns: minmax(6rem, .27fr) minmax(0, 1fr);
     gap: .5rem !important;
@@ -754,8 +754,13 @@ dialog[data-semantic-key="card-details"] {
 [data-semantic-key="card-details"] [data-semantic-key="value"] {
   overflow-wrap: anywhere;
 }
-[data-semantic-key="card-details"] [data-semantic-key="title"] > [data-semantic-key="value"] {
+[data-semantic-key="card-details"] [data-semantic-key="card-title-value"] {
+  overflow-wrap: anywhere;
   text-wrap: balance;
+  & > [data-card-title-part] {
+    display: inline-block;
+    max-inline-size: 100%;
+  }
 }
 
 [data-semantic-key="card-details"] [data-semantic-key="workflow-entrances"] {

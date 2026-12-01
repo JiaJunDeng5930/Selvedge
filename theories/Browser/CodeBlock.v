@@ -52,6 +52,12 @@ Definition control_label view value := match value with
      |Feedback _ true=>"已复制"|Feedback _ false=>"复制失败" end
  | WrapControl => if presented_wrap view then "取消换行" else "代码换行"
  end.
+Definition control_caption view value := match value, presented_copy view with
+ | WrapControl, _ => "换行"
+ | CopyControl, Idle => "复制"
+ | CopyControl, Pending _ => "复制中…"
+ | CopyControl, Feedback _ _ => control_label view value
+ end.
 Definition control_enabled view value := match value with
  | CopyControl => match presented_copy view with Pending _=>false|_=>true end
  | WrapControl => true

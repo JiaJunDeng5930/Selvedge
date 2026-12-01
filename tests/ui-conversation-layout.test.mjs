@@ -435,7 +435,7 @@ test('conversation rows keep one resting dot and identify execution that needs a
 });
 
 test('the status menu resumes a paused conversation and its archive restores the original conversation', async t => {
-  const title = '交接记录 VPSUX10BLIVEFLIGHT';
+  const title = '准备 VPSUX10BLIVEFLIGHT 排练事项';
   const fixture = await browserFixture(t, { taskTitle: () => title });
   const { page, command, profile } = fixture;
   const { task_id } = await command({ op: 'create', profile, message: 'Keep this discussion available.' });
@@ -497,8 +497,11 @@ test('the status menu resumes a paused conversation and its archive restores the
   });
   const headingStatus = main.locator('[data-page-region="task-actions"] [data-semantic-key="run-status"]');
   await headingStatus.filter({ hasText: /^已停止$/u }).waitFor();
-  assert.equal(await headingTextFits(main.getByRole('heading', { name: title, exact: true })), true,
-    'The restored heading shows the complete identifier beside its stopped status');
+  const restoredTitle = main.getByRole('heading', { name: title, exact: true });
+  assert.equal(await headingTextFits(restoredTitle), true);
+  const [titleBox, statusBox] = await Promise.all([restoredTitle.boundingBox(), headingStatus.boundingBox()]);
+  assert.ok(titleBox.width > 320 && statusBox.y >= titleBox.y + titleBox.height,
+    'The restored title has the full compact row above its status and actions');
   await composer.fill('Continue from the same conversation.');
   const send = main.getByRole('button', { name: '发送', exact: true });
   await send.click();
