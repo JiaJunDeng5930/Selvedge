@@ -17,6 +17,35 @@ async function conversationEntry(fixture, taskId) {
     .getByRole('button', { name: task.title, exact: true });
 }
 
+test('a large-type reply leaves space for the source message and keeps its controls reachable', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile, running } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: '发布前清单要核对哪些事项？' });
+  await modelRequest(fixture, 0);
+  fixture.finish(0, { text: [
+    '# 发布前核对', '', '1. 检查交付安排并通知工作时间。', '', '2. 记录需要同事决定的问题。',
+  ].join('\n') });
+  await taskIdle(running.service, task_id);
+  await (await conversationEntry(fixture, task_id)).click();
+  await page.getByText('发布前核对', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const composer = page.getByRole('combobox', { name: 'Message', exact: true });
+  const reply = '收到。我会先核对发布前清单，再补一句需要组里确认的事项。';
+  await composer.fill(reply);
+  assert.equal(await composer.inputValue(), reply);
+  assert.ok(await composer.evaluate(input => {
+    const dock = input.closest('[data-composer-dock]').getBoundingClientRect();
+    const reader = input.closest('main').querySelector('[data-reading-root]').getBoundingClientRect();
+    return reader.height >= dock.height + 100;
+  }));
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  assert.ok(await send.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  }));
+});
+
 test('opening conversation details preserves the desktop reading position and composer', async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile, running } = fixture;

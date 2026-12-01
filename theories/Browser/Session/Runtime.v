@@ -297,7 +297,7 @@ Definition retire_namespace namespace state:=
     |_=>false end)layers
   |_=>true end in
  (* Closed editors with accepted saves reopen from the latest committed world. *)
- let authoring:=set SS.history_search(fun search=>SS.Search(SS.keyword search)None None None None None)
+ let authoring:=set SS.history_search(fun search=>SS.Search(SS.keyword search)None None None None None false)
    (set SS.awaiting(fun _=>[])
     (set SS.drafts(fun drafts=>map(Draft.with_feedback Draft.Editing)(filter keep_draft drafts))
       (SS.authoring_state state)))in

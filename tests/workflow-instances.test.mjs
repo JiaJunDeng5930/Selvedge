@@ -282,6 +282,70 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   }), true);
 });
 
+test('large-type workflow views share a readable name and expose history without a horizontal gesture', async t => {
+  const { page, command, profile } = await browserFixture(t);
+  const names = ['Release workflow · 交接会议甲', 'Release workflow · 交接会议乙'];
+  for (const name of names) {
+    await command({ op: 'create_workflow', name,
+      nodes: [{ key: 'start', kind: 'entrance' }, { key: 'work', kind: 'task', profile, creation: 'once' }, { key: 'done', kind: 'exit' }],
+      connections: [{ key: 'begin', source: 'start', target: 'work' }, { key: 'complete', source: 'work', target: 'done' }] });
+  }
+  await page.getByRole('button', { name: '任务图', exact: true }).click();
+  const main = page.getByRole('main');
+  const picker = main.getByRole('combobox', { name: '定位工作流', exact: true });
+  await picker.selectOption({ label: names[0] });
+  const nodes = main.getByRole('button', { name: '节点与连线', exact: true });
+  await nodes.waitFor();
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const nameDisplay = main.locator('[data-workflow-selected-name]');
+  async function requireWholeName(name) {
+    await nameDisplay.filter({ hasText: name }).waitFor();
+    assert.ok(await nameDisplay.evaluate(label => {
+      const picker = label.parentElement.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(label.querySelector('[data-single-line-content]'));
+      return getComputedStyle(label).maskImage === 'none' &&
+        Array.from(range.getClientRects()).filter(rect => rect.width > 0).every(rect =>
+          rect.left >= picker.left - 1 && rect.right <= picker.right - 2 &&
+          rect.top >= picker.top - 1 && rect.bottom <= picker.bottom + 1);
+    }), name);
+  }
+  for (const width of [420, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    await nodes.click();
+    for (const name of names) {
+      await picker.selectOption({ label: name });
+      await requireWholeName(name);
+    }
+    await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
+    await requireWholeName(names[1]);
+    for (const action of ['适应工作流', '查看所有工作流', '节点与连线']) {
+      assert.ok(await main.getByRole('button', { name: action, exact: true }).evaluate(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const bounds = button.getBoundingClientRect();
+        const text = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+        return text.length === 1 && text[0].left >= bounds.left && text[0].right <= bounds.right;
+      }), action);
+    }
+    await main.getByRole('button', { name: '节点与连线', exact: true }).click();
+    await requireWholeName(names[1]);
+    for (const action of ['编辑工作流', '启动工作流', '运行记录', '归档工作流']) {
+      assert.ok(await main.getByRole('button', { name: action, exact: true }).evaluate(button => {
+        const toolbar = button.closest('[data-workflow-actions]').getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return rect.left >= toolbar.left - 1 && rect.right <= toolbar.right + 1 && button.contains(target);
+      }), action);
+    }
+    await main.getByRole('button', { name: '运行记录', exact: true }).click();
+    const history = page.getByRole('dialog', { name: '运行记录', exact: true });
+    await history.waitFor();
+    await history.getByRole('button', { name: '关闭面板', exact: true }).click();
+    await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
+  }
+});
+
 test('workflows can be authored and started in place from the browser', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile } = fixture;

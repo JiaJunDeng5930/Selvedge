@@ -123,7 +123,7 @@ Definition explicit_choices_for snapshot state {e}(subject:Model.subject e)(obse
    match value with Fields.ModelValue profile _=>map(fun effort=>Fields.ChoiceValue effort
       (match effort with
        |"default"=>"默认"|"none"=>"关闭"|"minimal"=>"极低"|"low"=>"低"|"medium"=>"中"
-       |"high"=>"高"|"xhigh"=>"很高"|"max"=>"最高"|_=>effort end))
+       |"high"=>"高"|"xhigh"=>"很高"|"max"=>"极高"|"ultra"=>"最高"|_=>effort end))
       (match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
  |Fields.TaskEnvironment=>[Fields.ChoiceValue "current" "使用当前工作目录";
       Fields.ChoiceValue(WorkspaceBackend.name WorkspaceBackend.Local)"新建 Git 工作树"]++

@@ -39,6 +39,28 @@ test('the large-type board opens views and filters without scrolling the toolbar
   await dialog.waitFor();
 });
 
+test('a short landscape board leaves room for a complete card and its actions on first view', async t => {
+  const { page, command } = await browserFixture(t);
+  const title = '发布之前核对所有交付卡片';
+  await command({ op: 'create_card', title, description: '查看剩余条件后打开对话。', priority: 'high' });
+  await command({ op: 'create_card', title: '备份完成本次交接操作', status: 'todo' });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  const card = board.getByRole('article', { name: title, exact: true });
+  await card.waitFor();
+  for (const [width, height] of [[667, 375], [844, 390], [760, 420]]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await card.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= height + 1,
+      `The first card fits without scrolling at ${width}×${height}`);
+    assert.ok(await board.getByRole('button', { name: '筛选卡片', exact: true }).evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return button.contains(hit);
+    }));
+  }
+});
+
 test('the board explains an empty advanced filter and clearing it preserves the search', async t => {
   const { page, command } = await browserFixture(t);
   const title = 'Repair the launch notes';
@@ -68,6 +90,29 @@ test('the board explains an empty advanced filter and clearing it preserves the 
   assert.equal(await search.inputValue(), 'launch');
   assert.equal(await board.getByRole('article', { name: 'Another maintenance card', exact: true }).count(), 0);
   assert.equal(await board.getByRole('button', { name: '清除高级筛选', exact: true }).count(), 0);
+});
+
+test('the new-card destination remains visible before submission in large type', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.getByRole('main').getByRole('button', { name: '新建卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  await editor.getByRole('textbox', { name: '标题', exact: true }).fill('核对发布记录');
+  await editor.getByRole('textbox', { name: '描述', exact: true }).fill('检查剩余条件后补一条说明。');
+  const project = editor.getByRole('combobox', { name: '所属项目', exact: true });
+  assert.equal(await project.locator('option:checked').textContent(), '不关联项目');
+  for (const field of ['状态', '所属项目']) {
+    assert.ok(await editor.getByRole('combobox', { name: field, exact: true }).evaluate(input => {
+      const rect = input.getBoundingClientRect();
+      const body = input.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return rect.top >= body.top - 1 && rect.bottom <= body.bottom + 1 && input.contains(hit);
+    }), field);
+  }
+  await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
 });
 
 test('continuous capture confirms each created card inside the open editor', async t => {
@@ -780,6 +825,11 @@ test('the mobile card editor keeps real repairs visible and missing model choice
   await reason.filter({ hasText: titleError }).waitFor();
   await titleReason.waitFor({ state: 'hidden' });
   await description.focus();
+  for (const label of ['所属项目', '状态']) {
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await dialog.getByRole('combobox', { name: label, exact: true })
+      .evaluate(element => element === document.activeElement), true);
+  }
   await page.keyboard.press('Shift+Tab');
   assert.equal(await title.evaluate(element => element === document.activeElement), true);
   await body.evaluate(node => { node.scrollTop = 0; });
@@ -820,8 +870,12 @@ test('the mobile card editor keeps real repairs visible and missing model choice
   assert.deepEqual((await command({ op: 'list_cards' })).cards, []);
 
   await title.focus();
-  await page.keyboard.press('Tab');
   const focused = locator => locator.evaluate(element => element === document.activeElement);
+  for (const label of ['状态', '所属项目']) {
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(dialog.getByRole('combobox', { name: label, exact: true })), true);
+  }
+  await page.keyboard.press('Tab');
   assert.equal(await focused(description), true);
   for (let index = 0; index < 5 && !(await focused(model)); index++) await page.keyboard.press('Tab');
   assert.equal(await focused(model), true, 'Tab reaches the required model selector');

@@ -80,7 +80,10 @@ test('a used project can be archived and restored while its archived conversatio
   await main.getByRole('button', { name: '项目操作', exact: true }).click();
   await page.locator('[data-semantic-key="project/delete-reason"]')
       .filter({ hasText: /仍有关联对话.*无法删除/ }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '删除项目', exact: true }).isDisabled(), true);
+  const deletion = page.getByRole('button', { name: '删除项目', exact: true });
+  assert.equal(await deletion.isDisabled(), true);
+  await deletion.hover();
+  assert.equal(await deletion.evaluate(button => getComputedStyle(button, '::after').display), 'none');
   await page.getByRole('button', { name: '归档项目', exact: true }).click();
   await main.getByText('此项目已归档。', { exact: true }).waitFor();
   assert.equal(await main.getByRole('button', { name: '在项目中开始对话', exact: true }).count(), 0);
@@ -107,4 +110,30 @@ test('a used project can be archived and restored while its archived conversatio
   await main.getByRole('button', { name: '在项目中开始对话', exact: true }).waitFor();
   await sidebar.getByRole('button', { name, exact: true }).waitFor();
   assert.equal((await command({ op: 'read_project', project_id })).archived, false);
+});
+
+test('the large-type project list shows the distinct ends of similarly named projects', async t => {
+  const { page, command } = await browserFixture(t);
+  const names = ['VPSUX586 · 交接会议甲', 'VPSUX586 · 交接会议乙'];
+  for (const name of names) await command({ op: 'create_project', name, workspace: { roots: [] } });
+  const nav = page.getByRole('navigation', { name: 'Global navigation', exact: true });
+  const main = page.getByRole('main');
+  await nav.getByRole('button', { name: '项目', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  for (const name of names) {
+    const open = main.getByRole('button', { name, exact: true });
+    await open.waitFor();
+    assert.ok(await open.evaluate(button => {
+      const visible = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(button.querySelector('[data-single-line-content]'));
+      return getComputedStyle(button.querySelector('[data-overflow-label]')).maskImage === 'none' &&
+        Array.from(range.getClientRects()).filter(rect => rect.width > 0).every(rect =>
+          rect.left >= visible.left - 1 && rect.right <= visible.right + 1 &&
+          rect.top >= visible.top - 1 && rect.bottom <= visible.bottom + 1);
+    }), name);
+  }
+  await main.getByRole('button', { name: names[1], exact: true }).click();
+  await main.getByRole('heading', { name: names[1], exact: true }).waitFor();
 });

@@ -410,12 +410,15 @@ Definition history_page snapshot s parent :=
     history_scope false(State.work_filter search)work_choices parent;
     declared parent Roles.PrimaryButton submit]++reconnect);
   region parent "history-query-summary" "" Roles.Section
-   (match page with
-    |None=>[]
-    |Some _=>[information parent "history-query-keyword" Information.Description
-       ("关键词 · "++State.keyword search);
-      declared parent Roles.Button(secondary "history-query-edit" "修改搜索条件"
-        (Input.FocusHistoryQuery(part parent "history/query")))]
+   (if State.search_editing search then [] else
+    match option_map (fun result=>HistoryObservation.search_result(State.search_reply result)) page with
+    |Some(inr result)=>match HistoryObservation.hits result with
+      |[]=>[]
+      |_=>[information parent "history-query-keyword" Information.Description
+         ("关键词 · "++State.keyword search);
+        declared parent Roles.Button(secondary "history-query-edit" "修改搜索条件"
+          (Input.FocusHistoryQuery(part parent "history/query")))] end
+    |_=>[]
     end);
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
    (if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else

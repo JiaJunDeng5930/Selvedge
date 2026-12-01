@@ -61,13 +61,15 @@ Definition encode_search value:=JObject[("query",JString(keyword value));
  ("project",optional_id(project_filter value));("work",optional_id(work_filter value));
  ("result",DraftCodec.optional_value encode_search_page(search_result value));
  ("latest",optional_id(search_latest value));
- ("return",DraftCodec.optional_value encode_search_origin(search_return value))].
+ ("return",DraftCodec.optional_value encode_search_origin(search_return value));
+ ("editing",JBool(search_editing value))].
 Definition decode_search value:=query<-string_field "query" value;;
  project<-bind(field "project" value)decode_id;;work<-bind(field "work" value)decode_id;;
  result<-bind(field "result" value)(DraftCodec.parse_optional decode_search_page);;
  latest<-bind(field "latest" value)decode_id;;
  origin<-bind(field "return" value)(DraftCodec.parse_optional decode_search_origin);;
- Some(Search query project work result latest origin).
+ editing<-bool_field "editing" value;;
+ Some(Search query project work result latest origin editing).
 Definition encode_skill_request value:=JObject[("editor",encode_editor(skill_editor value));("workspace",Selvedge.Kernel.Codec.workspace_json(skill_workspace value))].
 Definition decode_skill_request value:=e<-bind(field "editor" value)decode_editor;;workspace<-bind(field "workspace" value)Selvedge.Kernel.Codec.parse_workspace;;Some(SkillRequest e workspace).
 Definition encode_mention_entry value:=JObject[("editor",encode_editor(fst value));("mention",SkillMention.encode_mention(snd value))].

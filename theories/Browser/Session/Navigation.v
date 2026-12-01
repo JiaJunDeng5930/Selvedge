@@ -357,7 +357,7 @@ Definition show_side snapshot task trigger state:=
     end end end.
 Definition close_side state:=close_panel state.
 Definition edit_search query project work state:=match State.location(State.navigation_state state)with
- |HistorySearch=>keep(set_search(State.Search query project work None None None)state)|_=>keep state end.
+ |HistorySearch=>keep(set_search(State.Search query project work None None None false)state)|_=>keep state end.
 Definition search_obstruction state : option string :=
  if State.pending_search state then Some "正在搜索…" else
  if negb(Services.connected(State.service_state state))then Some "连接 Selvedge 后即可搜索。" else
@@ -368,7 +368,7 @@ Definition submit_search after state:=match State.location(State.navigation_stat
  |HistorySearch=>let search:=State.history_search(State.authoring_state state)in
  match search_obstruction state with Some _=>keep state|None=>
  let ticket:=State.next(State.authoring_state state)in
- let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None)state in
+ let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None false)state in
  generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)(Some after)(Some 20%N)(Some true)))
  (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end
  |_=>keep state end.
@@ -494,7 +494,8 @@ Definition step snapshot input state:option result:=match input with
  |Input.SubmitHistorySearch after=>Some(submit_search after state)
  |Input.OpenHistoryResult task index trigger=>Some(open_history_result snapshot task index trigger state)
  |Input.ReturnToHistorySearch=>Some(return_to_history_search snapshot state)
- |Input.FocusHistoryQuery target=>Some(changed state [Attend target])
+ |Input.FocusHistoryQuery target=>Some(changed
+   (set_search(set State.search_editing(fun _=>true)(search_state state))state) [Attend target])
  |Input.OpenCollectionConversation task trigger=>Some(open_collection_conversation snapshot task trigger state)
  |Input.ReturnToCollection=>Some(return_to_collection snapshot state)
  |Input.RestoreCollection source trigger=>Some(restore_collection snapshot source trigger state)

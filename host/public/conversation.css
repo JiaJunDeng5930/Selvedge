@@ -413,6 +413,41 @@
 :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock]:has(> textarea:focus-visible) {
   border-color: var(--selvedge-focus) !important;
 }
+@container composer (inline-size < 16rem) {
+  :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] {
+    padding-block: .25rem !important;
+  }
+  :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] > textarea {
+    max-block-size: min(calc(2lh + .6rem), 13.5dvh) !important;
+  }
+  :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-semantic-key="composer/actions"]:not(:has(
+    [role="alert"], [data-semantic-key="speech/status"], [data-semantic-key="speech/call-status"],
+    [data-semantic-key="speech/finish"], [data-semantic-key="speech/cancel-inline"],
+    [data-semantic-key="speech/insert-inline"])) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    & > [data-semantic-key="composer/accessories"] { grid-area: 1 / 1; }
+    & > [data-semantic-key="composer/tools"] {
+      grid-area: 1 / 2;
+      flex-flow: row nowrap !important;
+    }
+    & > [data-semantic-key="composer/submit"] { grid-area: 1 / 3; }
+    & [data-image-picker-formats] { display: none !important; }
+    & [data-file-picker]:has([data-image-picker-formats]) { inline-size: 44px !important; }
+    & :is([data-semantic-key="composer/permissions"], [data-semantic-key="composer/delivery"]) {
+      flex: 0 0 44px !important;
+      inline-size: 44px !important;
+      padding-inline: 0 !important;
+      justify-content: center !important;
+      & [data-property-summary] { display: none !important; }
+    }
+    & [data-semantic-key="composer/model"] :is([data-property-summary], [data-summary-role="principal"],
+      [data-overflow-label], [data-single-line-content]) {
+      white-space: nowrap !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis;
+    }
+  }
+}
 [data-view] [data-voice-controls-body] { border: 1px solid var(--selvedge-border) !important; }
 [data-reading-anchor][data-semantic-key^="side-return/"] {
   border-inline-start: 2px solid var(--selvedge-border);

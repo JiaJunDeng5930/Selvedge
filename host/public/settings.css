@@ -211,14 +211,15 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
 [data-semantic-key="settings"] button[data-semantic-key="settings-category"] {
   --control-rest-background: transparent !important;
   inline-size: 100% !important;
+  block-size: auto !important;
   justify-content: flex-start !important;
   padding-inline: 11px !important;
   border-color: transparent !important;
   text-align: start;
 }
 [data-semantic-key="settings"] button[data-semantic-key="settings-category"] > span {
-  white-space: nowrap !important;
-  overflow-wrap: normal !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
 }
 [data-semantic-key="settings"] button[data-semantic-key="settings-category"][aria-checked="true"] {
   --control-rest-background: var(--settings-selection) !important;

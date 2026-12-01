@@ -5,6 +5,26 @@ import path from 'node:path';
 import { defaultConfig } from '../host/config.mjs';
 import { browserFixture } from './fixtures/browser.mjs';
 
+test('short landscape settings keep the archive category label readable and reachable', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '设置', exact: true }).click();
+  await page.setViewportSize({ width: 667, height: 375 });
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
+  const category = dialog.getByRole('radio', { name: '已归档会话', exact: true });
+  await category.scrollIntoViewIfNeeded();
+  assert.ok(await category.evaluate(button => {
+    const range = document.createRange();
+    range.selectNodeContents(button.querySelector('span'));
+    const body = button.closest('[data-semantic-key="settings-nav"]').getBoundingClientRect();
+    return Array.from(range.getClientRects()).filter(rect => rect.width > 0).every(rect =>
+      rect.left >= body.left - 1 && rect.right <= body.right + 1 &&
+      rect.top >= body.top - 1 && rect.bottom <= body.bottom + 1);
+  }));
+  await category.click();
+  await dialog.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true }).waitFor();
+});
+
 test('Settings applies configuration edits and shows their saved values after reload', { timeout: 60000 }, async t => {
   const { page } = await browserFixture(t);
   const instructions = 'Keep headings concise.\n保留中文。';

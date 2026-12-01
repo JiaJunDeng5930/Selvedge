@@ -350,9 +350,10 @@ test('Returning from a search hit restores its filtered results page and reading
   const checkSearch = async offset => {
     await hit.waitFor();
     await previous.waitFor();
-    assert.equal(await query.inputValue(), marker);
-    assert.equal(await project.inputValue(), String(project_id));
-    assert.equal(await work.inputValue(), String(work_id));
+    assert.equal(await main.locator('input[data-semantic-key="history-query"]').inputValue(), marker);
+    const storedScopes = main.locator('select[data-semantic-key="history-scope"]');
+    assert.equal(await storedScopes.nth(0).inputValue(), String(project_id));
+    assert.equal(await storedScopes.nth(1).inputValue(), String(work_id));
     assert.equal(await hit.textContent(), hitName);
     assert.ok(Math.abs((await main.evaluate(node => node.scrollTop)) - offset) <= 2,
       'The search list returns to its previous scroll position');
@@ -394,9 +395,9 @@ test('Returning from a search hit restores its filtered results page and reading
 
 test('returning to a search result keeps its title readable below the large-type query summary', { timeout: 30000 }, async t => {
   const { browser, running, command } = await browserFixture(t);
-  const keyword = 'walkthroughlanding';
+  const keyword = '发布前';
   for (let index = 1; index <= 8; index++) {
-    await command({ op: 'create', profile: 'demo', message: `${keyword} result heading ${index}` });
+    await command({ op: 'create', profile: 'demo', message: `${keyword} 核对清单，第 ${index} 条记录。` });
   }
   const context = await browser.newContext({ viewport: { width: 420, height: 720 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -411,6 +412,15 @@ test('returning to a search result keeps its title readable below the large-type
   await main.getByRole('button', { name: '搜索', exact: true }).tap();
   const result = main.locator('[data-semantic-key="result"]').nth(1);
   const hit = result.getByRole('button', { name: /用户$/ }).first();
+  await hit.waitFor();
+  const finder = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  await finder.waitFor({ state: 'hidden' });
+  const firstHit = main.locator('[data-semantic-key="result"]').first().getByRole('button', { name: /用户$/ }).first();
+  assert.ok(await firstHit.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+  await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
+  await finder.and(page.locator(':focus')).waitFor();
+  assert.equal(await finder.inputValue(), keyword);
+  await main.getByRole('button', { name: '搜索', exact: true }).tap();
   await hit.waitFor();
   await result.evaluate(card => {
     const main = card.closest('main');
@@ -531,7 +541,7 @@ test('A search result opens and highlights a deep visible match while later repl
 
   await page.getByRole('button', { name: '返回搜索结果', exact: true }).click();
   await hit.and(page.locator(':focus')).waitFor();
-  assert.equal(await query.inputValue(), enteredQuery);
+  assert.equal(await page.locator('input[data-semantic-key="history-query"]').inputValue(), enteredQuery);
   await hit.press('Enter');
   await highlighted();
   await matchedMessage.and(page.locator(':focus-visible')).waitFor();

@@ -10,7 +10,7 @@ test('the Task model picker switches between its model list and effort control a
     { slug: 'image-fixture', display_name: 'Image fixture', visibility: 'list',
       context_window: 128000, effective_context_window_percent: 100,
       default_reasoning_level: 'medium',
-      supported_reasoning_levels: ['minimal', 'low', 'medium', 'high', 'xhigh'].map(effort => ({ effort })) },
+      supported_reasoning_levels: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map(effort => ({ effort })) },
     ...Array.from({ length: 12 }, (_, index) => ({
       slug: `model-fixture-${index + 1}`, display_name: `Model ${index + 1}`, visibility: 'list',
       context_window: 128000, effective_context_window_percent: 100,
@@ -87,7 +87,7 @@ test('the Task model picker switches between its model list and effort control a
   await summary.waitFor();
   await effort.waitFor();
   assert.equal(await effort.getAttribute('aria-valuetext'), '默认');
-  assert.equal(await effort.getAttribute('max'), '5');
+  assert.equal(await effort.getAttribute('max'), '7');
 
   for (const [width, height] of [[1280, 900], [760, 390], [320, 760], [390, 760]]) {
     await page.setViewportSize({ width, height });
@@ -110,8 +110,12 @@ test('the Task model picker switches between its model list and effort control a
   await effort.focus();
   await page.keyboard.press('End');
   await page.waitForFunction(() =>
-    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === '很高');
-  assert.match(await summary.innerText(), /image-fixture\s*很高/u);
+    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === '最高');
+  assert.match(await summary.innerText(), /image-fixture\s*最高/u);
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() =>
+    document.querySelector('input[data-model-effort-range]')?.getAttribute('aria-valuetext') === '极高');
+  assert.match(await summary.innerText(), /image-fixture\s*极高/u);
   const readout = summary.locator('[data-semantic-key="current-effort"]');
   const currentSize = await readout.evaluate(node => getComputedStyle(node).fontSize);
   const bounds = await effort.boundingBox();

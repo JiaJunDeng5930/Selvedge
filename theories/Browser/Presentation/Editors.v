@@ -376,7 +376,7 @@ Definition card_editor snapshot s e parent (target:Identity.card_subject) :=
   |_=>[]end in
  let content:=Node(part parent "card-content")"card-content" "" Roles.Content Region
    (field_nodes snapshot s e parent [Fields.CardDescription;Fields.CardAttachments]) in
- (source++field_nodes snapshot s e parent [Fields.CardTitle]++[content]++destination++
+ (source++field_nodes snapshot s e parent [Fields.CardTitle]++destination++[content]++
  field_nodes snapshot s e parent assistance++
  [editor_options parent "card-options" "更多卡片选项" details])%list.
 Definition fork_editor snapshot s e parent task :=
