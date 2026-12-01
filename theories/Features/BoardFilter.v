@@ -14,6 +14,7 @@ Definition category_name (value:category) := match value with Status=>"status" |
 Definition parse_category (name:string) := find (fun value=>String.eqb name (category_name value)) categories.
 Record filter := Filter { filter_tab : tab; filter_query : string; filter_values : category -> list string }.
 Definition empty := Filter All "" (fun _=>[]).
+Definition clear_conditions (value:filter) := Filter (filter_tab value) (filter_query value) (fun _=>[]).
 Definition tab_name (value:tab) := match value with All=>"all" | Assigned=>"assigned" | UnassignedTab=>"unassigned" | Working=>"working" end.
 Definition parse_tab (name:string) := if String.eqb name "assigned" then Assigned else if String.eqb name "unassigned" then UnassignedTab else if String.eqb name "working" then Working else All.
 Definition set_query (text:string) (value:filter) := Filter (filter_tab value) text (filter_values value).

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { browserFixture } from './fixtures/browser.mjs';
+import { taskIdle } from './support.mjs';
 
 test('Project empty state groups its only create action and restores focus after cancel', { timeout: 60000 }, async t => {
   const { page, command } = await browserFixture(t);
@@ -53,4 +55,56 @@ test('Project empty state groups its only create action and restores focus after
     .getByRole('button', { name: '新建项目', exact: true }).count(), 1,
     'The populated page places its single create entry in the heading');
   assert.equal((await command({ op: 'list_projects' })).length, 1);
+});
+
+test('a used project can be archived and restored while its archived conversations remain readable', { timeout: 60000 }, async t => {
+  const { page, command, running, finish, requests, restart } = await browserFixture(t);
+  const name = 'Release wrap-up';
+  const { project_id } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  const { task_id } = await command({
+    op: 'create', profile: 'interactive', message: 'Summarize the release.',
+    settings: { project_id },
+  });
+  const deadline = Date.now() + 10000;
+  while (requests.length === 0 && Date.now() < deadline) await delay(25);
+  assert.equal(requests.length, 1);
+  finish(0, { text: 'The release shipped successfully.' });
+  const { task } = await taskIdle(running.service, task_id);
+  await command({ op: 'archive', task_id });
+
+  const nav = page.getByRole('navigation', { name: 'Global navigation', exact: true });
+  const sidebar = page.getByRole('navigation', { name: 'Task tree', exact: true });
+  const main = page.getByRole('main');
+  await nav.getByRole('button', { name: '项目', exact: true }).click();
+  await main.getByRole('button', { name, exact: true }).click();
+  await main.getByRole('button', { name: '项目操作', exact: true }).click();
+  await page.locator('[data-semantic-key="project/delete-reason"]')
+      .filter({ hasText: /仍有关联对话.*无法删除/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '删除项目', exact: true }).isDisabled(), true);
+  await page.getByRole('button', { name: '归档项目', exact: true }).click();
+  await main.getByText('此项目已归档。', { exact: true }).waitFor();
+  assert.equal(await main.getByRole('button', { name: '在项目中开始对话', exact: true }).count(), 0);
+  await sidebar.getByRole('button', { name, exact: true }).waitFor({ state: 'hidden' });
+  await restart();
+  await page.reload();
+  assert.equal((await command({ op: 'read_project', project_id })).archived, true);
+
+  await nav.getByRole('button', { name: '项目', exact: true }).click();
+  await main.getByText('已归档项目', { exact: true }).waitFor();
+  assert.equal(await main.getByRole('button', { name, exact: true }).count(), 0);
+  await main.getByText('已归档项目', { exact: true }).click();
+  await main.getByRole('button', { name, exact: true }).click();
+  await main.getByText('已归档对话', { exact: true }).click();
+  await main.getByRole('button', { name: task.title, exact: true }).click();
+  await page.getByText('The release shipped successfully.', { exact: true }).waitFor();
+
+  await nav.getByRole('button', { name: '项目', exact: true }).click();
+  const disclosure = main.locator('details').filter({ hasText: '已归档项目' });
+  if ((await disclosure.getAttribute('open')) === null) await disclosure.locator('summary').click();
+  await main.getByRole('button', { name, exact: true }).click();
+  await main.getByRole('button', { name: '项目操作', exact: true }).click();
+  await page.getByRole('button', { name: '恢复项目', exact: true }).click();
+  await main.getByRole('button', { name: '在项目中开始对话', exact: true }).waitFor();
+  await sidebar.getByRole('button', { name, exact: true }).waitFor();
+  assert.equal((await command({ op: 'read_project', project_id })).archived, false);
 });

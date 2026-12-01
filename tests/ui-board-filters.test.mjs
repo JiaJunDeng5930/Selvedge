@@ -39,6 +39,37 @@ test('the large-type board opens views and filters without scrolling the toolbar
   await dialog.waitFor();
 });
 
+test('the board explains an empty advanced filter and clearing it preserves the search', async t => {
+  const { page, command } = await browserFixture(t);
+  const title = 'Repair the launch notes';
+  await command({ op: 'create_card', title });
+  await command({ op: 'create_card', title: 'Another maintenance card' });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const board = page.getByRole('main');
+  const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  await search.fill('launch');
+  await board.getByRole('button', { name: '筛选卡片', exact: true }).click();
+  const filters = page.getByRole('dialog', { name: '筛选卡片', exact: true });
+  for (const condition of ['紧急', '最近 24 小时']) {
+    const choice = filters.getByRole('checkbox', { name: condition, exact: true });
+    await choice.click();
+    await choice.and(page.locator('[aria-checked="true"]')).waitFor();
+  }
+  await page.keyboard.press('Escape');
+  await filters.waitFor({ state: 'hidden' });
+  const applied = board.getByRole('region', { name: '当前高级筛选', exact: true });
+  await applied.getByText('优先级 · 紧急', { exact: true }).waitFor();
+  await applied.getByText('更新时间 · 最近 24 小时', { exact: true }).waitFor();
+  await board.getByText('没有卡片符合当前筛选。', { exact: true }).waitFor();
+  await board.getByRole('button', { name: '清除高级筛选', exact: true }).click();
+  await board.getByRole('article', { name: title, exact: true }).waitFor();
+  assert.equal(await search.inputValue(), 'launch');
+  assert.equal(await board.getByRole('article', { name: 'Another maintenance card', exact: true }).count(), 0);
+  assert.equal(await board.getByRole('button', { name: '清除高级筛选', exact: true }).count(), 0);
+});
+
 test('continuous capture confirms each created card inside the open editor', async t => {
   const { page } = await browserFixture(t);
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();

@@ -53,7 +53,13 @@ Definition card_decisions snapshot clock (card:Read.card) :=
 Definition decisions snapshot clock subject :=
  if subject_exists snapshot subject then match subject with
  |TaskActions id=>task_decisions id
- |ProjectActions id=>[confirmed "delete" "删除项目" (G.Cmd_delete_project(G.Build_delete_project id))]
+ |ProjectActions id=>match Read.find_project id snapshot with
+  |Some project=>
+   let archived:=Read.project_archived project in
+   [immediate "project/archive" (if archived then "恢复项目" else "归档项目")
+      (G.Cmd_set_project_archived(G.Build_set_project_archived id (negb archived)));
+    confirmed "delete" "删除项目" (G.Cmd_delete_project(G.Build_delete_project id))]
+  |None=>[] end
  |CardActions id=>match Read.find_card id snapshot with
   |Some card=>card_decisions snapshot clock card|None=>[] end
  |GraphActions id=>[confirmed "delete" "删除对话转发" (G.Cmd_delete_task_graph(G.Build_delete_task_graph id))]

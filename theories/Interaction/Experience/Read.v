@@ -45,18 +45,38 @@ Definition project_tasks selected := filter(fun value=>same_id selected(task_pro
 Definition work_tasks selected :=
  filter (fun value=>match selected with None=>true|Some work=>same_id(Some work)(task_work value)end).
 
+Inductive project_reference := ProjectConversation (id:N) | ProjectBoardCard | ProjectConnection.
+Definition observe_project_reference value :=
+ reference<-field "deletion_reference" value;;
+ kind<-string_field "kind" reference;;
+ match kind with
+ |"conversation"=>option_map ProjectConversation(natural_field "task_id" reference)
+ |"card"=>Some ProjectBoardCard
+ |"connection"=>Some ProjectConnection
+ |_=>None end.
 Record project := ObservedProject {
  project_id : N; project_name : string; project_workspace : KernelDomain.workspace;
- project_guidance : Guidance.t
+ project_guidance : Guidance.t; project_archived : bool;
+ project_deletion_reference : option project_reference
 }.
 Definition observe_project value :=
  id<-natural_field "project_id" value;;name<-string_field "name" value;;
  workspace<-bind(field "workspace" value)KernelCodec.parse_workspace;;
  guidance<-bind(field "guidance" value)(KernelCodec.parse_guidance workspace);;
- Some(ObservedProject id name workspace guidance).
+ archived<-bool_field "archived" value;;
+ Some(ObservedProject id name workspace guidance archived (observe_project_reference value)).
 Definition projects snapshot := list_field observe_project "projects" snapshot.
 Definition find_project id snapshot :=
  bind(World.find_world "projects" "project_id" id snapshot)observe_project.
+Definition project_delete_reason snapshot project :=
+ match project_deletion_reference project with
+ |Some(ProjectConversation id)=>
+   let label:=show_natural id in
+   let named:=match find_task id snapshot with Some task=>task_title task++"（#"++label++"）" |None=>"对话 #"++label end in
+   Some("仍有关联对话「"++named++"」，无法删除。")
+ |Some ProjectBoardCard=>Some "仍有关联卡片，无法删除。"
+ |Some ProjectConnection=>Some "仍有关联的 ChatGPT 授权或执行记录，无法删除。"
+ |None=>None end.
 Definition guidance_instructions guidance :=
  match Guidance.json guidance with JNull=>None|value=>string_field "instructions" value end.
 Definition project_instructions value := guidance_instructions(project_guidance value).

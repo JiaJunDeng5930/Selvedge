@@ -2,7 +2,7 @@ From Selvedge.Programming Require RequestTypes.
 From Selvedge.Programming Require Variant.
 From Selvedge.Kernel Require Import ModelDeclarations.
 From Selvedge.Kernel Require RealtimeContext.
-From Selvedge.Kernel Require HistoryReferences.
+From Selvedge.Kernel Require HistoryReferences WorkspaceUses TaskRegistry.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
@@ -37,9 +37,21 @@ Definition operation_summary (settings : task_settings) (value : operation) := J
     [("arguments", call_arguments (operation_call value))]
   | Elevated ticket _ => [("execution_ticket", number ticket)]
   | _ => [] end)).
+Inductive project_reference :=
+ | ProjectConversation (id : N) | ProjectBoardCard | ProjectConnection.
+Definition project_deletion_reference (id : N) (value : world) :=
+ match WorkspaceUses.project_tasks id (TaskRegistry.workspace_uses (world_task_registry value)) with
+ | task :: _ => Some (ProjectConversation task)
+ | [] => if Selvedge.Features.Domain.board_card_uses_project id
+          (Selvedge.Features.Domain.feature_board (world_features value))
+        then Some ProjectBoardCard
+        else if Selvedge.Features.Domain.sharing_retains_project id
+          (Selvedge.Features.Domain.feature_sharing (world_features value))
+        then Some ProjectConnection else None end.
 Definition project_fields (id : N) (value : project) := [
  ("id", number id); ("project_id", number id); ("name", JString (project_name value));
  ("workspace", workspace_json (project_workspace value)); ("guidance", Guidance.json (Domain.project_guidance value));
+ ("archived", JBool (project_archived value));
  ("workspace_resource",optional_number (project_resource value)); ("create_worktree", JBool (project_worktree value))].
 Definition project_json (id : N) (value : project) := JObject (project_fields id value).
 Definition effect_packet (state : world) (value : effect) := match value with

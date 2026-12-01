@@ -19,8 +19,16 @@ main:has(> [data-semantic-key="workspace-browse-heading"]) {
   flex: 1 1 min(8rem, 100%) !important;
   overflow-wrap: anywhere;
 }
-[data-semantic-key="workspace-browse-heading"] > [data-page-region="board-title"]:first-child {
+[data-semantic-key="workspace-browse-heading"] > :is([data-page-region="board-title"], [data-page-region="project-title"]):first-child {
   flex-basis: max-content !important;
+}
+[data-page-region="project-title"] :is([data-overflow-label], [data-single-line-content]) {
+  inline-size: auto !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  overflow-wrap: anywhere;
+  mask-image: none !important;
+  animation: none !important;
 }
 main:has(> [data-page-region="task-graph-entries"]) > [data-semantic-key="workspace-browse-heading"]
   > [data-page-region="collection-title"] {
@@ -49,13 +57,13 @@ main:has(> [data-page-region="task-graph-entries"]) > [data-semantic-key="worksp
 }
 
 main:has(> :is([data-page-region="project-entries"], [data-page-region="project-tasks"], [data-page-region="history-results"])) >
-  :is([data-semantic-key="workspace-browse-heading"], [data-page-region]),
+  :is([data-semantic-key="workspace-browse-heading"], [data-page-region], [data-semantic-key="project/archive-status"]),
 [data-semantic-key="task-graph/group"] > :is([data-semantic-key="task-graph/rules"], [data-semantic-key="task-graph/receipts"]) {
   inline-size: min(100%, var(--workspace-reading-measure)) !important;
 }
 
 main:has(> :is([data-page-region="project-entries"], [data-page-region="project-tasks"], [data-page-region="history-results"])) >
-  :is([data-semantic-key="workspace-browse-heading"], [data-page-region]) {
+  :is([data-semantic-key="workspace-browse-heading"], [data-page-region], [data-semantic-key="project/archive-status"]) {
   margin-inline: auto;
 }
 
@@ -452,6 +460,22 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
   flex: none;
   align-self: flex-start;
   padding: .25rem 0;
+}
+[data-semantic-key="board/filters-applied"] {
+  flex: none !important;
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  gap: .25rem .5rem !important;
+}
+[data-semantic-key="board/filter-criteria"] {
+  flex-flow: row wrap !important;
+  gap: .2rem .75rem !important;
+  inline-size: auto !important;
+  max-inline-size: 100% !important;
+}
+[data-semantic-key="project/archive-status"] { flex: none !important; }
+:is([data-semantic-key="board/filter-criteria"] > *, [data-semantic-key="project/delete-reason"]) {
+  overflow-wrap: anywhere;
 }
 [data-board-scroll] {
   display: grid;

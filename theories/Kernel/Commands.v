@@ -149,7 +149,8 @@ Definition command_declarations : list command_declaration := [
   DeclareCommand BoardChange TaskExcluded (WireCommand "start_ticket_workflow" (card_identity ++ [opt "browser_launch_id" KText]));
   DeclareCommand KernelChange TaskExcluded (WireCommand "restore_task" task_identity);
   DeclareCommand WorkChange TaskExcluded (WireCommand "set_work_archived" [u32 (req "work_id" KNatural); req "archived" KBool]);
-  DeclareCommand TaskGraphChange TaskExcluded (WireCommand "set_workflow_archived" [u32 (req "workflow_id" KNatural); req "archived" KBool])
+  DeclareCommand TaskGraphChange TaskExcluded (WireCommand "set_workflow_archived" [u32 (req "workflow_id" KNatural); req "archived" KBool]);
+  DeclareCommand KernelChange TaskExcluded (WireCommand "set_project_archived" [u32 (req "project_id" KNatural); req "archived" KBool])
 ].
 Definition command_specs := map declared_schema command_declarations.
 Definition task_command_allowed (name : string) :=
@@ -252,7 +253,8 @@ Definition command_descriptions : list (string * string) := [
   ("describe", "Read this executable command vocabulary and the effect-boundary limits.");
   ("create_project", "Create an organizational project with default workspace roots; existing tasks never follow later default changes.");
   ("update_project", "Change the project's name or workspace defaults without rewriting task contracts.");
-  ("delete_project", "Delete an empty project. A project referenced by any task cannot be deleted.");
+  ("set_project_archived", "Remove a project from daily lists or restore it, keeping its existing associations.");
+  ("delete_project", "Delete a project with no conversation, card, or ChatGPT connection references.");
   ("list_projects", "Read project summaries without advancing tasks.");
   ("read_project", "Read a project's workspace defaults and frozen root guidance.");
   ("review_approval", "Approve exactly one pending human-reviewed command, or deny it. A grant cannot change the command, task settings, or any later operation.");

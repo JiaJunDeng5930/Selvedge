@@ -13,7 +13,8 @@ Export TaskChangeProofs(append_only_changes_retain_history,
   a_field_plan_preserves_every_other_task).
 Export HistoryProofs(an_after_hook_retains_the_original_execution_receipt,
   native_results_append_their_completed_observation).
-Export WorkspaceProofs(updating_a_project_preserves_all_existing_tasks).
+Export WorkspaceProofs(updating_a_project_preserves_all_existing_tasks,
+  changing_project_archival_preserves_all_existing_tasks).
 Export ExecutionSettingsProofs(admitted_execution_settings_take_effect,
   default_effort_restores_frozen_configuration).
 

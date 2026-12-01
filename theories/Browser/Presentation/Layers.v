@@ -59,8 +59,14 @@ Definition menu_nodes snapshot s subject occurrence trigger parent :=
      value_or [] (option_map (ObjectActions.task_status_items s) (Read.find_task id snapshot))
    else ObjectActions.menu_items snapshot s subject
  |_=>ObjectActions.menu_items snapshot s subject end in
- List.app (card_decision_controls snapshot s subject parent)
-   (action_nodes subject occurrence parent actions).
+ let project_reason:=match subject with
+ |ProjectActions id=>bind (Read.find_project id snapshot) (Read.project_delete_reason snapshot)
+ |_=>None end in
+ List.app (card_decision_controls snapshot s subject parent) (List.app
+   (action_nodes subject occurrence parent actions)
+   (match project_reason with Some reason=>
+      [information parent "project/delete-reason" Information.Description reason]
+    |None=>[]end)).
 Definition card_choice_nodes snapshot s card decision occurrence query parent :=
  let subject:=CardActions card in
  let search:=BoardFilter.lower_text(BoardFilter.trim query)in
@@ -279,17 +285,6 @@ Definition board_settings snapshot s parent :=match Read.board_configuration sna
   information parent "drafting-model-purpose" Information.Description "用于整理卡片的标题和描述。";
   declared parent Roles.Button(secondary "edit-board-title-prompt" "编辑卡片提示词"
     (Input.OpenEditor (TitlePrompts BoardTitles) (part parent "edit-board-title-prompt")))])%list end.
-Definition filter_choices snapshot category :=match category with
-|BoardFilter.Status=>map(fun stage=>(Selvedge.Features.Domain.stage_name stage,Selvedge.Features.Domain.stage_label stage))Selvedge.Features.Domain.stages
-|BoardFilter.Priority=>map(fun level=>(Selvedge.Features.Domain.priority_name level,Selvedge.Features.Domain.priority_label level))Selvedge.Features.Domain.priorities
-|BoardFilter.Date=>[("1","最近 24 小时");("7","最近 7 天");("30","最近 30 天")]
-|BoardFilter.Assignee=>[]
-|BoardFilter.Creator=>[("self","我")]
-|BoardFilter.Project=>("","未分配项目")::map(fun project=>(show_natural(project_id project),project_name project))(value_or[](Read.projects snapshot))
-|BoardFilter.Label=>map(fun value=>(value,value))(nodup string_dec(flat_map Read.card_labels(value_or[](Read.board_cards snapshot))))end.
-Definition filter_title category :=match category with
-|BoardFilter.Status=>"状态"|BoardFilter.Priority=>"优先级"|BoardFilter.Date=>"更新时间"
-|BoardFilter.Assignee=>"负责人"|BoardFilter.Creator=>"创建人"|BoardFilter.Project=>"项目"|BoardFilter.Label=>"标签"end.
 Definition filter_option parent category selected '(value,label) :=
  let name:=BoardFilter.category_name category in
  let identity:="filter/"++name++"/"++value in
@@ -308,14 +303,10 @@ Definition assignee_filter snapshot selection occurrence query parent :=
  |choices=>[region key name heading Roles.Section
    (group_title (part key name) heading::map(filter_option parent category selected)choices)]
  end in
- let profiles:=ModelSelection.selectable_profiles(Selvedge.Interaction.Submission.Observation.catalog snapshot)in
- let models:=map(fun profile=>(Selvedge.Features.Domain.owner_name
-    (Selvedge.Features.Domain.ProfileOwner(Selvedge.Kernel.Domain.profile_key profile)),
-    ContextObservation.localized_profile_label profiles profile))profiles in
+ let models:=assignee_models snapshot in
  let choices:=(group "filter-assignee-people" "人员" [("self","我")] ++
-   (if matching (Selvedge.Features.Domain.owner_name Selvedge.Features.Domain.Unassigned,"未分配")
-    then [filter_option parent category selected
-      (Selvedge.Features.Domain.owner_name Selvedge.Features.Domain.Unassigned,"未分配")]
+   (if matching (unassigned_filter_choice)
+    then [filter_option parent category selected unassigned_filter_choice]
     else []) ++ group "filter-assignee-models" "模型" models)%list in
  let caption:=filter_title category++match selected with
    |[]=>""|_=>" · "++show_natural(N.of_nat(List.length selected))end in
@@ -390,8 +381,9 @@ Definition behavior s capacity layer :=
   |State.InformationPanel(State.TaskDetails _)|State.SideConversationPanel _=>false
   |State.EditorPanel owner=>negb (State.card_save_in_progress owner s)
   |_=>negb beside end in
+ let outside:=match panel with State.EditorPanel _=>false|_=>dismissal end in
  LayerBehavior kind beside(State.layer_occurrence layer)(State.layer_initial_attention layer)
-  (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel dismissal dismissal.
+  (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel outside dismissal.
 Definition information_panel snapshot s kind parent occurrence query :=match kind with
 |State.TaskDetails task=>task_details snapshot s task parent
 |State.TaskContext task=>context_facts snapshot task parent

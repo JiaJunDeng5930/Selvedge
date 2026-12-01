@@ -4,7 +4,8 @@ From Selvedge.Foundation Require Import Json Numbers TextJson.
 From Selvedge.Programming Require Graphics.
 From Selvedge.Kernel Require Domain.
 From Selvedge.Features Require Domain BoardFilter.
-From Selvedge.Interaction Require CardDecisions.
+From Selvedge.Interaction Require CardDecisions ModelSelection.
+From Selvedge.Interaction.Experience Require ContextObservation.
 From Selvedge.Interaction Require World.
 From Selvedge.Interaction.Experience Require Read.
 From Selvedge.Interaction.Submission Require Fields GraphAuthoring.
@@ -38,17 +39,34 @@ Definition projects_page snapshot s parent :=
    |Some values,Some tasks=>
      let current:=current_tasks tasks in
      let hint:=Navigation.task_identity_hint (Navigation.title_counts current) in
-     map(Navigation.project_entry (selected_project snapshot s) s(State.location(State.navigation_state s))parent (tasks_by_project current) hint)values
+     let members:=tasks_by_project current in
+     let entries parent:=map (Navigation.project_entry (selected_project snapshot s) s
+       (State.location(State.navigation_state s)) parent members hint) in
+     let '(archived,active):=partition project_archived values in
+     ((match active with
+       |[]=>[information parent "project/no-active" Information.Description "没有进行中的项目。"]
+       |_=>entries parent active end) ++
+      (match archived with
+       |[]=>[]
+       |_=>let key:=part parent "project/archive-list" in
+         [Node key "project/archive-list" "已归档项目" Roles.Content ContentDisclosure
+           (entries key archived)] end))%list
    |_,_=>[information parent "unavailable" Information.Description "项目列表不可用。"]end)].
+Definition project_conversations s parent (values:list Read.task) :=
+ map (task_entry_tree_with Input.OpenCollectionConversation
+  (State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(List.rev(forest values)).
 Definition project_page snapshot s parent project :=
  let id:=project_id project in
  let workspace:=project_workspace project in
- [browse_heading parent
+ ([browse_heading parent
    (page_region parent Composition.ProjectTitle Composition.HeadingPosition [title parent(project_name project)])
    [page_region parent Composition.ProjectActions Composition.HeadingPosition
-     [declared parent Roles.Button(secondary "new-task" "在项目中开始对话"(Input.BeginTask(Some id)));
-      declared parent Roles.Button(secondary "more" "项目操作"(Input.OpenObjectActions(ProjectActions id)(part parent "more")))]];
-  page_region parent Composition.DefaultWorkspace Composition.BodyPosition
+     ((if project_archived project then []
+       else [declared parent Roles.Button(secondary "new-task" "在项目中开始对话"(Input.BeginTask(Some id)))]) ++
+      [more parent (ProjectActions id)])%list]] ++
+ (if project_archived project
+  then [information parent "project/archive-status" Information.Status "此项目已归档。"] else []) ++
+ [page_region parent Composition.DefaultWorkspace Composition.BodyPosition
    [region parent "workspace-roots" "默认工作目录" Roles.Content
      (information parent "workspace-roots-label" Information.FieldLabel "默认工作目录"::
       WorkspaceDetails.workspace_directory_details parent "工作目录" workspace)];
@@ -60,11 +78,16 @@ Definition project_page snapshot s parent project :=
     end);
   page_region parent Composition.ProjectTasks Composition.BodyPosition
    (information parent "project/conversations" Information.GroupTitle "项目中的对话" ::
-    match option_map current_tasks (Projection.project_members snapshot id) with
+    match Projection.project_members snapshot id with
     |Some []=>[information parent "tasks-empty" Information.Description "这个项目还没有对话。"]
-    |Some values=>map(task_entry_tree_with Input.OpenCollectionConversation
-       (State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(List.rev(forest values))
-    |None=>[information parent "tasks-unavailable" Information.Description "对话列表不可用。"]end)].
+    |Some values=>let '(archived,current):=partition task_archived values in
+     (project_conversations s parent current ++
+      match archived with
+      |[]=>[]
+      |_=>let key:=part parent "project/archived-conversations" in
+        [Node key "project/archived-conversations" "已归档对话" Roles.Content ContentDisclosure
+          (project_conversations s key archived)] end)%list
+    |None=>[information parent "tasks-unavailable" Information.Description "对话列表不可用。"]end)])%list.
 Definition elapsed_label seconds:=
  if N.ltb seconds 60 then "刚刚"else if N.ltb seconds 3600 then show_natural(N.div seconds 60)++"分钟前"
  else if N.ltb seconds 86400 then show_natural(N.div seconds 3600)++"小时前"else show_natural(N.div seconds 86400)++"天前".
@@ -218,8 +241,49 @@ Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :
         else if excluded then [declared key Roles.Button(secondary "view-saved-card" "查看已保存的卡片"
           (Input.OpenInformation(State.CardDetails id)(part key "view-saved-card")))] else []))]
  |None=>[]end.
+Definition unassigned_filter_choice := (BoardDomain.owner_name BoardDomain.Unassigned,"未分配").
+Definition assignee_models snapshot :=
+ let profiles:=ModelSelection.selectable_profiles(Selvedge.Interaction.Submission.Observation.catalog snapshot)in
+ map(fun profile=>(Selvedge.Features.Domain.owner_name
+    (Selvedge.Features.Domain.ProfileOwner(Selvedge.Kernel.Domain.profile_key profile)),
+    ContextObservation.localized_profile_label profiles profile))profiles.
+Definition filter_choices snapshot category :=match category with
+|BoardFilter.Status=>map(fun stage=>(Selvedge.Features.Domain.stage_name stage,Selvedge.Features.Domain.stage_label stage))Selvedge.Features.Domain.stages
+|BoardFilter.Priority=>map(fun level=>(Selvedge.Features.Domain.priority_name level,Selvedge.Features.Domain.priority_label level))Selvedge.Features.Domain.priorities
+|BoardFilter.Date=>[("1","最近 24 小时");("7","最近 7 天");("30","最近 30 天")]
+|BoardFilter.Assignee=>("self","我")::unassigned_filter_choice::assignee_models snapshot
+|BoardFilter.Creator=>[("self","我")]
+|BoardFilter.Project=>("","未分配项目")::map(fun project=>(show_natural(project_id project),project_name project))(value_or[](Read.projects snapshot))
+|BoardFilter.Label=>map(fun value=>(value,value))(nodup string_dec(flat_map Read.card_labels(value_or[](Read.board_cards snapshot))))end.
+Definition filter_title category :=match category with
+|BoardFilter.Status=>"状态"|BoardFilter.Priority=>"优先级"|BoardFilter.Date=>"更新时间"
+|BoardFilter.Assignee=>"负责人"|BoardFilter.Creator=>"创建人"|BoardFilter.Project=>"项目"|BoardFilter.Label=>"标签"end.
+Definition board_filter_label snapshot category value :=
+ match find (fun choice=>String.eqb value(fst choice)) (filter_choices snapshot category) with
+ |Some choice=>snd choice
+ (* DEFENSE: A selected label, project, or model can be removed while the filter is active. *)
+ |None=>value
+ end.
+Definition board_filter_summary snapshot selection :=
+ flat_map (fun category=>match BoardFilter.filter_values selection category with
+ |[]=>[]
+ |values=>[(BoardFilter.category_name category, filter_title category++" · "++
+   String.concat "、" (map(board_filter_label snapshot category)values))]
+ end) BoardFilter.categories.
+Definition board_filter_notice parent summary :=
+ match summary with
+ |[]=>[]
+ |_=>[region parent "board/filters-applied" "当前高级筛选" Roles.Section
+   [region parent "board/filter-criteria" "" Roles.Content
+      (map (fun '(key,label)=>information parent ("board/filter/"++key) Information.Description label) summary);
+    declared parent Roles.Button
+      (secondary "clear-conditions" "清除高级筛选" Input.BoardClearConditions)]]
+ end.
 Definition board_page snapshot s parent :=
  let cards:=Projection.visible_cards snapshot s in
+ let selection:=State.board_selection s in
+ let criteria:=board_filter_summary snapshot selection in
+ let empty_filtered:=match cards,criteria with Some [],_::_=>true|_,_=>false end in
  let empty_working:=match cards,BoardFilter.filter_tab(State.board_selection s)with
   |Some [],BoardFilter.Working=>true|_,_=>false end in
  let empty_query:=match cards with
@@ -231,8 +295,10 @@ Definition board_page snapshot s parent :=
    [board_group parent "primary-action" PrimaryAction
      [declared parent Roles.PrimaryButton(primary "card/new" "新建卡片"(Input.NewCard BoardDomain.Backlog(part parent "card/new")))]];
   page_region parent Composition.BoardControls Composition.HeadingPosition(board_toolbar snapshot s parent empty_working)] ++
+ board_filter_notice parent criteria ++
  board_save_notice snapshot s parent cards ++
- (if empty_query then [information parent "board/search-empty" Information.Status "没有匹配的卡片。"] else
+ (if empty_filtered then [information parent "board/filter-empty" Information.Status "没有卡片符合当前筛选。"] else
+ if empty_query then [information parent "board/search-empty" Information.Status "没有匹配的卡片。"] else
  if empty_working then [information parent "board/working-empty" Information.Status "没有正在执行的卡片"] else
  [page_region parent Composition.BoardStages Composition.BodyPosition
    (match cards with

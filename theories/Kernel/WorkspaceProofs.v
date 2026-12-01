@@ -1,7 +1,7 @@
 From Stdlib Require Import String List Bool NArith Lia.
 From Selvedge.Foundation Require Import Json ListCountProofs.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
-From Selvedge.Kernel Require Import Numbers Domain State Codec Workspace CommandExecution Queries LifecycleProofs.
+From Selvedge.Kernel Require Import Numbers Domain State Codec Workspace CommandExecution Queries LifecycleProofs Observation.
 From Selvedge.Features Require Import WorkspaceBinding.
 From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
@@ -74,18 +74,22 @@ Proof.
  - reflexivity.
 Qed.
 
+Theorem changing_project_archival_preserves_all_existing_tasks : forall id archived value,
+ world_tasks (decision_world (CommandExecution.set_project_archived id archived value)) = world_tasks value.
+Proof.
+ intros; unfold CommandExecution.set_project_archived.
+ destruct (find_project id value) as [project|]; [|reflexivity].
+ destruct (project_deleted project); [reflexivity|].
+ destruct (Bool.eqb archived (project_archived project)); reflexivity.
+Qed.
+
 Theorem deleting_a_project_preserves_all_existing_tasks : forall id value,
  world_tasks (decision_world (CommandExecution.delete_project id value)) = world_tasks value.
 Proof.
  intros; unfold CommandExecution.delete_project.
- destruct (Selvedge.Features.Domain.board_card_uses_project id
-   (Selvedge.Features.Domain.feature_board (world_features value)) ||
-  Selvedge.Features.Domain.sharing_retains_project id
-   (Selvedge.Features.Domain.feature_sharing (world_features value))); [reflexivity|].
  destruct (find_project id value) as [previous|]; [|reflexivity].
  destruct (project_deleted previous); [reflexivity|].
- destruct (existsb (fun task => match settings_project (task_current_settings task) with
-  | Some current => N.eqb id current | None => false end) (world_tasks value)); reflexivity.
+ destruct (project_deletion_reference id value) as [[]|]; reflexivity.
 Qed.
 
 Theorem a_deleted_project_is_unavailable_to_the_public_query : forall id value,
@@ -95,14 +99,9 @@ Theorem a_deleted_project_is_unavailable_to_the_public_query : forall id value,
  State.failure code reason.
 Proof.
  intros id value Accepted; unfold CommandExecution.delete_project in Accepted |- *.
- destruct (Selvedge.Features.Domain.board_card_uses_project id
-   (Selvedge.Features.Domain.feature_board (world_features value)) ||
-  Selvedge.Features.Domain.sharing_retains_project id
-   (Selvedge.Features.Domain.feature_sharing (world_features value))); [discriminate|].
  destruct (find_project id value) as [previous|] eqn:Found; [|discriminate].
  destruct (project_deleted previous); [discriminate|].
- destruct (existsb (fun task => match settings_project (task_current_settings task) with
-  | Some current => N.eqb id current | None => false end) (world_tasks value)); [discriminate|].
+ destruct (project_deletion_reference id value) as [[]|]; [discriminate..|].
  unfold Queries.read_project.
  cbn [accept decision_world]. rewrite (find_project_after_put id value previous _ Found).
  do 2 eexists; reflexivity.
@@ -166,7 +165,7 @@ Proof.
 Qed.
 
 Theorem query_and_snapshot_use_the_same_project_order : forall value,
- Queries.projects_json value = Publication.projects_json (world_projects value) (world_tasks value).
+ Queries.projects_json value = Publication.projects_json value.
 Proof. reflexivity. Qed.
 
 Theorem moving_a_project_discards_unselected_guidance : forall id value project raw workspace owner,
@@ -196,7 +195,7 @@ Theorem project_query_reports_current_bindings : forall value id project,
  field "primary_root" summary = Some (optional_string (workspace_primary (project_workspace project))).
 Proof.
  intros value id project Present.
- exists (Publication.project_summary_json (world_tasks value) id project); split.
+ exists (Publication.project_summary_json value id project); split.
  - unfold Queries.projects_json, Publication.projects_json.
    apply in_map_iff; exists (id,project); split; [reflexivity|exact Present].
  - split; [|split; reflexivity].

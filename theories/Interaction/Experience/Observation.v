@@ -96,7 +96,8 @@ Definition context_origin_choices snapshot state {e}(subject:Model.subject e):li
   |_=>[]end|None=>[]end in
  Fields.ChoiceValue "environment" "使用环境默认配置"::parent++inherited_project++
  fold_right(fun project rest=>match natural_field "id" project,string_field "name" project with
- |Some id,Some name=>Fields.ChoiceValue(String.append "project/" (show_natural id))name::rest
+ |Some id,Some name=>if flag "archived" project then rest
+    else Fields.ChoiceValue(String.append "project/" (show_natural id))name::rest
  |_,_=>rest end)[](items "projects" snapshot).
 Definition explicit_choices_for snapshot state {e}(subject:Model.subject e)(observe:unit->Fields.observed):list Fields.choice_value:=
  let models _:=profile_choices(model_profiles snapshot subject)in

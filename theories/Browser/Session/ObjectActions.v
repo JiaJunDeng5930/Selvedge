@@ -117,8 +117,17 @@ Definition delete_card_obstruction snapshot (accepted:State.public_command) :=
      else Some "正在执行的对话或工作流结束后，才能删除这张卡片。"
    |None=>Some "这张卡片已不存在。" end
  else None.
+Definition delete_project_obstruction snapshot (accepted:State.public_command) :=
+ let source:=encode_command accepted in
+ if String.eqb (text "op" source) "delete_project" then
+   match bind (natural_field "project_id" source) (fun id=>Read.find_project id snapshot) with
+   |Some project=>Read.project_delete_reason snapshot project
+   |None=>Some "这个项目已不存在。" end
+ else None.
 Definition observe_in snapshot s value :=
- match bind (command value) (delete_card_obstruction snapshot) with
+ let obstruction command:=match delete_project_obstruction snapshot command with
+ |Some reason=>Some reason|None=>delete_card_obstruction snapshot command end in
+ match bind (command value) obstruction with
  |None=>observe s value
  |Some reason=>Action(action_key value)(action_label value)(action_operation value)
    (action_confirmation value)(Unavailable reason) end.

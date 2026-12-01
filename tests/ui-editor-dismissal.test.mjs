@@ -4,6 +4,29 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { browserFixture } from './fixtures/browser.mjs';
 
+test('clicking the backdrop keeps unsaved card and project drafts open', async t => {
+  const { page } = await browserFixture(t);
+  const nav = page.getByRole('navigation', { name: 'Global navigation', exact: true });
+  for (const { entry, dialogName, label } of [
+    { entry: '卡片看板', dialogName: '新建卡片', label: '标题' },
+    { entry: '项目', dialogName: '新建项目', label: '项目名称' },
+  ]) {
+    await nav.getByRole('button', { name: entry, exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: dialogName, exact: true }).click();
+    const editor = page.getByRole('dialog', { name: dialogName, exact: true });
+    const input = editor.getByRole('textbox', { name: label, exact: true });
+    const draft = 'Unsaved until I choose to close it';
+    await input.fill(draft);
+    const bounds = await editor.boundingBox();
+    assert.ok(bounds.x > 8, 'The click is outside the editor and inside the viewport');
+    await page.mouse.click(bounds.x - 8, bounds.y + 24);
+    assert.equal(await editor.isVisible(), true);
+    assert.equal(await input.inputValue(), draft);
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+  }
+});
+
 test('a canceled card capture gives the next stage a fresh draft, while successful continuous capture retains its settings', async t => {
   const { page, command, requests } = await browserFixture(t);
   await page.getByRole('navigation', { name: 'Global navigation', exact: true })

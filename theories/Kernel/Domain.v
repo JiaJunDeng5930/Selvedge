@@ -347,6 +347,7 @@ Record project := Project {
   project_guidance : Guidance.t;
   project_worktree : bool;
   project_order : N;
+  project_archived : bool;
   project_deleted : bool;
   project_resource : option N
 }.

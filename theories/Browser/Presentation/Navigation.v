@@ -213,10 +213,11 @@ Definition project_entry selected_id s current parent members hint (project:proj
  let expanded:=negb(existsb(N.eqb id)(State.collapsed_projects s))in
  Node key "project-group"(project_name project)Roles.Section(ProjectGroup id selected expanded)
   (region key "actions" "" Roles.Section
-    [declared key Roles.Button(secondary "toggle"(if expanded then "收起项目" else "展开项目")(Input.ToggleProjectGroup id));
-     declared key(Roles.NavigationEntry selected)(secondary "open"(project_name project)(Input.Navigate(ProjectHome id)));
-     declared key Roles.Button(secondary "create" "在项目中开始对话"(Input.BeginTask(Some id)));
-     declared key Roles.Button(secondary "more" "项目操作"(Input.OpenObjectActions(ProjectActions id)(part key "more")))] ::
+    ([declared key Roles.Button(secondary "toggle"(if expanded then "收起项目" else "展开项目")(Input.ToggleProjectGroup id));
+      declared key(Roles.NavigationEntry selected)(secondary "open"(project_name project)(Input.Navigate(ProjectHome id)))] ++
+     (if project_archived project then [] else
+      [declared key Roles.Button(secondary "create" "在项目中开始对话"(Input.BeginTask(Some id)))]) ++
+     [declared key Roles.Button(secondary "more" "项目操作"(Input.OpenObjectActions(ProjectActions id)(part key "more")))]) ::
    if expanded then map(task_entry_tree current (State.collapsed_tasks s) key hint)(List.rev(forest(value_or [] (TaskIdMap.find id members)))) else []).
 Definition work_archive_action parent work archived :=
  match Schema.decode_command Commands.command_specs
@@ -255,6 +256,7 @@ Definition task_collection snapshot s :=
    let scoped:=work_tasks(State.active_work navigation)(current_tasks all) in
    let members:=tasks_by_project scoped in
    let hint:=task_identity_hint (title_counts scoped) in
+   let groups:=filter (fun project=>negb(project_archived project)) groups in
    let visible:=match State.active_work navigation with
     |None=>groups|Some _=>filter(fun p=>TaskIdMap.mem (project_id p) members)groups end in
    let independent:=match forest(project_tasks None scoped)with

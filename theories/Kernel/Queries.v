@@ -70,7 +70,7 @@ Definition read_project (id : N) (value : world) :=
    else State.success (project_json id project)
  | None => State.failure "project_not_found" "The project does not exist" end.
 Definition projects_json (value : world) :=
- Publication.projects_json (world_projects value) (world_tasks value).
+ Publication.projects_json value.
 Definition handle_describe (_payload : Selvedge.Generated.Commands.describe_payload)
  (_caller : option N) (value : world) : json :=
  State.success describe.

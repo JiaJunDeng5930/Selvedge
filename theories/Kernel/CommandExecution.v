@@ -64,7 +64,7 @@ Definition create_project (name : D.denote Workspace.project_name_declaration) (
         N.ltb (next_project value) 4294967295 then
      let id := next_project value in
      let project := Project (proj1_sig name) workspace guidance (match worktree with Some value => value | None => false end)
-      (State.next_project_order value) false owner in
+      (State.next_project_order value) false false owner in
      accept (project_json id project) (append_project project value) []
      else reject "invalid_project" "Project guidance or registry capacity is invalid" value
      end
@@ -96,27 +96,35 @@ Definition update_project (id : N) (name : option (D.denote Workspace.project_na
        | Some guidance =>
        if ready && guidance_member workspace guidance then
        let project := Project name workspace guidance (match worktree with Some value => value | None => project_worktree project end)
-        (State.next_project_order value) false owner in
+        (State.next_project_order value) (project_archived project) false owner in
        accept (project_json id project) (put_project id project value) []
        else reject "invalid_project" "Project guidance is invalid" value
        end
      end
    end
  end.
+Definition set_project_archived (id : N) (archived : bool) (value : world) :=
+ match find_project id value with
+ | Some project => if project_deleted project
+   then reject "project_not_found" "The project does not exist" value else
+   if Bool.eqb archived (project_archived project)
+   then accept (project_json id project) value [] else
+   let updated := Project (project_name project) (project_workspace project)
+     (Domain.project_guidance project) (project_worktree project) (project_order project)
+     archived false (project_resource project) in
+   accept (project_json id updated) (put_project id updated value) []
+ | None => reject "project_not_found" "The project does not exist" value end.
 Definition delete_project (id : N) (value : world) :=
- if Selvedge.Features.Domain.board_card_uses_project id
-      (Selvedge.Features.Domain.feature_board (world_features value)) ||
-    Selvedge.Features.Domain.sharing_retains_project id
-      (Selvedge.Features.Domain.feature_sharing (world_features value))
- then reject "project_not_empty" "A project referenced by a board card or ChatGPT grant cannot be deleted" value else
  match find_project id value with
  | None => reject "project_not_empty" "The project must exist and have no references before it can be deleted" value
  | Some project => if project_deleted project then reject "project_not_empty" "The project must exist and have no references before it can be deleted" value else
-   if existsb (fun task => match settings_project (task_current_settings task) with
-     | Some current => N.eqb id current | None => false end) (world_tasks value)
-   then reject "project_not_empty" "A project referenced by a task cannot be deleted" value
-   else accept JNull
-    (put_project id (Project "" (Workspace [] None) None false (project_order project) true None) value) []
+   match project_deletion_reference id value with
+   | Some (ProjectConversation _) => reject "project_not_empty" "A project referenced by a task cannot be deleted" value
+   | Some ProjectBoardCard => reject "project_not_empty" "A project referenced by a board card cannot be deleted" value
+   | Some ProjectConnection => reject "project_not_empty" "A project referenced by a ChatGPT grant or request cannot be deleted" value
+   | None => accept JNull
+      (put_project id (Project "" (Workspace [] None) None false (project_order project) false true None) value) []
+   end
  end.
 Definition speech_transcript (id : N) (session_value item_value : D.denote D.nonblank_text) (speaker : Domain.speaker)
  (completion : speech_completion) (text_value : D.denote D.nonblank_text) (value : world) :=
@@ -295,6 +303,11 @@ Definition handle_update_project (request : Selvedge.Generated.Commands.update_p
  let id := Selvedge.Generated.Commands.update_project_project_id request in
  check_project_git id (Selvedge.Generated.Commands.update_project_worktree_git_admitted request) value
   (update_project id (Selvedge.Generated.Commands.update_project_name_admitted request) (Selvedge.Generated.Commands.update_project_workspace_admitted request) (Selvedge.Generated.Commands.update_project_guidance_admitted request) (Selvedge.Generated.Commands.update_project_create_worktree request) (Selvedge.Generated.Commands.update_project_workspace_binding_admitted request) value).
+
+Definition handle_set_project_archived (request : Selvedge.Generated.Commands.set_project_archived_payload)
+ (_context : option N) (value : world) :=
+ set_project_archived (Selvedge.Generated.Commands.set_project_archived_project_id request)
+  (Selvedge.Generated.Commands.set_project_archived_archived request) value.
 
 Definition handle_delete_project (request : Selvedge.Generated.Commands.delete_project_payload)
  (context : option Tasks.native_call) (value : world) : decision :=

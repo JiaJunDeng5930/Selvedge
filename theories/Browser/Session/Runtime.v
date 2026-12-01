@@ -169,6 +169,7 @@ Definition menu_action snapshot subject key occurrence state:=
  |[]=>Authoring.keep state end.
 Definition board_step snapshot input state:option Authoring.result:=match input with
 |Input.BoardClear=>Some(Authoring.keep(SS.with_board BoardFilter.empty state))
+|Input.BoardClearConditions=>Some(Authoring.keep(SS.with_board (BoardFilter.clear_conditions(SS.board_selection state)) state))
 |Input.BoardQuery query=>Some(Authoring.keep(SS.with_board(BoardFilter.set_query query(SS.board_selection state))state))
 |Input.BoardTab tab=>Some(Authoring.keep(SS.with_board(BoardFilter.set_tab tab(SS.board_selection state))state))
 |Input.BoardToggle category value=>Some(Authoring.keep(SS.with_board(BoardFilter.toggle category value(SS.board_selection state))state))

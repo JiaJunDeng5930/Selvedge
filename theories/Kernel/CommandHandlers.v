@@ -39,6 +39,7 @@ Definition handlers : G.handler_table handler := {|
  G.handle_describe := fun payload caller value => Selvedge.Kernel.Queries.handle_describe payload caller value;
  G.handle_create_project := fun payload context value => Selvedge.Kernel.CommandExecution.handle_create_project payload context value;
  G.handle_update_project := fun payload context value => Selvedge.Kernel.CommandExecution.handle_update_project payload context value;
+ G.handle_set_project_archived := fun payload context value => Selvedge.Kernel.CommandExecution.handle_set_project_archived payload (option_map Tasks.native_owner context) value;
  G.handle_delete_project := fun payload context value => Selvedge.Kernel.CommandExecution.handle_delete_project payload context value;
  G.handle_list_projects := fun payload caller value => Selvedge.Kernel.Queries.handle_list_projects payload caller value;
  G.handle_read_project := fun payload caller value => Selvedge.Kernel.Queries.handle_read_project payload caller value;

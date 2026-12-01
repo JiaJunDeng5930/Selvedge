@@ -113,23 +113,31 @@ Definition task_snapshot := task_snapshot_with_payload true true true true.
 Definition project_task_count (id : N) (tasks : list task) :=
  N.of_nat (ListCount.count (fun task => match settings_project (task_current_settings task) with
  | Some selected => N.eqb selected id | None => false end) tasks).
-Definition project_summary_fields id value count :=
+Definition project_reference_json reference :=
+ match reference with
+ | None => JNull
+ | Some (ProjectConversation id) => JObject [("kind",JString "conversation");("task_id",number id)]
+ | Some ProjectBoardCard => JObject [("kind",JString "card")]
+ | Some ProjectConnection => JObject [("kind",JString "connection")] end.
+Definition project_summary_fields id value count reference :=
  project_fields id value ++ [
  ("root_count", number (N.of_nat (List.length (workspace_roots (project_workspace value)))));
  ("primary_root", optional_string (workspace_primary (project_workspace value)));
- ("task_count", number count); ("sort_order", number (project_order value))].
-Definition project_summary_json (tasks : list task) (id : N) (value : project) :=
- JObject (project_summary_fields id value (project_task_count id tasks)).
+ ("task_count", number count); ("sort_order", number (project_order value));
+ ("deletion_reference", project_reference_json reference)].
+Definition project_summary_json (state : world) (id : N) (value : project) :=
+ JObject (project_summary_fields id value (project_task_count id (world_tasks state))
+  (project_deletion_reference id state)).
 Definition published_project_count id value :=
  N.of_nat (List.length (WorkspaceUses.project_tasks id (TaskRegistry.workspace_uses (world_task_registry value)))).
 Definition project_publication_at id value :=
  match find_project id value with
  | Some current => if project_deleted current then JNull else
-   JObject (project_summary_fields id current (published_project_count id value))
+   JObject (project_summary_fields id current (published_project_count id value) (project_deletion_reference id value))
  | None => JNull
  end.
-Definition projects_json (projects : list project) (tasks : list task) :=
- map (fun entry => project_summary_json tasks (fst entry) (snd entry)) (Workspace.ordered_projects projects).
+Definition projects_json (value : world) :=
+ map (fun entry => project_summary_json value (fst entry) (snd entry)) (Workspace.ordered_projects (world_projects value)).
 Definition graph_snapshot id graph :=
  match Features.graph_json id graph with JObject fields=>JObject(fields++
   [("work_id",optional_number(Selvedge.Features.Domain.graph_work graph))])
@@ -271,7 +279,7 @@ Definition card_publication_at id value :=
 Definition workflow_instance_at id value :=
  match Workflow.lookup_instance id value with Some instance => Workflow.instance_json value id instance | None => JNull end.
 Definition project_publication_fields (value : world) := [
- ("projects", JArray (projects_json (world_projects value) (world_tasks value)))].
+ ("projects", JArray (projects_json value))].
 Module F := Selvedge.Features.Domain.
 Record publication_change := PublicationChange {
  publication_before : world;
@@ -355,6 +363,11 @@ Definition project_affected_by_task (row : IndexedRegistry.difference task) :=
    | Some task => publication_project task | None => None end in
  let current := publication_project (IndexedRegistry.difference_after _ row) in
  if Workspace.same_resource prior current then [] else add_optional prior (add_optional current []).
+Definition project_affected_by_card (edit : IndexedRegistry.difference (option F.card)) :=
+ let project card := match card with Some current => F.draft_project (F.card_contents current) | None => None end in
+ let prior := project (match IndexedRegistry.difference_before _ edit with Some card => card | None => None end) in
+ let current := project (IndexedRegistry.difference_after _ edit) in
+ if Workspace.same_resource prior current then [] else add_optional prior (add_optional current []).
 Definition task_card_dependents current row := BoardFacts.linked_card_ids (changed_row_id row) current.
 Definition active_task_changed (row : IndexedRegistry.difference task) :=
  match IndexedRegistry.difference_before _ row with
@@ -409,8 +422,13 @@ Definition commit_publication (same_task : task -> task -> bool) (before after :
      (map (IndexedRegistry.difference_id _) cards ++ flat_map (fun edit => add_optional (instance_affected_card edit) []) instances ++
       flat_map (task_card_dependents after) changed ++
       flat_map (fun name => BoardFacts.unlinked_card_ids name after) (linked_profile_changes before after cards changed)) in
+   let sharing_changed := negb (shared_value (F.feature_sharing (world_features before))
+     (F.feature_sharing (world_features after))) in
+   let affected_projects := if sharing_changed
+     then map fst (Workspace.ordered_projects (world_projects after)) else [] in
    Some (CommitImpact tasks projects cards instances
-     (identities (map (IndexedRegistry.difference_id _) projects ++ flat_map project_affected_by_task changed))
+     (identities (map (IndexedRegistry.difference_id _) projects ++ flat_map project_affected_by_task changed ++
+       flat_map project_affected_by_card cards ++ affected_projects))
      affected_cards
      (identities (map (IndexedRegistry.difference_id _) instances ++
         flat_map (fun row => Workflow.task_instances (changed_row_id row) after) changed))

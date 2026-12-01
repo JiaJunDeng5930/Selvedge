@@ -86,6 +86,7 @@ Proof.
  destruct (string_field "name" value); cbn [bind]; [|discriminate].
  destruct (bind (field "workspace" value) Read.KernelCodec.parse_workspace) as [workspace|]; cbn [bind]; [|discriminate].
  destruct (bind (field "guidance" value) (Read.KernelCodec.parse_guidance workspace)); cbn [bind]; [|discriminate].
+ destruct (bool_field "archived" value); cbn [bind]; [|discriminate].
  intros Observed. now inversion Observed.
 Qed.
 

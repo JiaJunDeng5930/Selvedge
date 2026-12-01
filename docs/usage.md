@@ -76,8 +76,11 @@ The service home is protected, so keep it separate from project code directories
 macOS uses Seatbelt; Linux requires bubblewrap and seccomp support. Unavailable
 isolation fails closed, rather than falling back to an ordinary host shell.
 
-`create_project`, `update_project`, `read_project`, `list_projects` and
-`delete_project` are native commands. Task creation/fork accepts a `settings`
+`create_project`, `update_project`, `read_project`, `list_projects`,
+`set_project_archived` and `delete_project` are native commands. Use Archive
+Project in the project menu to remove it from daily lists. Its conversations
+remain readable, and you can restore it from Archived Projects.
+Task creation/fork accepts a `settings`
 object with `project_id`, `workspace`, `sandbox`, `approval`, and
 `realtime_context`.
 
