@@ -72,9 +72,14 @@ test('a long command can be reviewed while its decision stays visible and accept
   assert.match(await details.locator(':scope > *').first().innerText(), /命令/u);
   const decideBefore = await approve.boundingBox();
   assert.ok(decideBefore.y >= presentation.bottom && decideBefore.y + decideBefore.height <= 720);
-  const decisionRows = await queue.locator('[data-semantic-key="approval-actions"]').getByRole('button').evaluateAll(buttons =>
-    new Set(buttons.map(button => Math.round(button.getBoundingClientRect().top))).size);
-  assert.equal(decisionRows, 1);
+  const decisionsInView = await queue.locator('[data-semantic-key="approval-actions"]').getByRole('button').evaluateAll(buttons => {
+    const boxes = buttons.map(button => button.getBoundingClientRect());
+    return new Set(boxes.map(box => Math.round(box.top))).size === 1 && buttons.every((button, index) => {
+      const box = boxes[index];
+      return button.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom - 2));
+    });
+  });
+  assert.ok(decisionsInView, 'The decision buttons share a row and are entirely inside the reading viewport');
   await details.focus();
   await details.press('PageDown');
   await page.waitForFunction(id => document.getElementById(id)?.scrollTop > 0, await details.getAttribute('id'));

@@ -407,8 +407,8 @@
   [data-semantic-key="approval-actions"] {
     gap: .25rem .15rem !important;
     & > button {
-      min-block-size: max(44px, 1.65lh) !important;
-      padding-inline: .14em !important;
+      min-block-size: 44px !important;
+      padding: .14em !important;
       & > svg { display: none !important; }
     }
   }
