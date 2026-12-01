@@ -442,7 +442,7 @@ test('returning to a search result keeps its title readable below the large-type
 
 test('search opens a readable question above its highlighted match on narrow screens', { timeout: 30000 }, async t => {
   const title = '整理发布前检查清单';
-  const question = '产品走查测试。请给出发布前检查清单，并标出仍需同事决定的事项。';
+  const question = '产品走查测试。请给出发布前检查清单，包含三条检查项、一个两行状态表和一段演示 JSON。只回复文本，不要改动文件。';
   const identifierTitle = '发布排查 VPSUX10BLONGREFERENCE';
   const identifierQuestion = '请核实访问配置，列出发布前应当检查的事项。';
   const fixture = await browserFixture(t, { taskTitle: prompt => prompt.includes('核实访问配置') ? identifierTitle : title });
@@ -472,14 +472,22 @@ test('search opens a readable question above its highlighted match on narrow scr
     await page.waitForFunction(() => CSS.highlights?.has('selvedge-history-match'));
     const original = main.locator('[data-reading-anchor] .markdown').getByText(expectedQuestion, { exact: true });
     const placement = await original.evaluate(node => {
-      const reader = node.closest('[data-reading-root]').getBoundingClientRect();
+      const readerElement = node.closest('[data-reading-root]');
+      const reader = readerElement.getBoundingClientRect();
+      const bubble = node.closest('[data-surface-role="user-message"]').getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(node);
       const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
-      return { top: reader.top, bottom: reader.bottom, lines: lines.map(({ top, bottom }) => ({ top, bottom })) };
+      return { top: reader.top, bottom: reader.bottom,
+        readerWidth: reader.width, bubbleWidth: bubble.width, bubbleRight: bubble.right, readerRight: reader.right,
+        lines: lines.map(({ top, bottom }) => ({ top, bottom })) };
     });
     assert.ok(placement.lines.length > 1 && placement.lines.every(line =>
       line.top >= placement.top && line.bottom <= placement.bottom), JSON.stringify(placement));
+    if (width === 420 && expectedTitle === title) {
+      assert.ok(placement.bubbleWidth >= placement.readerWidth * .87 &&
+        placement.bubbleRight <= placement.readerRight, JSON.stringify(placement));
+    }
     const heading = main.getByRole('heading', { name: expectedTitle, exact: true });
     assert.ok(await heading.evaluate(node => {
       const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
@@ -528,6 +536,37 @@ test('search opens a readable question above its highlighted match on narrow scr
     await main.getByRole('button', { name: '返回搜索结果', exact: true }).click();
     await match.and(page.locator(':focus')).waitFor();
   }
+
+  const fresh = await fixture.browser.newContext({ viewport: { width: 420, height: 720 } });
+  t.after(() => fresh.close());
+  const loadingPage = await fresh.newPage();
+  const heldHistory = Promise.withResolvers();
+  const historyStarted = Promise.withResolvers();
+  t.after(() => heldHistory.resolve());
+  await loadingPage.route(url => url.pathname === '/api/browser/state' && url.searchParams.has('history'), async route => {
+    historyStarted.resolve();
+    await heldHistory.promise;
+    await route.continue();
+  });
+  await loadingPage.goto(running.url);
+  await loadingPage.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await loadingPage.getByRole('button', { name: '全局导航', exact: true }).click();
+  await loadingPage.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const loadingMain = loadingPage.getByRole('main');
+  const loadingQuery = loadingMain.getByRole('searchbox');
+  await loadingQuery.fill('发布前');
+  await loadingQuery.press('Enter');
+  await loadingMain.getByRole('button', { name: title + ' · 用户', exact: true }).press('Enter');
+  await historyStarted.promise;
+  await loadingMain.getByText('正在加载对话…', { exact: true }).waitFor();
+  const detail = loadingMain.getByRole('button', { name: '任务详情', exact: true });
+  await loadingPage.keyboard.press('Tab');
+  await detail.and(loadingPage.locator(':focus')).waitFor();
+  heldHistory.resolve();
+  await loadingPage.waitForFunction(() => CSS.highlights?.has('selvedge-history-match'));
+  await loadingMain.getByText(question, { exact: true }).waitFor();
+  assert.ok(await detail.evaluate(button => document.activeElement === button),
+    'The search match preserves the focus chosen while its history was loading');
 });
 
 test('A search result opens and highlights a deep visible match while later replies render', { timeout: 60000 }, async t => {

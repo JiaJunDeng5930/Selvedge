@@ -21,6 +21,12 @@
   scrollbar-color: color-mix(in srgb, var(--selvedge-muted) 46%, transparent) transparent;
   scroll-padding-block-start: .5rem;
   contain: layout;
+  container: conversation-reader / inline-size;
+}
+@container conversation-reader (max-width: 440px) {
+  [data-surface-role="user-message"] {
+    max-inline-size: calc(100% - 12px) !important;
+  }
 }
 [data-surface-role="monitored-message"] {
   --monitored-tint: #38688c;
@@ -504,8 +510,27 @@
   font-family: var(--rich-code-font) !important;
   white-space: pre-wrap;
   min-inline-size: 0;
-  text-indent: var(--approval-continuation, 2ch) hanging each-line;
-  & > [data-approval-command-word] {
+  & [data-approval-command-line] {
+    position: relative;
+    display: block;
+    min-block-size: 1lh;
+    text-indent: var(--approval-continuation, 2ch) hanging;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: .25lh auto auto -7px;
+      block-size: .5lh;
+      inline-size: 2px;
+      border-radius: 1px;
+      background: var(--selvedge-connector);
+    }
+    & + [data-approval-command-line] {
+      padding-block-start: .15em;
+      border-block-start: 1px solid var(--selvedge-border);
+      &::before { inset-block-start: calc(.25lh + .15em); }
+    }
+  }
+  & [data-approval-command-word] {
     display: inline-block;
     max-inline-size: calc(100% - var(--approval-continuation, 2ch));
     vertical-align: top;

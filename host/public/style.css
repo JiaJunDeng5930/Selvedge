@@ -805,11 +805,20 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   min-inline-size: 36px !important;
   min-block-size: 36px !important;
 }
+[data-workspace-heading] [data-semantic-key="task-actions"]:has(
+  > button[data-task-help-current]:is(:hover, :focus-visible):not([data-help-dismissed]))
+  > button:not([data-task-help-current])::after {
+  display: none;
+}
 [data-workspace-heading] :is([data-semantic-key="details"], [data-semantic-key="side/show"]) {
   inline-size: max-content !important;
   max-inline-size: 100% !important;
 }
 @container conversation-heading (max-width: 375px) {
+  [data-workspace-heading] [data-semantic-key="task-actions"] > button:is([data-help], [data-overflow-help])::after {
+    position-area: bottom span-left;
+    justify-self: end;
+  }
   [data-workspace-heading] :is([data-semantic-key="details"], [data-semantic-key="side/show"]) {
     justify-content: center !important;
     padding-inline: 0 !important;
@@ -1293,6 +1302,7 @@ main:has(> [data-page-region="creation-introduction"]) {
 }
 
 [data-page-region="creation-introduction"] + [data-page-region="composer-input"] {
+  container: creation-form / inline-size;
   gap: .4rem !important;
   & [data-composer-dock]:focus-within { outline: none; }
   & [data-composer-dock]:has(> textarea:focus-visible) {
@@ -1336,6 +1346,27 @@ main:has(> [data-page-region="creation-introduction"]) {
   padding-inline: .3rem;
   color: var(--selvedge-muted);
   overflow-wrap: anywhere;
+}
+@container creation-form (inline-size < 15rem) {
+  [data-semantic-key="composer/context"] {
+    display: grid !important;
+    grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
+    gap: .125rem .225rem !important;
+    padding-inline: .25rem !important;
+  }
+  [data-semantic-key="composer/context"] > :is([data-semantic-key="composer/project"], [data-semantic-key="project-workspace-source"]) {
+    grid-column: 1 / -1;
+  }
+  [data-semantic-key="composer/context"] > button {
+    justify-self: start;
+    min-block-size: 44px !important;
+    gap: .125rem !important;
+    padding: .125rem !important;
+  }
+  [data-semantic-key="composer/context"] > [data-semantic-key="creation-worktree"] { white-space: nowrap !important; }
+}
+@container creation-form (inline-size < 330px) {
+  [data-semantic-key="composer/context"] { grid-template-columns: minmax(0, 1fr); }
 }
 @container composer (inline-size < 28rem) {
   @supports not (field-sizing: content) {

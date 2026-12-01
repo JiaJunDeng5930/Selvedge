@@ -244,19 +244,58 @@ Fixpoint directory_path_parts (chunk path : string) : list DOM.node :=
      directory_path_segment chunk :: DOM.Element "" "wbr" [] [] [] (JObject []) [] :: directory_path_parts "" rest
    else directory_path_parts chunk rest
  end.
+Definition command_source_text reversed :=
+ DOM.Text (String.string_of_list_ascii (rev reversed)).
+Fixpoint command_word_parts (source : string) (chunk : list ascii) (parts : list DOM.node) :=
+ match source with
+ | EmptyString => rev (command_source_text chunk :: parts)
+ | String byte rest =>
+   let chunk := byte :: chunk in
+   if Ascii.eqb byte "_"%char || Ascii.eqb byte "-"%char then
+     command_word_parts rest []
+      (DOM.Element "" "wbr" [] [] [] (JObject []) [] :: command_source_text chunk :: parts)
+   else command_word_parts rest chunk parts
+ end.
 Definition add_command_word (reversed : list ascii) (parts : list DOM.node) :=
  match reversed with
  | [] => parts
  | _ => DOM.Element "" "span" [("data-approval-command-word","")] [] [] (JObject [])
-      [DOM.Text (String.string_of_list_ascii (rev reversed))] :: parts
+      (command_word_parts (String.string_of_list_ascii (rev reversed)) [] []) :: parts
  end.
-Fixpoint command_source_parts (source : string) (word : list ascii) (parts : list DOM.node) :=
+Fixpoint command_line_words (source : string) (word : list ascii) (parts : list DOM.node) :=
  match source with
  | EmptyString => rev (add_command_word word parts)
  | String byte rest =>
-   if existsb (Ascii.eqb byte) [" "%char; ascii_of_nat 9; ascii_of_nat 10; ascii_of_nat 13]
-   then command_source_parts rest [] (DOM.Text (String byte EmptyString) :: add_command_word word parts)
-   else command_source_parts rest (byte :: word) parts
+   if existsb (Ascii.eqb byte) [" "%char; ascii_of_nat 9; ascii_of_nat 13] then
+     match word, rest with
+     | _ :: _, String last EmptyString =>
+       (* Keep the terminal backslash beside its preceding word when that word wraps. *)
+       if Ascii.eqb last (ascii_of_nat 92) then rev (add_command_word (last :: byte :: word) parts)
+       else command_line_words rest [] (DOM.Text (String byte EmptyString) :: add_command_word word parts)
+     | _, _ => command_line_words rest [] (DOM.Text (String byte EmptyString) :: add_command_word word parts)
+     end
+   else command_line_words rest (byte :: word) parts
+ end.
+Definition command_source_line reversed ending :=
+ DOM.Element "" "span" [("data-approval-command-line","")] [] [] (JObject [])
+   (command_line_words (String.string_of_list_ascii (rev reversed)) [] [] ++ ending).
+Fixpoint command_source_parts (source : string) (line : list ascii) (parts : list DOM.node) :=
+ match source with
+ | EmptyString =>
+   match line, parts with
+   | [], _ :: _ => rev parts
+   | _, _ => rev (command_source_line line [] :: parts)
+   end
+ | String byte rest =>
+   if Ascii.eqb byte (ascii_of_nat 10) then
+     let '(text, separator) := match line with
+     | last :: previous =>
+       if Ascii.eqb last (ascii_of_nat 13) then (previous, String last (String byte EmptyString))
+       else (line, String byte EmptyString)
+     | [] => (line, String byte EmptyString)
+     end in
+     command_source_parts rest [] (command_source_line text [DOM.Text separator] :: parts)
+   else command_source_parts rest (byte :: line) parts
  end.
 Definition native_string value := match value with
  | JString value=>value | JNull=>"" | value=>render_json value end.
@@ -305,7 +344,7 @@ Definition editor {A} env (activity:bool) key label generation owner field (valu
    Fields.MessageText,Some _=>true|_,_=>false end))] in
  let attrs:=attributes ++ [("aria-label",label)] ++
  (match field with
- |Fields.MessageText=>[("placeholder",match owner with Identity.NewTask _=>"描述你想完成的任务…"|_=>"输入消息…"end);
+ |Fields.MessageText=>[("placeholder",match owner with Identity.NewTask _=>"你想完成什么？"|_=>"输入消息…"end);
    ("data-focus-alias","composer-message")]
  |Fields.CardLabels=>[("placeholder","每行一个标签")]
  |Fields.WorkName=>[("aria-required","true")]

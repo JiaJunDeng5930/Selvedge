@@ -123,6 +123,25 @@ test('a large-type reply leaves space for the source message and keeps its contr
   await page.keyboard.press('Escape');
   await details.waitFor({ state: 'hidden' });
   await trigger.and(page.locator(':focus')).waitFor();
+  await trigger.click();
+  await details.waitFor();
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'hidden' });
+  await trigger.and(page.locator(':focus')).waitFor();
+  const actions = page.getByRole('button', { name: '对话操作', exact: true });
+  await page.keyboard.press('Tab');
+  await actions.and(page.locator(':focus')).waitFor();
+  const tooltipDisplay = control => control.evaluate(button => getComputedStyle(button, '::after').display);
+  assert.ok(await trigger.evaluate(button => button.matches(':hover')));
+  assert.equal(await tooltipDisplay(trigger), 'none');
+  assert.equal(await tooltipDisplay(actions), 'block');
+  await page.mouse.move(5, 500);
+  await trigger.hover();
+  assert.equal(await tooltipDisplay(trigger), 'block');
+  assert.equal(await tooltipDisplay(actions), 'none');
+  await page.mouse.move(5, 500);
+  assert.equal(await tooltipDisplay(actions), 'block');
+  assert.equal(await composer.inputValue(), reply);
 });
 
 test('opening conversation details preserves the desktop reading position and composer', async t => {

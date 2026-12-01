@@ -11,7 +11,8 @@ function insideViewport(bounds, { width, height }) {
 test('creation controls stay together above the draft at desktop and mobile sizes', { timeout: 60000 }, async t => {
   const { page } = await browserFixture(t);
   const viewports = [{ width: 1280, height: 900 }, { width: 390, height: 620 },
-    { width: 740, height: 390 }, { width: 320, height: 620 }];
+    { width: 740, height: 390 }, { width: 320, height: 620 },
+    { width: 420, height: 720, textScale: 200 }];
   const main = page.getByRole('main');
   const input = main.getByRole('combobox', { name: 'Task', exact: true });
   const start = main.getByRole('button', { name: '发送新对话', exact: true, disabled: false });
@@ -21,6 +22,27 @@ test('creation controls stay together above the draft at desktop and mobile size
 
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
+    if (viewport.textScale) {
+      await page.addInitScript(scale => {
+        const setScale = () => document.documentElement.style.setProperty('font-size', scale + '%', 'important');
+        if (document.documentElement) setScale();
+        else document.addEventListener('DOMContentLoaded', setScale, { once: true });
+      }, viewport.textScale);
+      await page.reload();
+      await page.waitForFunction(() => {
+        const choices = document.querySelector('[data-semantic-key="composer/workspace"]');
+        return choices && parseFloat(getComputedStyle(choices).fontSize) >= 24;
+      });
+      await input.clear();
+      assert.ok(await input.evaluate(node => {
+        const style = getComputedStyle(node);
+        const placeholder = getComputedStyle(node, '::placeholder');
+        const context = document.createElement('canvas').getContext('2d');
+        context.font = placeholder.font || style.font;
+        const available = node.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+        return context.measureText(node.placeholder).width <= available;
+      }));
+    }
     await input.fill(message);
     await start.waitFor();
     const closed = await input.boundingBox();
@@ -34,12 +56,43 @@ test('creation controls stay together above the draft at desktop and mobile size
       assert.ok(selectedWorkspace.x - (project.x + project.width) <= 20, 'Workspace is next to the project');
       assert.ok(worktree.x - (selectedWorkspace.x + selectedWorkspace.width) <= 20, 'Worktree is next to Workspace');
     }
+    if (viewport.textScale) {
+      assert.ok(Math.abs((worktree.y + worktree.height / 2) -
+        (selectedWorkspace.y + selectedWorkspace.height / 2)) <= 2,
+        'Workspace and the worktree control share a compact row');
+      assert.ok(worktree.x >= selectedWorkspace.x + selectedWorkspace.width);
+      for (const label of [workspace.locator('[data-summary-role="principal"]'),
+        creationWorktreeSwitch(page).getByText('临时工作树', { exact: true })]) {
+        const placement = await label.evaluate(node => {
+          const box = node.getBoundingClientRect();
+          const range = document.createRange();
+          const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+          const lines = [];
+          for (let item = text.nextNode(); item; item = text.nextNode()) {
+            range.selectNodeContents(item);
+            lines.push(...[...range.getClientRects()].filter(rect => rect.width > 0));
+          }
+          return { label: node.textContent, rows: new Set(lines.map(line => Math.round(line.top))).size,
+            complete: lines.every(line => line.left >= box.left - 1 && line.right <= box.right + 1) };
+        });
+        assert.ok(placement.rows === 1 && placement.complete, JSON.stringify(placement));
+      }
+      const selectedProject = creationProjectTrigger(page);
+      await selectedProject.click();
+      const projects = page.getByRole('dialog', { name: '选择项目', exact: true });
+      await projects.waitFor();
+      await page.keyboard.press('Escape');
+      await projects.waitFor({ state: 'hidden' });
+      assert.deepEqual(await input.boundingBox(), closed);
+      assert.equal(await input.inputValue(), message);
+    }
     assert.equal(await creationContext(page).evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)');
 
     await workspace.press('Enter');
     await menu.waitFor();
     const opened = await input.boundingBox();
-    assert.ok(opened && Math.abs(opened.y - closed.y) <= 2 && Math.abs(opened.x - closed.x) <= 2, size);
+    assert.ok(opened && Math.abs(opened.y - closed.y) <= 2 && Math.abs(opened.x - closed.x) <= 2,
+      JSON.stringify({ size, closed, opened }));
     assert.ok(insideViewport(await menu.boundingBox(), viewport), size);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });

@@ -9,10 +9,11 @@ test('a long command can be reviewed while its decision stays visible and accept
   const title = 'Decide whether to run a command';
   const commandEnd = 'final-review-marker';
   const reviewWord = 'stage_01_layout_readability';
+  const longArgument = 'quarterly_release_review_readiness';
   const shellCommand = [
     ['printf "%s\\n"', 'VPSUX508_REVIEW_HEAD', reviewWord,
-      ...Array.from({ length: 9 }, (_, i) => 'review-argument-' + i)].join(' '),
-    'printf "%s\\n" ' + commandEnd,
+      ...Array.from({ length: 9 }, (_, i) => 'review-argument-' + i), longArgument, '\\'].join(' '),
+    '  printf "%s\\n" ' + commandEnd,
   ].join('\n');
   await command({ op: 'create', profile, message: title, settings: { approval: { mode: 'ask-for-approval' } } });
   for (let attempt = 0; !fixture.requests.length && attempt < 200; attempt++) await delay(25);
@@ -63,19 +64,39 @@ test('a long command can be reviewed while its decision stays visible and accept
   const commandText = details.locator('[data-semantic-key="approval-command-source"]');
   await commandText.waitFor();
   assert.equal(await commandText.textContent(), shellCommand);
-  const placement = await commandText.evaluate((code, word) => {
+  const placement = await commandText.evaluate((code, { word, longWord }) => {
     const groups = Array.from(code.querySelectorAll('[data-approval-command-word]'));
-    const positions = groups.filter(node => node.textContent === 'printf').map(node => node.getBoundingClientRect().left);
-    const marker = groups.find(node => node.textContent === word);
-    const range = document.createRange();
-    range.selectNodeContents(marker);
-    return {
-      sourceStartsAlign: positions.length === 2 && Math.abs(positions[0] - positions[1]) < 1,
-      wordStaysTogether: range.getClientRects().length === 1,
-      wordIndents: marker.getBoundingClientRect().left > positions[0] + 8,
+    const sourceLines = [...code.querySelectorAll('[data-approval-command-line]')];
+    const continuationRows = element => {
+      const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const rows = new Map();
+      const range = document.createRange();
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        for (let i = 0; i < node.length; i++) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const top = Math.round(range.getBoundingClientRect().top);
+          rows.set(top, (rows.get(top) ?? '') + node.data[i]);
+        }
+      }
+      return [...rows.values()];
     };
-  }, reviewWord);
-  assert.deepEqual(placement, { sourceStartsAlign: true, wordStaysTogether: true, wordIndents: true });
+    const marker = groups.find(node => node.textContent === word);
+    const pieces = continuationRows(groups.find(node => node.textContent.startsWith(longWord)));
+    return {
+      sourceLinesMarked: sourceLines.length === 2 && sourceLines.every(node =>
+        parseFloat(getComputedStyle(node, '::before').blockSize) > 0) &&
+        parseFloat(getComputedStyle(sourceLines[1]).borderTopWidth) > 0,
+      wordStaysTogether: continuationRows(marker).length === 1,
+      wordIndents: marker.getBoundingClientRect().left > groups[0].getBoundingClientRect().left + 8,
+      separatesLongArgument: pieces.length > 1 && pieces.slice(0, -1).every(piece => /[_-]$/u.test(piece)),
+      attachedBackslash: /\w \\$/u.test(pieces.at(-1)),
+    };
+  }, { word: reviewWord, longWord: longArgument });
+  assert.deepEqual(placement, {
+    sourceLinesMarked: true, wordStaysTogether: true, wordIndents: true,
+    separatesLongArgument: true, attachedBackslash: true,
+  });
   const presentation = await details.evaluate(element => {
     const port = element.getBoundingClientRect();
     const firstField = element.firstElementChild.getBoundingClientRect();

@@ -1332,7 +1332,9 @@ function locateHistoryRange(pending, root, target, range) {
 function revealHistoryLocation(location) {
   const { target, range, readerGeneration } = location;
   const active = document.activeElement;
-  if (active === document.body || active === location.invokingFocus || active === location.root) {
+  const heading = location.root.closest('[data-view]').querySelector(
+    '[data-page-region="conversation-title"] > [data-semantic-key="heading"]');
+  if (active === document.body || active === location.invokingFocus || active === location.root || active === heading) {
     target.setAttribute('tabindex', '-1');
     const advance = event => {
       if (event.target !== target || event.key !== 'Tab' || event.defaultPrevented || event.isComposing ||
@@ -1732,12 +1734,18 @@ for (const name of ['pointerover', 'focusin']) surface.addEventListener(name, ev
   if (button) {
     if (button.hasAttribute('data-help') || button.getAttribute('aria-busy') === 'true') {
       button.removeAttribute('data-overflow-help');
-      return;
+    } else {
+      const label = Array.from(button.querySelectorAll('[data-overflow-label]')).find(node =>
+        node.scrollWidth > node.clientWidth || !node.getClientRects().length);
+      if (label) button.dataset.overflowHelp = label.dataset.overflowLabel;
+      else button.removeAttribute('data-overflow-help');
     }
-    const label = Array.from(button.querySelectorAll('[data-overflow-label]')).find(node =>
-      node.scrollWidth > node.clientWidth || !node.getClientRects().length);
-    if (label) button.dataset.overflowHelp = label.dataset.overflowLabel;
-    else button.removeAttribute('data-overflow-help');
+    const taskActions = button.closest('[data-workspace-heading] [data-semantic-key="task-actions"]');
+    if (taskActions && button.matches('[data-help], [data-overflow-help]') &&
+        (name === 'focusin' ? button.matches(':focus-visible') : !button.contains(event.relatedTarget))) {
+      taskActions.querySelector('[data-task-help-current]')?.removeAttribute('data-task-help-current');
+      button.setAttribute('data-task-help-current', '');
+    }
     return;
   }
   const label = event.target.closest?.('[data-overflow-label]');
@@ -2018,7 +2026,9 @@ async function execute(effect, collectionPosition) {
     }
     case 'scroll_to_message': {
       retireHistoryLocation();
-      pendingHistoryLocation = { ...effect, namespace: publication.namespace, invokingFocus: document.activeElement,
+      const active = document.activeElement;
+      const invokingFocus = active?.closest(historyResultsSelector) ? active : null;
+      pendingHistoryLocation = { ...effect, namespace: publication.namespace, invokingFocus,
         navigationGeneration: integral(state.navigation.generation), readerGeneration: integral(effect.reader_generation).toString(),
         taskId: integral(effect.task_id).toString() };
       retryHistoryLocation();
