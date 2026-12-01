@@ -22,7 +22,8 @@ Record preview_request := PreviewRequest { preview_file:attachment; preview_trig
 Definition encode_preview p := JObject[("file",encode_attachment(preview_file p));("trigger",JString(preview_trigger p))].
 Definition decode_preview j := f <- bind(field "file" j) decode_attachment ;; t <- string_field "trigger" j ;; Some(PreviewRequest f t).
 Record directory_request := DirectoryRequest { directory_editor:editor; directory_path:string;
- directory_trigger:string; directory_previous:option string; directory_environment:option string }.
+ directory_trigger:string; directory_previous:option string; directory_environment:option string;
+ directory_add_occurrence:option N }.
 Definition directory_environment_fields (environment : option string) :=
  match environment with Some id=>[("environment",JString id)] |None=>[]end.
 Definition decode_directory_environment j :=
@@ -30,12 +31,14 @@ Definition decode_directory_environment j :=
  |None=>Some None |Some value=>option_map (@Some string) (as_string value) end.
 Definition encode_directory d := JObject
  ([("editor",encode_editor(directory_editor d));("path",JString(directory_path d));
-   ("trigger",JString(directory_trigger d));("previous",DraftCodec.optional_value JString(directory_previous d))]++
+   ("trigger",JString(directory_trigger d));("previous",DraftCodec.optional_value JString(directory_previous d));
+   ("add_occurrence",DraftCodec.optional_value number(directory_add_occurrence d))]++
   directory_environment_fields (directory_environment d))%list.
 Definition decode_directory j := e<-bind(field "editor" j)decode_editor;;p<-string_field "path" j;;
  t<-string_field "trigger" j;;previous<-bind(field "previous" j)(DraftCodec.parse_optional as_string);;
  environment<-decode_directory_environment j;;
- Some(DirectoryRequest e p t previous environment).
+ occurrence<-bind(field "add_occurrence" j)(DraftCodec.parse_optional natural);;
+ Some(DirectoryRequest e p t previous environment occurrence).
 Definition directory_entry_schema := [Schema.Field "name" Schema.KText;Schema.Field "path" Schema.KText].
 Definition directory_catalog_schema := [Schema.Field "ok" Schema.KBool;Schema.Field "path" Schema.KText;
  Schema.Field "parent" Schema.KJson;Schema.Field "entries" (Schema.KArray Schema.KJson);
@@ -52,6 +55,12 @@ Definition decode_directory_catalog value : option json :=
    forallb valid_directory_entry(items "entries" value)
    then Some value else None end.
 Definition directory_unavailable := "directory_unavailable".
+Definition directory_error_message code := match code with
+ |"ENOENT"=>"找不到这个目录，请检查路径。"
+ |"ENOTDIR"=>"这个路径不是目录。"
+ |"EACCES"|"EPERM"=>"无法访问此目录，请检查权限。"
+ |_=>"无法读取目录，请检查路径或稍后再试。"
+ end.
 (** A failed directory resource retains the observed code for presentation. *)
 Definition directory_response value : sum string json :=
  match decode_directory_catalog value with
@@ -162,6 +171,18 @@ Definition with_next n s := set next_ticket (fun _ => n) s.
 Definition with_uploads u s := set uploads (fun _ => u) s.
 Definition with_preview p s := set preview (fun _ => p) s.
 Definition with_directory d location s := set directory_location (fun _ => location) (set directory (fun _ => d) s).
+Definition directory_path_check occurrence owner path s :=
+ let pending:=directory s in
+ match resource_request pending with
+ |Some request=>match directory_add_occurrence request with
+   |Some current=>if N.eqb current occurrence && same_editor owner(directory_editor request) &&
+      String.eqb path(directory_path request) then pending else Dormant
+   |None=>Dormant end
+ |None=>Dormant end.
+Definition cancel_directory_path_check occurrence s :=
+ match bind(resource_request(directory s)) directory_add_occurrence with
+ |Some current=>if N.eqb current occurrence then with_directory Dormant "" s else s
+ |None=>s end.
 Definition with_model_preference value s := set model_preference (fun _ => value) s.
 Definition with_storage_problem value s := set storage_problem (fun _ => value) s.
 Definition with_preparations ps s := set preparations (fun _ => ps) s.
@@ -219,7 +240,8 @@ Inductive service_effect :=
 | FetchPreview(ticket:N)(file:attachment) | ReleasePreview(url:string) | DownloadFile(file:attachment)
 | ObserveDirectories(ticket:N)(workspace:json)(owner:editor) | ObserveWorkspaceGit(ticket:N)(request:Observation.git_request)
 | ObserveCloudRepository(ticket:N)(primary:string)
-| ListDirectory(ticket:N)(path:string)(owner:editor)(environment:option string) | DirectoryChosen(owner:editor)(path:string) | Focus(trigger:string).
+| ListDirectory(ticket:N)(path:string)(owner:editor)(environment:option string) | DirectoryChosen(owner:editor)(path:string)
+| DirectoryValidated(owner:editor)(occurrence:N)(typed canonical:string) | Focus(trigger:string).
 Record service_result := ServiceResult { service_state:services; service_effects:list service_effect; attached:option(editor*attachment) }.
 Definition keep s := ServiceResult s [] None.
 Definition effects s es := ServiceResult s es None.
@@ -316,8 +338,8 @@ Definition finish_upload t result s :=
     | inl error=>keep(with_uploads(map(settle t (inl error))(uploads s))s)
     | inr value=>ServiceResult(forget_upload t s)[] (Some(upload_editor a,value)) end
   | _=>keep s end.
-Definition begin_directory e path trigger previous environment s := let t:=next_ticket s in
-  effects(with_next(N.succ t)(with_directory(Loading t (DirectoryRequest e path trigger previous environment))path s))
+Definition begin_directory e path trigger previous environment occurrence s := let t:=next_ticket s in
+  effects(with_next(N.succ t)(with_directory(Loading t (DirectoryRequest e path trigger previous environment occurrence))path s))
     [ListDirectory t path e environment].
 Definition visit_directory path s :=
  let browsing:=directory s in
@@ -326,7 +348,7 @@ Definition visit_directory path s :=
  |Some request=>let previous:=match browsing with
    |Loaded _ _ catalog=>string_field "path" catalog
    |_=>directory_previous request end in
-  begin_directory(directory_editor request)path(directory_trigger request)previous(directory_environment request)s
+  begin_directory(directory_editor request)path(directory_trigger request)previous(directory_environment request)None s
  end.
 Definition configuration_write (reset:bool) s :=
   let view := service_configuration s in
@@ -461,16 +483,24 @@ Definition service_step input s :=
       effects s(match r with inr url=>[ReleasePreview url]|inl _=>[]end)end
   | ClosePreview=>effects(with_preview Dormant s)(release_preview s++match preview s with Loading _ p|Loaded _ p _|Failed _ p _=>[Focus(preview_trigger p)]|Dormant=>[]end)
   | Download f=>effects s[DownloadFile f]
-  | OpenDirectory e path trigger environment=>begin_directory e path trigger None environment s
+  | OpenDirectory e path trigger environment=>begin_directory e path trigger None environment None s
   | WriteDirectoryLocation v=>keep(with_directory(directory s)v s)
   | VisitDirectory path=>visit_directory path s
   | GoDirectory=>visit_directory(directory_location s)s
   | DirectoryListed t r=>let ready:=settle t r(directory s)in
-    let location:=directory_location s in
-    let address:=match directory s,ready with
+    match directory s,ready with
     |Loading _ request,Loaded _ _ catalog=>
-     if String.eqb location(directory_path request)then text "path" catalog else location
-    |_,_=>location end in keep(with_directory ready address s)
+     let canonical:=text "path" catalog in
+     match directory_add_occurrence request with
+     |Some occurrence=>effects(with_directory Dormant "" s)
+       [DirectoryValidated(directory_editor request)occurrence(directory_path request)canonical;Focus(directory_trigger request)]
+     |None=>let location:=directory_location s in
+       keep(with_directory ready (if String.eqb location(directory_path request)then canonical else location) s) end
+    |Loading _ request,Failed _ _ _=>
+     let next:=with_directory ready(directory_location s)s in
+     match directory_add_occurrence request with
+     |Some _=>effects next [Focus(directory_trigger request)]|None=>keep next end
+    |_,_=>keep(with_directory ready(directory_location s)s) end
   | ChooseDirectory=>match directory s with Loaded _ r catalog=>effects(with_directory Dormant "" s)[DirectoryChosen(directory_editor r)(text "path" catalog);Focus(directory_trigger r)]|_=>keep s end
   | CloseDirectory=>effects(with_directory Dormant "" s)(match directory s with Loading _ r|Loaded _ r _|Failed _ r _=>[Focus(directory_trigger r)]|Dormant=>[]end)
   end.
@@ -518,6 +548,8 @@ Definition encode_effect e :=
   | ListDirectory t p e environment=>effect "list_directory"(task_observation_fields e
     ([("ticket",number t);("path",JString p)]++directory_environment_fields environment))
   | DirectoryChosen e p=>effect "directory_chosen"[("editor",encode_editor e);("path",JString p)]
+  | DirectoryValidated e occurrence typed canonical=>effect "directory_validated"
+    [("editor",encode_editor e);("occurrence",number occurrence);("entered",JString typed);("path",JString canonical)]
   | Focus t=>effect "focus"[("key",JString t)]end.
 Definition decode_outcome {A} (decode:json->option A) (j:json) : option(sum string A):=
   ok<-bool_field "ok" j;;if ok then v<-bind(field "value" j)decode;;Some(inr v)else e<-string_field "error" j;;Some(inl e).

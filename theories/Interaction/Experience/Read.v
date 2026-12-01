@@ -5,7 +5,7 @@ From Selvedge.Features Require BoardFilter BoardParameters Domain.
 From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Interaction Require Attachments Audit World ModelSelection.
 From Selvedge.Interaction.Experience Require ContextObservation.
-From Selvedge.Interaction.Submission Require Observation.
+From Selvedge.Interaction.Submission Require Observation GraphAuthoring.
 Import ListNotations.
 Open Scope string_scope.
 Module KernelDomain := Selvedge.Kernel.Domain.
@@ -228,9 +228,15 @@ Definition find_workflow_instance snapshot id :=
  World.find_world "workflow_instances" "instance_id" id snapshot.
 Definition ticket_instance snapshot id :=
  bind (bind (ticket_workflow snapshot id) (natural_field "instance_id")) (find_workflow_instance snapshot).
+Definition workflow_instance_skipped_tasks value :=
+ match field "definition" value,string_field "entrance" value with
+ |Some definition,Some entrance=>GraphAuthoring.workflow_unreachable_tasks definition [entrance]
+ |_,_=>[]end.
 Definition workflow_instance_status value :=
  match string_field "state" value with
- | Some "completed" => "已完成" | Some "blocked" => "已阻塞" | _ => "进行中" end.
+ |Some "completed"=>match workflow_instance_skipped_tasks value with
+   |[]=>"已完成"|_=>"已完成 · 有任务未执行" end
+ |Some "blocked"=>"已阻塞"|_=>"进行中" end.
 Definition card_activity_from (task_at instance_at:N->option json) card:=
  match instance_at (card_id card) with
  |Some instance=>workflow_instance_status instance

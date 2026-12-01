@@ -43,7 +43,6 @@ test('a long command can be reviewed while its decision stays visible and accept
   const pixels = locator => locator.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
   const labels = [heading, status, approve, deny];
   const large = await Promise.all(labels.map(pixels));
-  const largeDecisionHeight = (await approve.boundingBox()).height;
   const labelIds = await Promise.all(labels.map(label => label.getAttribute('id')));
   await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   await page.waitForFunction(({ ids, sizes }) => ids.every((id, index) => {
@@ -53,8 +52,10 @@ test('a long command can be reviewed while its decision stays visible and accept
   const regular = await Promise.all(labels.map(pixels));
   for (const [index, size] of regular.entries()) assert.equal(large[index], size * 2);
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
-  await page.waitForFunction(({ id, height }) => document.getElementById(id)?.getBoundingClientRect().height === height,
-    { id: await approve.getAttribute('id'), height: largeDecisionHeight });
+  await page.waitForFunction(({ ids, sizes }) => ids.every((id, index) => {
+    const node = document.getElementById(id);
+    return node && parseFloat(getComputedStyle(node).fontSize) === sizes[index];
+  }), { ids: labelIds, sizes: large });
   const commandText = details.getByText(shellCommand, { exact: true });
   await commandText.waitFor();
   const presentation = await details.evaluate(element => {
@@ -74,7 +75,8 @@ test('a long command can be reviewed while its decision stays visible and accept
   assert.ok(decideBefore.y >= presentation.bottom && decideBefore.y + decideBefore.height <= 720);
   const decisionsInView = await queue.locator('[data-semantic-key="approval-actions"]').getByRole('button').evaluateAll(buttons => {
     const boxes = buttons.map(button => button.getBoundingClientRect());
-    return new Set(boxes.map(box => Math.round(box.top))).size === 1 && buttons.every((button, index) => {
+    const spaced = boxes.every((box, index) => index === 0 || box.left - boxes[index - 1].right >= 7.5);
+    return spaced && new Set(boxes.map(box => Math.round(box.top))).size === 1 && buttons.every((button, index) => {
       const box = boxes[index];
       return button.contains(document.elementFromPoint(box.left + box.width / 2, box.bottom - 2));
     });
@@ -97,10 +99,18 @@ test('a long command can be reviewed while its decision stays visible and accept
     await releaseReceipt.promise;
     return route.continue();
   });
+  const stop = page.getByRole('main').getByRole('button', { name: '停止当前执行', exact: true });
+  const pendingLayout = await Promise.all([stop.boundingBox(), details.boundingBox(), approve.boundingBox()]);
   await deny.click();
   await submitted.promise;
   const waiting = page.getByText('正在提交审批决定…', { exact: true });
   await waiting.waitFor();
+  const submittingLayout = await Promise.all([stop.boundingBox(), details.boundingBox(), approve.boundingBox()]);
+  for (const [index, box] of submittingLayout.entries()) {
+    for (const axis of ['x', 'y', 'width', 'height']) {
+      assert.ok(Math.abs(box[axis] - pendingLayout[index][axis]) <= 1, `Submitting a decision preserves ${index} ${axis}`);
+    }
+  }
   assert.ok(await approve.isDisabled(), 'The opposite decision stays unavailable before the service receives the first');
   assert.ok(await deny.isDisabled());
   assert.equal(decisions, 1);

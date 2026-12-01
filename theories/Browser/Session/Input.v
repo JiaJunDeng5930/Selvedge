@@ -12,7 +12,7 @@ From Selvedge.Interaction.Submission Require Draft.
 From Selvedge.Interaction.Interactive Require Types.
 Import ListNotations.
 Open Scope string_scope.
-Inductive workspace_change := AddDirectory (path:string) | RemoveDirectory (path:string)
+Inductive workspace_change := AddDirectory (path:string) (field:option string) | RemoveDirectory (path:string)
 | ChoosePrimaryDirectory (path:string) | InheritWorkspace.
 Inductive selection_change := SelectionChanged | SelectionFocused | SelectionBlurred.
 Inductive input :=

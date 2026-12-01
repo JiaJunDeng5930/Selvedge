@@ -481,7 +481,10 @@ Definition workflow_history snapshot parent id :=
      [information key "workflow-run-message" Information.Description (workflow_field "message_preview" run)])%list) runs
  end.
 Definition workflow_instance_details snapshot parent value :=
- let workflow := value_or "" (bind (field "definition" value) (string_field "name")) in
+ let definition := value_or JNull (field "definition" value) in
+ let workflow := workflow_field "name" definition in
+ let entrance := workflow_field "entrance" value in
+ let disconnected := Read.workflow_instance_skipped_tasks value in
  let task_ids := nodup N.eq_dec (flat_map (fun occurrence =>
    match natural_field "task_id" occurrence with Some task=>[task]|None=>[]end) (workflow_list "tasks" value)) in
  let links := map (fun task =>
@@ -504,7 +507,11 @@ Definition workflow_instance_details snapshot parent value :=
    | _, Some reason => [read_only parent ("failure/" ++ suffix) ("阻塞原因 · " ++ label) reason]
    | _, _ => [] end) (workflow_list "paths" value) in
  ([read_only parent "workflow-name" "工作流" workflow;
-   information parent "instance-status" Information.Status (Read.workflow_instance_status value)] ++ links ++ results)%list.
+   information parent "instance-status" Information.Status (Read.workflow_instance_status value)] ++
+   (match disconnected with []=>[]|tasks=>
+    [information parent "workflow-tasks-not-run" Information.Status
+      ("以下任务未执行，从入口「" ++ entrance ++ "」不可到达：" ++ String.concat "、" tasks ++ "。")%string]
+    end) ++ links ++ results)%list.
 Definition workflow_section_key definition :=
  "workflow/" ++ show_natural (value_or 0%N (natural_field "workflow_id" definition)).
 Definition workflow_archive_action parent id archived :=

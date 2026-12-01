@@ -584,7 +584,7 @@ Definition change_workspace snapshot owner change state:=
   |inl reason=>fail state reason
   |inr workspace=>let body:=Draft.contents draft in
    let updated:=match change with
-    |Input.AddDirectory path=>Values.add_workspace_directory snapshot body workspace path
+    |Input.AddDirectory path _=>Values.add_workspace_directory snapshot body workspace path
     |Input.RemoveDirectory path=>let roots:=Selvedge.Kernel.Domain.workspace_roots workspace in
      Values.update_body snapshot body Fields.WorkspaceDirectories
       (JArray(map JString(filter(fun root=>negb(String.eqb path root))roots)))
@@ -592,7 +592,7 @@ Definition change_workspace snapshot owner change state:=
     |Input.InheritWorkspace=>None end in
    match updated with
    |Some body=>let updated:=SS.save_draft(Draft.with_body body draft)state in
-    let updated:=match change with Input.AddDirectory _=>clear_directory_entry owner updated
+    let updated:=match change with Input.AddDirectory _ _=>clear_directory_entry owner updated
       |_=>updated end in keep updated
    |None=>fail state "The working directory change is not valid."end end end
  else fail state "A running task keeps its committed workspace.".
@@ -601,6 +601,14 @@ Definition directory_editor_ready owner state:=
  |Some _=>negb(SS.pending_editor owner state)&&Parameters.editable owner Fields.WorkspaceDirectories&&
    existsb(fun field=>if Parameters.field_eq_dec field Fields.WorkspaceDirectories then true else false)(Parameters.fields owner)
  |None=>false end.
+Definition validate_project_directory snapshot owner occurrence path field state :=
+ if directory_editor_ready owner state then
+ match SO.workspace_for_edit snapshot (SS.current_draft state owner) with
+ |inl reason=>fail state reason
+ |inr workspace=>adopt_service
+   (Services.begin_directory owner path (value_or "" field) None (Selvedge.Kernel.Domain.workspace_environment workspace)
+     (Some occurrence) (SS.service_state state)) state
+ end else keep state.
 Definition on_current_workspace_machine snapshot state owner environment :=
  match SO.workspace_for_edit snapshot (SS.current_draft state owner) with
  |inr workspace=>Selvedge.Kernel.Workspace.same_environment workspace
@@ -629,7 +637,13 @@ Definition directory_input_allowed snapshot input state:=match input with
   |_=>false end
  |Services.VisitDirectory _|Services.GoDirectory|Services.DirectoryListed _ _|Services.WriteDirectoryLocation _=>
   match Services.directory(SS.service_state state)with
-  |Resource.Loading _ request|Resource.Loaded _ request _|Resource.Failed _ request _=>directory_editor_ready(Services.directory_editor request)state
+  |Resource.Loading _ request|Resource.Loaded _ request _|Resource.Failed _ request _=>
+   directory_editor_ready(Services.directory_editor request)state &&
+   on_current_workspace_machine snapshot state (Services.directory_editor request) (Services.directory_environment request) &&
+   (match Services.directory_add_occurrence request with
+    |Some occurrence=>match activity_owner occurrence state with
+      |Some(owner,_)=>same_editor owner (Services.directory_editor request)|None=>false end
+    |None=>true end)
   |Resource.Dormant=>false end
  |_=>true end.
 Definition service_step snapshot input state:=
@@ -666,7 +680,14 @@ Definition service_step snapshot input state:=
    changed(SS.with_speech(Speech.speech_state speech)state)(map Speech.encode_effect(Speech.speech_effects speech))
  |None=>keep state end in
  fold_left(fun result effect=>match effect with
- |Services.DirectoryChosen owner path=>append result(change_workspace snapshot owner(Input.AddDirectory path)(result_state result))
+ |Services.DirectoryChosen owner path=>append result(change_workspace snapshot owner(Input.AddDirectory path None)(result_state result))
+ |Services.DirectoryValidated owner occurrence typed canonical=>
+   let state:=result_state result in
+   match activity_owner occurrence state,SS.layers(SS.navigation_state state)with
+   |Some(current,_),layer::_=>if same_editor owner current &&
+      String.eqb typed (value_or "" (SS.layer_parameter_buffer layer)) then
+      append result (change_workspace snapshot owner (Input.AddDirectory canonical None) state) else result
+   |_,_=>result end
  |_=>append result(changed(result_state result)[Services.encode_effect effect])end)
  (Services.service_effects decision)initial else keep state.
 Definition directories_completed (snapshot:json) ticket outcome state:=
@@ -728,7 +749,11 @@ Definition step snapshot input state:option result:=match input with
  let edited:=Draft.with_body (Draft.contents draft) draft in
  Some (keep (SS.save_draft (Draft.with_feedback (Draft.DuplicateWorkflowNodeName index name) edited) state))
 |Input.ActivityAssignment occurrence owner assignment=>Some(apply_activity snapshot occurrence owner assignment state)
-|Input.ActivityWorkspaceChange occurrence change=>Some(match activity_owner occurrence state with Some(owner,_)=>change_workspace snapshot owner change state|None=>keep state end)
+|Input.ActivityWorkspaceChange occurrence change=>Some(match activity_owner occurrence state with
+ |Some((Identity.Project _ as owner),_)=>match change with
+   |Input.AddDirectory path field=>validate_project_directory snapshot owner occurrence path field state
+   |_=>change_workspace snapshot owner change state end
+ |Some(owner,_)=>change_workspace snapshot owner change state|None=>keep state end)
 |Input.ChooseWorkspaceMachine owner environment=>Some(choose_workspace_machine snapshot owner environment state)
 |Input.ActivityComplete occurrence=>Some(match activity_owner occurrence state with
  |Some(owner,request)=>if EditorContext.activity_complete snapshot state owner request then

@@ -184,8 +184,14 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
    |_=>show_natural(N.of_nat(List.length nodes))++" 个节点 · "++
        show_natural(N.of_nat(List.length edges))++" 条连线"
    end in
- [text_field parent "name" "工作流名称" false value save;
-  information parent "workflow-structure" Information.Description structure;
+ let disconnected:=GraphAuthoring.workflow_unreachable_tasks value (GraphAuthoring.workflow_node_keys "entrance" value) in
+ ([text_field parent "name" "工作流名称" false value save;
+  information parent "workflow-structure" Information.Description structure] ++
+ (match disconnected with []=>[]|tasks=>
+  [information parent "workflow-disconnected-tasks" Information.Status
+    ("这些任务没有连入任何入口：" ++ String.concat "、" tasks ++ "。请在「连线」中接入执行路径。")%string]
+  end) ++
+ [
   Node (part parent "workflow-editor-jump") "workflow-editor-jump" "定位节点或连线" Roles.Field
     (WorkflowEditorJump targets) [];
   region parent "workflow-nodes" "节点" Roles.Section
@@ -195,7 +201,7 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
     (group_title edge_panel "连线" ::
      map (connection_fields edge_panel nodes edges (set_graph nodes)) (indexed edges) ++
      form_action edge_panel "add-connection" "添加连线"
-       (set_graph nodes (edges ++ [JObject [("key",JString (fresh_key "route" edges))]])%list))%list].
+       (set_graph nodes (edges ++ [JObject [("key",JString (fresh_key "route" edges))]])%list))%list])%list.
 
 Definition definition_object source :=
  match parse_json source with Some (JObject _ as value) => Some value | _ => None end.
@@ -227,10 +233,14 @@ Definition start snapshot (s : Session.state) parent e id :=
        | Some "entrance", Some key => [Fields.ChoiceValue key key]
        | _, _ => [] end) (items "nodes" workflow) in
      let selected := value_or "" (string_field "entrance" value) in
-     [read_only parent "workflow-name" "工作流" (value_or "" (string_field "name" workflow));
+     let disconnected := if String.eqb selected "" then [] else GraphAuthoring.workflow_unreachable_tasks workflow [selected] in
+     ([read_only parent "workflow-name" "工作流" (value_or "" (string_field "name" workflow));
       select_field parent "entrance" "入口" selected (select_prompt "请选择入口" selected entries)
-        (fun raw => save (replace "entrance" (JString raw) value));
-      text_field parent "message" "消息" true value save]
+        (fun raw => save (replace "entrance" (JString raw) value))] ++
+     (match disconnected with []=>[]|tasks=>
+       [information parent "workflow-tasks-skipped-at-start" Information.Status
+        ("从入口「" ++ selected ++ "」启动会跳过：" ++ String.concat "、" tasks ++ "。如要运行这些任务，请先补全连线。")%string]
+      end) ++ [text_field parent "message" "消息" true value save])%list
    | None => []
    end
  | _, _, _ => []

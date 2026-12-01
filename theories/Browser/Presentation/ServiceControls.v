@@ -258,18 +258,13 @@ Definition directory_git_status preview := match preview with
   |Some _=>if primary then "主目录须位于包含提交的 Git 仓库中。"
     else "此目录不能用作 Git 工作树的主目录。" end)
  end.
-Definition directory_error_message code := match code with
- |"ENOENT"=>"找不到这个目录，请检查路径。"
- |"ENOTDIR"=>"这个路径不是目录。"
- |"EACCES"|"EPERM"=>"无法访问此目录，请检查权限。"
- |_=>"无法读取目录，请检查路径或稍后再试。"
- end.
 Definition directory_view snapshot s :=
  let services:=State.service_state s in
  match Services.directory services with
  |Resource.Dormant=>[]
  |resource=>match resource_ticket resource,resource_request resource with
-  |Some ticket,Some request=>let parent:="/directory-browser"in
+  |Some ticket,Some request=>match Services.directory_add_occurrence request with Some _=>[]|None=>
+   let parent:="/directory-browser"in
    let owner:=Services.directory_editor request in
    let preview:=SO.directory_preview snapshot s in
    let git_status:=directory_git_status preview in
@@ -287,7 +282,7 @@ Definition directory_view snapshot s :=
    let content:=match resource with
     |Resource.Loading _ _=>[information parent "loading" Information.Status loading]
     |Resource.Failed _ _ code=>
-      region parent "failure" "" Roles.Alert [information parent "failure-detail" Information.Description(directory_error_message code)]::
+      region parent "failure" "" Roles.Alert [information parent "failure-detail" Information.Description(Services.directory_error_message code)]::
       (match Services.directory_previous request with None=>[]|Some path=>
        [declared parent Roles.Button(secondary "previous" ("返回上一个可用目录")
         (Input.ServiceInput(Services.VisitDirectory path)))]end)
@@ -342,7 +337,7 @@ Definition directory_view snapshot s :=
      dialog_actions parent
       [declared parent Roles.Button(secondary "cancel" ("取消")(Input.ServiceInput Services.CloseDirectory));
        declared parent Roles.PrimaryButton(Control "choose" ("使用此目录") Secondary
-        (Input.ServiceInput Services.ChooseDirectory) choose_availability)]]]
+        (Input.ServiceInput Services.ChooseDirectory) choose_availability)]]] end
   |_,_=>[]end end.
 Definition preview_view s :=match Services.preview(State.service_state s)with
 |Resource.Dormant=>[]

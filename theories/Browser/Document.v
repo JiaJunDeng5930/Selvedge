@@ -1509,7 +1509,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
       DOM.Element (key++"/draft-size/expand")%string "span" [("aria-hidden","true")] [] [] empty [DOM.Text "展开草稿"];
       DOM.Element (key++"/draft-size/contract")%string "span" [("aria-hidden","true")] [] [] empty [DOM.Text "收起草稿"]]])%list
   else element (if String.eqb(S.semantic_key value)"choice-consequences" then "span" else role_tag role)
-   [] [] empty children
+   (if String.eqb (S.semantic_key value) "project-directory-input" &&
+       existsb (fun child=>String.eqb (S.semantic_key child) "unadded-directory") (S.node_children value)
+    then [("data-reveal-on-layout","true")] else []) [] empty children
  |S.ActivityRow _|S.WorkspaceMember _ _ _
  |S.ActionExplanation _ _|S.ProjectChooser _|S.DirectoryRow _ _
  |S.ContextSummary _=>element (role_tag role) [] [] empty children

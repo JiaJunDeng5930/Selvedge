@@ -376,6 +376,33 @@ test('large-type workflow views share a readable name and expose history without
   }
 });
 
+test('workflows identify an unconnected task before launch and in the completed result', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('button', { name: '任务图', exact: true }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '创建工作流', exact: true }).click();
+  const create = page.getByRole('dialog', { name: '创建工作流', exact: true });
+  await create.getByRole('textbox', { name: '工作流名称', exact: true }).fill('核对展台工作流');
+  await create.getByRole('button', { name: '添加任务', exact: true }).click();
+  const added = create.getByRole('region', { name: '任务 3', exact: true });
+  const model = added.getByRole('combobox', { name: '模型', exact: true });
+  await model.selectOption({ label: await model.getByRole('option', { name: /interactive-fixture/ }).innerText() });
+  await added.getByRole('textbox', { name: '节点名称', exact: true }).fill('确认灯光');
+  await create.getByText('这些任务没有连入任何入口：确认灯光。请在「连线」中接入执行路径。', { exact: true }).waitFor();
+  await create.getByRole('button', { name: '创建工作流', exact: true }).click();
+  await create.waitFor({ state: 'hidden' });
+  await main.getByRole('button', { name: '启动工作流', exact: true }).click();
+  const launch = page.getByRole('dialog', { name: '启动工作流', exact: true });
+  await launch.getByRole('combobox', { name: '入口', exact: true }).selectOption('start');
+  await launch.getByText('从入口「start」启动会跳过：确认灯光。如要运行这些任务，请先补全连线。', { exact: true }).waitFor();
+  await launch.getByRole('textbox', { name: '消息', exact: true }).fill('走完当前已连接的路径。');
+  await launch.getByRole('button', { name: '启动工作流', exact: true }).click();
+  const result = page.getByRole('dialog', { name: /^实例 #\d+$/ });
+  await result.getByText('已完成 · 有任务未执行', { exact: true }).waitFor();
+  await result.getByText('以下任务未执行，从入口「start」不可到达：确认灯光。', { exact: true }).waitFor();
+  await result.getByText('start → finish', { exact: true }).first().waitFor();
+});
+
 test('workflows can be authored and started in place from the browser', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile } = fixture;

@@ -186,6 +186,14 @@ test('a failed directory visit keeps the address editable and can return to the 
   const addDirectory = project.getByRole('button', { name: '添加目录', exact: true });
   const clearPath = project.getByRole('button', { name: '清空', exact: true });
   await addDirectory.waitFor();
+  for (const action of [addDirectory, clearPath]) {
+    await page.waitForFunction(id => {
+      const node = document.getElementById(id);
+      if (!node) return false;
+      const box = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    }, await action.getAttribute('id'));
+  }
   await pathEntry.press('Tab');
   await browse.and(page.locator(':focus')).waitFor();
   assert.equal(await pathEntry.inputValue(), typedPath);
@@ -202,8 +210,21 @@ test('a failed directory visit keeps the address editable and can return to the 
       return box.top >= port.top && box.bottom <= port.bottom + 1;
     }), 'Both actions for the pending path remain visible');
   }
+  await addDirectory.click();
+  await project.getByText('找不到这个目录，请检查路径。', { exact: true }).waitFor();
+  await pathEntry.and(page.locator(':focus')).waitFor();
+  assert.equal(await pathEntry.inputValue(), typedPath);
+  assert.equal(await project.getByText('主目录', { exact: true }).count(), 0);
   await clearPath.click();
   assert.equal(await pathEntry.inputValue(), '');
+  await pathEntry.fill(directory);
+  await addDirectory.click();
+  const addedDirectory = project.locator('[data-semantic-key="workspace-member-heading"]')
+    .getByText('Previous directory', { exact: true });
+  await addedDirectory.waitFor();
+  assert.equal(await project.getByRole('textbox', { name: '添加另一个目录', exact: true }).inputValue(), '');
+  await project.getByRole('button', { name: '移除目录', exact: true }).click();
+  await addedDirectory.waitFor({ state: 'hidden' });
   await browse.click();
   await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
 

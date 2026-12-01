@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Programming Require Import Schema.
+From Selvedge.Programming Require Resource.
 From Selvedge.Foundation Require Import TextJson.
 From Selvedge.Kernel Require Domain WorkspaceBackend.
 From Selvedge.Features Require BoardFilter.
@@ -122,17 +123,24 @@ Definition workspace_nodes snapshot {e} s occurrence parent (members:UX.collecti
  ((match e with Identity.Project _=>[group_title parent heading]|_=>[]end)++
   (if editable then Editors.workspace_directory_controls snapshot s parent e workspace directories else directories)++
   if editable then
-   (let pending:=if String.eqb buffer ""then[]else[information parent "unadded-directory" Information.Status
-      Observation.unadded_project_directory] in
+   (let validation:=Services.directory_path_check occurrence e buffer (State.service_state s) in
+    let pending:=if String.eqb buffer ""then[]else[information parent "unadded-directory" Information.Status
+      (match validation with
+       |Resource.Loading _ _=>"正在检查目录…"
+       |Resource.Failed _ _ code=>Services.directory_error_message code
+       |_=>Observation.unadded_project_directory end)] in
     let entry_label:=match e with
       |Identity.Project _=>match roots with []=>"目录路径"|_=>"添加另一个目录" end
       |_=>"目录路径" end in
+    let field:=part parent "directory" in
+    let append_path:=Input.ActivityWorkspaceChange occurrence (Input.AddDirectory buffer (Some field)) in
     let entry:=Node(part parent "directory")"directory" entry_label Roles.Field
     (EnterDirectory e buffer(fun value=>option_map(Input.ActivityParameter occurrence)(as_string value))
-      (if String.eqb buffer ""then None else Some(Input.ActivityWorkspaceChange occurrence(Input.AddDirectory buffer))))[] in
+      (if String.eqb buffer ""then None else Some append_path))[] in
     let add:=declared parent Roles.Button(Control "add" "添加目录" Secondary
-       (Input.ActivityWorkspaceChange occurrence(Input.AddDirectory buffer))
-       (if String.eqb buffer ""then Unavailable "请输入目录路径" else Available)) in
+       append_path
+       (if String.eqb buffer ""then Unavailable "请输入目录路径" else
+        match validation with Resource.Loading _ _=>Busy "正在检查目录…"|_=>Available end)) in
     let clear:=if String.eqb buffer "" then [] else
        [declared parent Roles.Button(secondary "clear" "清空"(Input.ActivityParameter occurrence ""))] in
     let browse:=declared parent Roles.Button(Control "browse" "浏览…" Secondary

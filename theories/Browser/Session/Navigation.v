@@ -471,7 +471,9 @@ Definition step snapshot input state:option result:=match input with
  |Input.Confirm=>Some(confirm state)
  |Input.ActivityFocus occurrence owner focus=>Some(match State.layers(State.navigation_state state)with
  |layer::_=>request_view occurrence owner(State.layer_source_expanded layer)(option_map Model.subject_declaration focus)None state|[]=>keep state end)
- |Input.ActivityParameter occurrence text=>Some(modify_top occurrence(fun layer=>match State.layer_panel layer with
+ |Input.ActivityParameter occurrence text=>
+   let state:=State.with_services (Services.cancel_directory_path_check occurrence (State.service_state state)) state in
+   Some(modify_top occurrence(fun layer=>match State.layer_panel layer with
    |State.PropertyPanel _ _|State.EditorPanel(Identity.Project _)=>Some(set State.layer_parameter_buffer(fun _=>Some text)layer)|_=>None end)state)
  |Input.BeginSide task trigger=>Some(begin_side snapshot task trigger state)
  |Input.ShowSide task trigger=>Some(show_side snapshot task trigger state)
