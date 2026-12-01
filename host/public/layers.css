@@ -187,6 +187,8 @@ dialog[data-semantic-key="workflow-instance-details"] {
     mask-image: none !important;
   }
   & > details > summary [data-single-line-content] { inline-size: auto !important; }
+  &:has(> details[open]) > details { grid-column: 1 / -1; }
+  &:has(> details[open]) > button { grid-column: 2; justify-self: end; }
 }
 [data-semantic-key="directory-path-value"] {
   display: block;
