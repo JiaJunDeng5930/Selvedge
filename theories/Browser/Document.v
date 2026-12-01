@@ -1147,7 +1147,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |S.HistorySearchScope project selected values _=>label_field env activity key label false
  (element "select" [("value",match selected with None=>""|Some n=>text_number n end)]
  [event key generation "change" "value" Gesture.Change] empty (choices key (match selected with None=>""|Some n=>text_number n end) values))
- |S.BoardSearch selection _=>element "input" [("type","search");("value",BoardFilter.filter_query selection);("placeholder",label)] [event key generation "input" "value" Gesture.Search] empty []
+ |S.BoardSearch selection _=>element "input" [("type","search");("value",BoardFilter.filter_query selection);("placeholder","搜索")] [event key generation "input" "value" Gesture.Search] empty []
  |S.SearchChoices query _=>element "input" [("type","search");("value",query);("placeholder",label)] [event key generation "input" "value" Gesture.Search] empty []
  |S.EffortRange options=>
  let visible:=S.visible_efforts options in

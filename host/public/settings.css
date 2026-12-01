@@ -390,6 +390,20 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
 [data-semantic-key="settings"] [data-semantic-key="settings-controls"] > button[data-semantic-key="title-prompts"] > svg {
   display: none;
 }
+@container settings-content (inline-size < 16rem) {
+  [data-semantic-key="settings-row"]:has(> [data-semantic-key="settings-controls"] > button[data-semantic-key="title-prompts"]) {
+    flex-flow: column nowrap !important;
+    align-items: flex-start !important;
+    & > [data-semantic-key="settings-copy"] {
+      flex: none !important;
+      inline-size: 100% !important;
+    }
+    & > [data-semantic-key="settings-controls"] {
+      margin-inline-start: 0 !important;
+      max-inline-size: 100% !important;
+    }
+  }
+}
 [data-semantic-key="settings-values"] {
   align-items: stretch !important;
   /* A saved URL or profile name wraps under the setting that describes it. */

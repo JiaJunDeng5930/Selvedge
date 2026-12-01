@@ -5,6 +5,7 @@
 }
 [data-view] > [data-page-region="timeline-content"] {
   --reader-navigation-gutter: 48px;
+  --reader-navigation-inset: max(16px, .75rem);
   min-block-size: min(2lh, 12dvh) !important;
   padding-inline-end: var(--reader-navigation-gutter) !important;
   position: relative;
@@ -264,17 +265,34 @@
     mask-image: none !important;
   }
 }
+[data-workspace-heading]:has(> :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"])) > [data-page-region="conversation-title"] {
+  flex-basis: 5rem !important;
+  min-inline-size: 0 !important;
+}
 @container conversation-heading (inline-size < 16rem) {
   [data-workspace-heading] > [data-page-region="conversation-title"] {
-    flex-basis: 6rem !important;
+    flex-basis: max-content !important;
     min-inline-size: min(6rem, 100%) !important;
+    max-inline-size: 100% !important;
   }
   [data-workspace-heading] > [data-page-region="task-actions"]:has([data-semantic-key="run-status"]) {
     flex: 0 0 100% !important;
   }
+  [data-workspace-heading]:has(> :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"])) {
+    & > [data-page-region="conversation-title"] {
+      order: -1;
+      flex: 0 0 100% !important;
+      min-inline-size: 0 !important;
+    }
+    & > [data-page-region="task-actions"] {
+      flex: 1 1 auto !important;
+      justify-content: flex-end !important;
+    }
+  }
   [data-page-region="conversation-title"] > [data-semantic-key="heading"] {
     white-space: normal !important;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: keep-all;
     text-wrap: balance;
     block-size: auto !important;
     & :is([data-overflow-label], [data-single-line-content]) {
@@ -282,18 +300,20 @@
       overflow: visible !important;
       white-space: normal !important;
       overflow-wrap: inherit;
+      word-break: inherit;
       text-wrap: balance;
       mask-image: none !important;
     }
   }
 }
+@media (max-width: 480px) {
+  :is([data-view^="main-task/"], [data-view^="side-task/"]) {
+    gap: 6px !important;
+  }
+}
 [data-page-region="conversation-title"] > [data-semantic-key="worktree/error"] {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-[data-workspace-heading]:has(> :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"])) > [data-page-region="conversation-title"] {
-  flex-basis: 5rem !important;
-  min-inline-size: 0 !important;
 }
 :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"]) { flex: none !important; }
 [data-semantic-key="conversation-empty"], [data-semantic-key="conversation-unavailable"] {
@@ -303,7 +323,7 @@
 [data-page-region="latest-action"] {
   position: absolute !important;
   inset-inline-end: 0;
-  inset-block-end: max(16px, .75rem);
+  inset-block-end: var(--reader-navigation-inset);
   inline-size: max-content !important;
   z-index: 1;
 }
@@ -333,9 +353,9 @@
   position-area: none;
   position-try-fallbacks: none;
   inset: anchor(bottom) anchor(right) auto auto;
-  margin: 2px 0 0;
+  margin: calc(var(--reader-navigation-inset) + 2px) 0 0;
   padding-block: 1px;
-  font-size: clamp(11px, .625rem, 18px);
+  font-size: clamp(11px, .5rem, 16px);
   line-height: 1.2;
 }
 
@@ -459,11 +479,10 @@
 [data-draft-expansion] { display: none; }
 @container composer (inline-size < 16rem) {
   :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] {
-    padding-block: .25rem !important;
     & > textarea {
       --align-draft-lines: 1;
       padding-block: 0 !important;
-      margin-block: .2rem;
+      margin-block: .1rem;
       border-block-width: 0 !important;
       max-block-size: 2lh !important;
       scrollbar-width: thin;
@@ -779,6 +798,20 @@ button[data-tool-call-toggle] {
   color: var(--selvedge-muted);
   font-size: var(--rich-support-size);
   line-height: 1.2;
+  text-wrap: balance;
+  word-break: keep-all;
+}
+button:is([data-task-process-toggle], [data-tool-group-toggle]):has([data-tool-approval-denied]) {
+  grid-template-rows: minmax(48px, auto);
+}
+[data-task-history-face]:has([data-tool-approval-denied]) {
+  grid-template-columns: 24px minmax(0, 1fr) fit-content(48%) 14px;
+}
+button[data-tool-call-toggle]:has([data-tool-approval-denied]) {
+  grid-template-columns: 24px minmax(0, 1fr) fit-content(48%);
+  block-size: auto;
+  min-block-size: 44px;
+  padding-block: .25lh;
 }
 [data-task-history-panel] {
   display: grid;

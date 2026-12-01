@@ -14,6 +14,7 @@
 
 dialog[data-semantic-key="project-editor"] {
   inline-size: 30rem !important;
+  container: project-editor / inline-size;
 }
 [data-semantic-key="project-directory-input"] {
   display: grid !important;
@@ -844,6 +845,19 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
   gap: var(--layer-gap, .5em) !important;
 }
 [data-semantic-key="workspace-member-actions"]:empty { display: none !important; }
+@container project-editor (inline-size < 14rem) {
+  dialog[data-semantic-key="project-editor"] > [data-surface-role="dialog-actions"] {
+    gap: .25lh !important;
+    padding-inline: .5lh !important;
+    padding-block: .25lh !important;
+    & > button {
+      min-inline-size: 0 !important;
+      padding-inline: .5em !important;
+      white-space: nowrap !important;
+      & > span { white-space: nowrap !important; }
+    }
+  }
+}
 [data-semantic-key="project-editor"] [data-semantic-key="workspace-member"] {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) max-content;

@@ -126,7 +126,8 @@ test('a large-type reply leaves space for the source message and keeps its contr
 });
 
 test('opening conversation details preserves the desktop reading position and composer', async t => {
-  const fixture = await browserFixture(t);
+  const title = '准备展台事项 VPSUXBE8LIVEFLIGHT';
+  const fixture = await browserFixture(t, { taskTitle: () => title });
   const { page, command, profile, running } = fixture;
   const { task_id } = await command({ op: 'create', profile, message: 'Inspect reading space.' });
   await modelRequest(fixture, 0);
@@ -242,6 +243,21 @@ test('opening conversation details preserves the desktop reading position and co
 
   await page.setViewportSize({ width: 900, height: 730 });
   assertDesktopGutter(await measure());
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const heading = page.getByRole('main').getByRole('heading', { name: title, exact: true });
+  await page.waitForFunction(id => {
+    const node = document.getElementById(id);
+    return node?.closest('[data-workspace-heading]').getBoundingClientRect().width >= 350;
+  }, await heading.getAttribute('id'));
+  assert.ok(await heading.evaluate(node => {
+    const text = node.querySelector('[data-single-line-content]').firstChild;
+    const range = document.createRange();
+    range.setStart(text, text.textContent.indexOf('VPSUXBE8LIVEFLIGHT'));
+    range.setEnd(text, text.length);
+    const fragments = [...range.getClientRects()].filter(rect => rect.width > 0);
+    return fragments.length === 1 && fragments[0].right <= node.getBoundingClientRect().right + 1;
+  }), 'A completed conversation keeps the whole identifier on one line in its heading');
 });
 
 test('reading follows new output after the reader scrolls back to the bottom', async t => {

@@ -19,7 +19,9 @@ async function assertConversationActivity(card, caption) {
 
 test('the large-type board opens views and filters without scrolling the toolbar sideways', async t => {
   const { page, command } = await browserFixture(t);
-  await command({ op: 'create_card', title: 'Read the board in large type' });
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const title = 'Read the board in large type';
+  await command({ op: 'create_card', title, task_id, priority: 'urgent' });
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   const board = page.getByRole('main');
   await board.getByRole('heading', { name: '卡片看板', exact: true }).waitFor();
@@ -28,6 +30,18 @@ test('the large-type board opens views and filters without scrolling the toolbar
   const views = board.getByRole('combobox', { name: '看板视图', exact: true });
   const filters = board.getByRole('button', { name: '筛选卡片', exact: true });
   await views.waitFor();
+  const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  const linked = board.getByRole('article', { name: title, exact: true }).getByRole('button', { name: '打开对话', exact: true });
+  for (const width of [420, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    const [searchBox, viewBox, filterBox, cardAction] = await Promise.all([
+      search.boundingBox(), views.boundingBox(), filters.boundingBox(), linked.boundingBox(),
+    ]);
+    assert.ok(Math.abs(searchBox.y - filterBox.y) < Math.max(searchBox.height, filterBox.height) &&
+      Math.abs(viewBox.y - filterBox.y) < Math.max(viewBox.height, filterBox.height));
+    assert.ok(cardAction.y + cardAction.height <= 718, `The linked conversation action is visible at ${width}px`);
+  }
+  await page.setViewportSize({ width: 420, height: 720 });
   assert.equal(await filters.evaluate(button => {
     const box = button.getBoundingClientRect();
     return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button;
@@ -1012,7 +1026,7 @@ test('the board keeps empty stages visible and counts only matching cards linked
   const working = page.getByRole('radio', { name: '关联任务执行中 · 1', exact: true });
   await working.click();
   await board.locator('[data-board-stage="in_progress"]').getByRole('article', { name: title, exact: true }).waitFor();
-  const search = page.getByPlaceholder('搜索卡片', { exact: true });
+  const search = page.getByRole('searchbox', { name: '搜索卡片', exact: true });
   await search.fill('different card title');
   await page.getByRole('radio', { name: '关联任务执行中', exact: true, checked: true }).waitFor();
   const noWorkingCards = page.getByRole('status').filter({ hasText: /^没有匹配的卡片。$/ });

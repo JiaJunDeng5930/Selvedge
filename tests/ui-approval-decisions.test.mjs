@@ -91,5 +91,14 @@ test('a long command can be reviewed while its decision stays visible and accept
   const blockedCall = page.locator('[data-tool-call-toggle]').filter({ hasText: '审批已拒绝 · 未执行' });
   await blockedCall.waitFor();
   assert.equal(await blockedCall.getByRole('img', { name: '调用失败', exact: true }).count(), 0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  assert.ok(await blockedCall.locator('[data-tool-approval-denied]').evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+    const row = node.closest('[data-tool-call-toggle]').getBoundingClientRect();
+    return lines.length === 1 && lines[0].right <= row.right && lines[0].bottom <= row.bottom;
+  }), 'The desktop tool row shows the complete approval outcome on one line');
   assert.equal(decisions, 1);
 });

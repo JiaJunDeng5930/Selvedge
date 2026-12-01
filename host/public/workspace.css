@@ -80,6 +80,9 @@ main:has(> :is([data-page-region="project-entries"], [data-page-region="project-
   block-size: auto !important;
   white-space: normal !important;
 }
+[data-page-region="project-entries"] [data-task-tree-row] [data-single-line-content] {
+  text-wrap: balance;
+}
 
 @container workspace-browse (max-width: 26rem) {
   [data-page-region="project-entries"] [data-navigation-owner] {
@@ -121,6 +124,13 @@ main:has(> :is([data-page-region="project-entries"], [data-page-region="project-
   [data-navigation-slot="status"] > svg {
   inline-size: .75rem !important;
   block-size: .75rem !important;
+}
+@media (pointer: coarse) {
+  :is([data-page-region="project-entries"], [data-page-region="project-tasks"])
+    [data-task-tree-row] > button[data-navigation-slot="status"] {
+    min-inline-size: 44px !important;
+    min-block-size: 44px !important;
+  }
 }
 
 [data-page-region="default-workspace"] [data-semantic-key="value"],
@@ -537,6 +547,64 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
   background: var(--selvedge-surface);
   border: 1px solid var(--selvedge-border);
   border-radius: .375rem;
+}
+@media (min-height: 481px) {
+  @container workspace-browse (inline-size < 27rem) {
+    [data-page-region="board-controls"] {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) min(8rem, 43%) auto;
+      grid-template-areas: "search view filters" "secondary navigation navigation";
+      gap: .25rem .3rem !important;
+
+      & > [data-board-group="search"] {
+        grid-area: search;
+        max-inline-size: none !important;
+        padding-inline-start: 0;
+        border-inline-start: 0;
+        & > input {
+          min-block-size: max(44px, 1.5rem) !important;
+          padding-inline: .4em !important;
+          font-size: .75rem !important;
+        }
+      }
+      & > [data-board-group="view-choices"] { display: contents !important; }
+      & [data-board-group="view-choices"] > :is([data-semantic-key="board/view"], [data-semantic-key="board/working"]) {
+        display: none !important;
+      }
+      & [data-board-group="view-choices"] > :has(> [data-semantic-key="board-view-picker"]) {
+        grid-area: view;
+        display: flex !important;
+        min-inline-size: 0 !important;
+        & > span { display: none !important; }
+        & > select {
+          inline-size: 100% !important;
+          min-inline-size: 0 !important;
+          min-block-size: max(44px, 1.5rem) !important;
+          white-space: nowrap !important;
+          font-size: .75rem !important;
+        }
+      }
+      & [data-board-group="view-choices"] > [data-semantic-key="filters"] {
+        grid-area: filters;
+        min-block-size: max(44px, 1.5rem) !important;
+        min-inline-size: 44px !important;
+        padding-inline: .2em !important;
+      }
+      & > [data-board-group="secondary-actions"] {
+        grid-area: secondary;
+        justify-self: start;
+        margin-inline-start: 0;
+      }
+      & > [data-board-scroll-controls]:not([hidden]) {
+        grid-area: navigation;
+        justify-self: end;
+        flex-wrap: nowrap;
+        padding-inline-start: 0;
+        border-inline-start: 0;
+        & > select { min-inline-size: 0; }
+      }
+    }
+  }
 }
 [data-semantic-key="board/working-empty"] {
   flex: none;

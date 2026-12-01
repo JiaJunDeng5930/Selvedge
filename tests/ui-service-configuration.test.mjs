@@ -25,6 +25,26 @@ test('short landscape settings keep the archive category label readable and reac
   await dialog.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true }).waitFor();
 });
 
+test('large-type settings keep the title explanation above its edit action when space is narrow', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const copy = settings.getByText('选择生成标题的模型和提示词。', { exact: true });
+  const edit = settings.getByRole('button', { name: '编辑标题设置', exact: true });
+  await copy.waitFor();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const [description, action] = await Promise.all([copy.boundingBox(), edit.boundingBox()]);
+  assert.ok(description.width > action.width && action.y >= description.y + description.height);
+  await edit.click();
+  const title = page.getByRole('dialog', { name: '对话标题', exact: true });
+  await title.getByRole('textbox', { name: '标题生成提示词', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'hidden' });
+  await edit.and(page.locator(':focus')).waitFor();
+});
+
 test('Settings applies configuration edits and shows their saved values after reload', { timeout: 60000 }, async t => {
   const { page } = await browserFixture(t);
   const instructions = 'Keep headings concise.\n保留中文。';

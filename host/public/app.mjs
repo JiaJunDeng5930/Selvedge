@@ -1050,8 +1050,12 @@ function renderCode(entry, decision) {
       if (!physical.renderer || physical.renderer.root !== target) {
         physical.renderer?.dispose();
         physical.renderer = new Presentation(target, { event(binding, event) {
-          if (!prefixAdmitted(renderer.generation)) return;
-          event.preventDefault(); codeStep(entry, binding.action.input);
+          const input = binding.action.input;
+          // DEFENSE: A detached toolbar can still deliver a queued native event.
+          if (!target.isConnected || renderer.target(targets.toolbar) !== target) return;
+          // Wrapping changes presentation for an already mounted code source.
+          if (input.type !== 'wrap' && !prefixAdmitted(renderer.generation)) return;
+          event.preventDefault(); codeStep(entry, input);
         } }, { isolated: true });
       }
       const metadata = physical.renderer.renderDocument(ops => presentBrowserDocument('code_present', {

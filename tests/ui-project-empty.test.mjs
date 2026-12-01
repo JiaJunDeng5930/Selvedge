@@ -33,15 +33,30 @@ test('Project empty state groups its only create action and restores focus after
 
   await page.setViewportSize({ width: 1280, height: 900 });
   const launcherId = await create.getAttribute('id');
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await create.click();
   const editor = page.getByRole('dialog', { name: '新建项目', exact: true });
   await editor.waitFor();
-  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  const cancel = editor.getByRole('button', { name: '取消', exact: true });
+  const commit = editor.getByRole('button', { name: '创建项目', exact: true });
+  const directory = editor.getByRole('textbox', { name: '目录路径', exact: true });
+  const [cancelBox, commitBox, directoryBox, bodyBox] = await Promise.all([
+    cancel.boundingBox(), commit.boundingBox(), directory.boundingBox(),
+    editor.locator('[data-surface-role="dialog-body"]').boundingBox(),
+  ]);
+  assert.ok(Math.abs(cancelBox.y + cancelBox.height / 2 - commitBox.y - commitBox.height / 2) < 2,
+    JSON.stringify({ cancelBox, commitBox, directoryBox, bodyBox }));
+  assert.ok(directoryBox.y >= bodyBox.y && directoryBox.y + directoryBox.height <= bodyBox.y + bodyBox.height,
+    'The complete directory input appears before the footer');
+  await cancel.click();
   await editor.waitFor({ state: 'hidden' });
   await page.waitForFunction(id => document.activeElement?.id === id, launcherId);
   assert.equal(await create.evaluate(node => node === document.activeElement), true,
     'Cancel restores focus to the empty-state create action');
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   await create.click();
   await editor.getByRole('textbox', { name: '项目名称', exact: true }).fill('One project');
   await editor.getByRole('button', { name: '创建项目', exact: true }).click();
@@ -55,6 +70,46 @@ test('Project empty state groups its only create action and restores focus after
     .getByRole('button', { name: '新建项目', exact: true }).count(), 1,
     'The populated page places its single create entry in the heading');
   assert.equal((await command({ op: 'list_projects' })).length, 1);
+});
+
+test('a stopped conversation keeps its own visible status action in the project list', { timeout: 20000 }, async t => {
+  const fixture = await browserFixture(t, { taskTitle: () => '排查并消除界面重复提示' });
+  const { browser, command, requests, running, profile } = fixture;
+  const project = 'Release status project';
+  const { project_id } = await command({ op: 'create_project', name: project, workspace: { roots: [] } });
+  const { task_id } = await command({ op: 'create', profile, settings: { project_id }, message: 'Check the project status action.' });
+  const deadline = Date.now() + 10000;
+  while (!requests.length && Date.now() < deadline) await delay(25);
+  assert.ok(requests.length);
+  await command({ op: 'stop', task_id });
+  const { task } = await command({ op: 'read', task_id });
+  const context = await browser.newContext({ viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(running.url);
+  const projects = page.getByRole('button', { name: '项目', exact: true });
+  if (!(await projects.isVisible())) await page.getByRole('button', { name: '全局导航', exact: true }).tap();
+  await projects.tap();
+  const main = page.getByRole('main');
+  const row = main.getByRole('button', { name: task.title, exact: true }).locator('xpath=..');
+  const status = row.getByRole('button', { name: '已停止 · 查看操作', exact: true });
+  const header = main.locator('[data-navigation-owner]').first();
+  for (const [width, height, scale] of [[667, 375, 100], [420, 720, 200]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), scale);
+    assert.equal(await header.getByRole('button', { name: '已停止 · 查看操作', exact: true }).count(), 0);
+    await status.waitFor();
+    const [buttonBox, rowBox] = await Promise.all([status.boundingBox(), row.boundingBox()]);
+    assert.ok(buttonBox.x >= rowBox.x && buttonBox.x + buttonBox.width <= width &&
+      buttonBox.y >= rowBox.y && buttonBox.y + buttonBox.height <= rowBox.y + rowBox.height + 1);
+    const offset = await main.evaluate(node => node.scrollLeft);
+    await status.tap();
+    const actions = page.getByRole('menu', { name: '对话操作', exact: true });
+    await actions.getByRole('button', { name: '归档对话', exact: true }).waitFor();
+    assert.equal(await main.evaluate(node => node.scrollLeft), offset);
+    await page.keyboard.press('Escape');
+    await actions.waitFor({ state: 'hidden' });
+  }
 });
 
 test('a used project can be archived and restored while its archived conversations remain readable', { timeout: 60000 }, async t => {

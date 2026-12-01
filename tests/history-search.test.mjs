@@ -498,9 +498,16 @@ test('search opens a readable question above its highlighted match on narrow scr
     const reader = main.locator('[data-reading-root]');
     const scrollTop = await reader.evaluate(node => node.scrollTop);
     await page.keyboard.press('Tab');
-    await main.getByRole('button', { name: '返回最新消息', exact: true }).and(page.locator(':focus')).waitFor();
+    const latest = main.getByRole('button', { name: '返回最新消息', exact: true });
+    await latest.and(page.locator(':focus')).waitFor();
     assert.equal(await reader.evaluate(node => node.scrollTop), scrollTop,
       'Tab reaches a visible action without scrolling away from the original question');
+    assert.ok(await latest.evaluate(button => {
+      const reader = button.closest('[data-page-region="timeline-content"]').querySelector('[data-reading-root]');
+      const tooltip = getComputedStyle(button, '::after');
+      const top = parseFloat(tooltip.top) + parseFloat(tooltip.marginTop);
+      return top >= reader.getBoundingClientRect().bottom - 1;
+    }), 'The return hint leaves the original message unobstructed');
     if (width === 420 && expectedTitle === title) {
       const code = reader.getByRole('toolbar', { name: '代码操作', exact: true });
       await code.scrollIntoViewIfNeeded();

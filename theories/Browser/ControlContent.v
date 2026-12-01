@@ -344,15 +344,14 @@ Definition container_content {A} (describe : A -> C.purpose)
   match meaning with
   | S.BoardLane stage count => Some (lane_content describe artwork env key label stage count children native)
   | S.ProjectGroup project selected expanded =>
-      let paired := combine children native in
-      let members := map snd (filter (fun pair =>
-        negb (has_selected (project_disclosure describe project) (fst pair))) paired) in
-      Some ([project_header describe env key project selected expanded artwork children native] ++
-        match members with
+      let '(header, members) := partition (fun pair =>
+        has_selected (project_disclosure describe project) (fst pair)) (combine children native) in
+      Some ([project_header describe env key project selected expanded artwork (map fst header) (map snd header)] ++
+        match map snd members with
         | [] => []
-        | _ => [add_properties [("gap","0")] (box (private_key key "project-members") "div"
+        | rows => [add_properties [("gap","0")] (box (private_key key "project-members") "div"
           [("data-navigation-members",key)]
-          (Layout.member_properties env true true) members)] end)
+          (Layout.member_properties env true true) rows)] end)
   | S.Choice _ _ _ action =>
       match describe (PM.control_input action) with
       | C.BoardFilterChoice category value =>
