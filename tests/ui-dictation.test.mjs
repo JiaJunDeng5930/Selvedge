@@ -44,6 +44,8 @@ test('the voice help opens the same conversation and leaves the guidance availab
   const request = support.getByRole('dialog', { name: '申请语音入口', exact: true });
   await request.getByRole('textbox', { name: '标题', exact: true }).waitFor();
   assert.equal(await request.getByRole('textbox', { name: '标题', exact: true }).inputValue(), '申请语音入口');
+  assert.equal(await request.getByRole('combobox', { name: '状态', exact: true }).count(), 0);
+  assert.equal(await request.getByRole('checkbox', { name: '创建后继续添加', exact: true }).count(), 0);
   assert.equal(new URL(support.url()).origin, new URL(help.url()).origin);
   await request.getByRole('button', { name: '提交申请', exact: true }).click();
   const board = support.getByRole('main');
@@ -53,6 +55,8 @@ test('the voice help opens the same conversation and leaves the guidance availab
   assert.ok(identifier, 'The receipt identifies this request for later lookup');
   await board.getByRole('button', { name: '查看语音入口申请', exact: true }).click();
   const details = support.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText('待处理', { exact: true }).waitFor();
+  assert.equal(await details.getByText('执行', { exact: true }).count(), 0);
   await details.getByText(/打开卡片详情查看维护者在描述中填写的回复/).waitFor();
   const response = '维护者已在这里回复申请。';
   await details.getByRole('button', { name: '编辑卡片', exact: true }).click();

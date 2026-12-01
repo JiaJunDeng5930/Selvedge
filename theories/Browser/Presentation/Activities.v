@@ -85,7 +85,7 @@ Definition decision_node {e} pending show_consequences occurrence parent query s
  let status:=match full,visible with
  |[],_=>[read_only identity "candidates/empty" "" (match UX.subject_declaration(UX.decision_subject decision)with
           |Fields.ModelProfile=>"还没有可用模型。请先在设置中连接模型服务。"|_=>"No choices have been configured"end)]
- |_,[]=>[read_only identity "candidates/no-match" "Search" "No choices match this search"]
+ |_,[]=>[read_only identity "candidates/no-match" "搜索" "没有匹配项。请修改或清除关键词。"]
  |_,_=>match obstruction with None=>[]
    |Some reason=>[information identity "candidates/obstruction" Information.Description reason]end end in
  Node identity "decision"(UX.decision_question decision)Roles.Section(DecisionGroup e decision)

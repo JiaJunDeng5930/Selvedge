@@ -376,9 +376,10 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
    match SS.location(SS.navigation_state state), Draft.contents captured with
    |NavigationIdentity.Board,Draft.CardBody (Identity.BoardCard existing) _ _ _ _ _=>
      let id:=match existing with Some card=>Some card|None=>natural_field "card_id" reply end in
+     let editor:=option_map SS.layer_occurrence (hd_error(SS.layers(SS.navigation_state state))) in
      match id with
       |Some card=>SS.with_authoring(set SS.last_board_save
-        (fun _=>Some(SS.BoardSaveReceipt card navigation (match existing with None=>true|Some _=>false end)))
+        (fun _=>Some(SS.BoardSaveReceipt card navigation editor (match existing with None=>true|Some _=>false end)))
         (SS.authoring_state state))state
       |None=>state end
    |_,_=>state end

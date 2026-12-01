@@ -80,6 +80,9 @@ test('the Task model picker switches between its model list and effort control a
     'The ordinary Task picker should still offer a visible ChatGPT model');
   assert.ok(!profileNames.includes('codex-auto-review'),
     'The hidden ChatGPT auto-review model must not be offered as a Task model');
+  await search.fill('a-model-that-does-not-exist');
+  await picker.getByText('没有匹配项。请修改或清除关键词。', { exact: true }).waitFor();
+  await search.fill('');
   await model('image-fixture').click();
   await summary.waitFor();
   await effort.waitFor();

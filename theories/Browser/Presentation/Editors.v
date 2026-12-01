@@ -516,7 +516,18 @@ Definition reconnect_notice (s:Session.state) parent name : list (node Input.inp
       declared key Roles.Button (secondary "connect" Settings.reconnect_label (Input.ServiceInput Services.Connect))]]
  end.
 
-Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:string) : list (node Input.input) :=
+Definition continuing_card_notice snapshot s draft occurrence parent : list (node Input.input) :=
+ match Draft.contents draft,Projection.current_board_save snapshot s with
+ |Draft.CardBody (Identity.BoardCard None) _ _ _ _ true,Some(receipt,card)=>
+   if Session.saved_card_created receipt &&
+      value_or false (option_map (N.eqb occurrence) (Session.board_save_editor receipt)) then
+     [information parent "card-capture-receipt" Information.Status
+       ("已创建「"++Read.card_title card++"」，位于「"++
+        Selvedge.Features.Domain.stage_label(Read.card_stage card)++"」列。")]
+   else []
+ |_,_=>[]
+ end.
+Definition editor_view snapshot (s:Session.state) (e:Identity.editor) occurrence (parent:string) : list (node Input.input) :=
  let draft:=Session.current_draft s e in
  let assessment : UX.assessment e :=match e with
  |WorkflowStart _=>
@@ -560,11 +571,14 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  |_=>commit_status parent unit end in
  let submit:=Control "submit"(submit_label snapshot draft e)Primary(Input.Submit e(part parent "submit"))
   availability in
- let fields : list (node Input.input) :=section_nodes snapshot s e parent in
+ let support := Session.voice_support_draft draft in
+ let fields : list (node Input.input) :=
+    if support then field_nodes snapshot s e parent [Fields.CardTitle;Fields.CardDescription]
+    else section_nodes snapshot s e parent in
  let reason : list (node Input.input) :=match e,Draft.draft_feedback draft with
  |WorkflowStart _,_|_,Draft.DuplicateWorkflowNodeName _ _=>[]
  |_,_=>commit_reason parent assessment [] end in
- let consequence : list (node Input.input) :=if UX.action_pending unit then [] else match e with
+ let consequence : list (node Input.input) :=if UX.action_pending unit || support then [] else match e with
  |Card card=>match Observe.card_save_consequence snapshot s card draft with
   |Some BoardFacts.SaveLinked|None=>[]
   |Some value=>[information parent "card-save-consequence" Information.Description
@@ -587,10 +601,10 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  |WorkflowStart _,Draft.Rejected _ diagnostic=>
    if busy then None else Some(value_or (Codec.diagnostic_message diagnostic) (string_field "message" diagnostic))
  |_,_=>draft_feedback draft end in
- let guidance := if Session.voice_support_draft draft then
+ let guidance := if support then
    [information parent "voice-support-guidance" Information.Description
-     "提交后会生成申请编号。请在卡片看板按编号查阅申请和维护者更新。"]
-   else [] in
+     "提交后申请会进入待处理。请记下申请编号，之后在卡片看板查阅维护者回复。"]
+   else continuing_card_notice snapshot s draft occurrence parent in
  let body : list (node Input.input) := (reconnect_notice s parent "editor-reconnect" ++ title_prompt_help e parent ++ guidance ++
    fields ++
    assessment_feedback ++
@@ -598,7 +612,7 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  let context : list (node Input.input) := match e with
    |TitlePrompts ConversationTitles=>[Settings.editor_context parent Services.SettingsGeneral]
    |_=>[]end in
- let capture : list (node Input.input) :=match e with
+ let capture : list (node Input.input) :=if support then [] else match e with
    |Card None=>field_nodes snapshot s e parent [Fields.ContinueCapture]
    |_=>[]end in
  let caption := editor_title_for draft e in

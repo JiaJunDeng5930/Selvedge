@@ -19,9 +19,10 @@ export function exposeSearchResultTitle(target) {
   if (heading.top >= header.bottom || heading.bottom <= header.top) return;
   const overlap = Math.ceil(header.bottom - heading.top);
   const viewport = main.getBoundingClientRect();
-  const hit = target.getBoundingClientRect();
-  // Preserve the matched message in view when making room for its title.
-  if (hit.bottom + overlap <= viewport.bottom) main.scrollTop -= overlap;
+  const hit = target.firstElementChild?.getBoundingClientRect() ?? target.getBoundingClientRect();
+  // A long preview can extend below the viewport. Keep its leading text visible
+  // while uncovering the title, so the focused result stays identifiable.
+  if (hit.bottom + overlap <= viewport.bottom + 1) main.scrollTop -= overlap;
 }
 
 function alignDrawerList(node) {

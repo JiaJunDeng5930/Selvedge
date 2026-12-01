@@ -487,6 +487,11 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
   border-inline-start: 2px solid var(--selvedge-accent) !important;
 }
 [data-semantic-key="board-save-status"] { overflow-wrap: anywhere; }
+[data-semantic-key="card-capture-receipt"] {
+  padding: .35em .6em;
+  border-inline-start: 2px solid var(--selvedge-accent);
+  overflow-wrap: anywhere;
+}
 [data-semantic-key="voice-support-identifier"] { white-space: nowrap !important; }
 [data-semantic-key="board-save-receipt"] > [data-semantic-key="voice-support-follow-up"] {
   flex: 1 0 100% !important;

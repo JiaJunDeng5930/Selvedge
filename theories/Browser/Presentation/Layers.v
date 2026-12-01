@@ -209,16 +209,26 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
        (Node (part parent "workflow-entrance-search") "workflow-entrance-search" "搜索工作流名称或入口" Roles.Field
           (SearchChoices query (fun value=>option_map (Input.ActivitySearch occurrence) (as_string value))) [] :: body)] end in
  let support:=Collections.voice_support_card card && negb (Read.card_archived card) in
+ let stage:=Read.card_stage card in
+ let progress:=match stage with
+  |Selvedge.Features.Domain.Completed=>"已处理"
+  |Selvedge.Features.Domain.InProgress|Selvedge.Features.Domain.InReview=>"处理中"
+  |Selvedge.Features.Domain.Blocked=>"暂时受阻"
+  |_=>"待处理"
+  end in
  ([read_only parent "title" "标题"(Model.card_title face);
    read_only parent "description" "描述"(Model.card_description face);
-   read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label(Read.card_stage card))]++
+   if support then read_only parent "support-status" "办理状态" progress
+   else read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label stage)]++
  (if support then Collections.voice_support_information parent card else [])++
  (match State.card_change_obstruction id s with
  |Some reason=>[information parent "card-change-status" Information.Status reason]|None=>[]end)++
  workflow++launch++choices++
  (match Read.ticket_instance snapshot id with
  |Some instance=>[Collections.workflow_instance_summary parent instance]|None=>[] end)++
- (match Read.ticket_instance snapshot id with None=>[read_only parent "activity" "执行"(Model.card_status face)]|Some _=>[]end)++
+ (match support,Read.ticket_instance snapshot id with
+  |false,None=>[read_only parent "activity" "执行"(Model.card_status face)]
+  |_,_=>[]end)++
  [read_only parent "project" "项目"(Model.card_project face);
   read_only parent "owner" "负责人"(Model.card_owner face)]++
  (if support then [] else [read_only parent "identifier" "卡片编号"(Read.card_identifier card)])++
@@ -455,7 +465,7 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
    (Activity.PropertyActivity UX.ProjectProperty)(State.layer_occurrence layer)(State.layer_source_expanded layer)parent behavior compact_model_picker
  |State.PropertyPanel e request=>Activities.activity_view snapshot s e request(State.layer_occurrence layer)(State.layer_source_expanded layer)parent behavior compact_model_picker
  |panel=>let content:=match panel with
-  |State.EditorPanel e=>Editors.editor_view snapshot s e parent
+  |State.EditorPanel e=>Editors.editor_view snapshot s e (State.layer_occurrence layer) parent
   |State.SideConversationPanel task=>side_content snapshot s task parent hide_side_details
   |State.NavigationPanel GlobalMenu=>Navigation.global_menu s parent
   |State.NavigationPanel WorkOverview=>Navigation.work_overview snapshot s parent

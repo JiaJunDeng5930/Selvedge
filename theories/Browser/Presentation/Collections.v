@@ -191,11 +191,9 @@ Definition board_toolbar snapshot s parent (empty_working:bool) :=
      (CardArchive(N.of_nat(List.length(value_or[](archived_cards snapshot)))))
      [declared(part parent "archive-destination")Roles.Button(secondary "open" "归档卡片"(Input.OpenBoard State.ArchivedCards(part(part parent "archive-destination")"open")))]]].
 Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :=
- match State.last_board_save(State.authoring_state s) with
- |Some receipt=>if N.eqb(State.board_save_visit receipt)(State.generation(State.navigation_state s)) then
-   let id:=State.saved_card receipt in
-   match Read.find_card id snapshot with
-   |Some card=>
+ match Projection.current_board_save snapshot s with
+ |Some(receipt,card)=>
+     let id:=Read.card_id card in
      let key:=part parent "board-save-receipt" in
      let archived:=Read.card_archived card in
      let support:=voice_support_card card && negb archived in
@@ -219,8 +217,6 @@ Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :
           (Input.OpenInformation(State.CardDetails id)(part key "open-support-request")))]
         else if excluded then [declared key Roles.Button(secondary "view-saved-card" "查看已保存的卡片"
           (Input.OpenInformation(State.CardDetails id)(part key "view-saved-card")))] else []))]
-   |None=>[]end
- else []
  |None=>[]end.
 Definition board_page snapshot s parent :=
  let cards:=Projection.visible_cards snapshot s in

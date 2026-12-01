@@ -16,6 +16,12 @@ Definition domain_availability(value:Selvedge.Interaction.Experience.Model.avail
 |Selvedge.Interaction.Experience.Model.Available=>Available
 |Selvedge.Interaction.Experience.Model.Unavailable reason=>Unavailable reason end.
 
+Definition current_board_save snapshot s :=
+ receipt<-State.last_board_save(State.authoring_state s);;
+ if N.eqb(State.board_save_visit receipt)(State.generation(State.navigation_state s)) then
+   card<-Read.find_card (State.saved_card receipt) snapshot;;Some(receipt,card)
+ else None.
+
 Inductive task_tree := TaskTree (entry:task)(children:list task_tree).
 Module TaskIdMap := FMapAVL.Make OrderedTypeEx.N_as_OT.
 Definition waiting_children id (pending:TaskIdMap.t (list task_tree)) :=

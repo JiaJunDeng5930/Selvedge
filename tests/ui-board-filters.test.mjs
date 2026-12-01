@@ -39,6 +39,33 @@ test('the large-type board opens views and filters without scrolling the toolbar
   await dialog.waitFor();
 });
 
+test('continuous capture confirms each created card inside the open editor', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  const open = board.getByRole('button', { name: '新建卡片', exact: true });
+  const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  const title = editor.getByRole('textbox', { name: '标题', exact: true });
+  const stage = editor.getByRole('combobox', { name: '状态', exact: true });
+  const continuous = editor.getByRole('checkbox', { name: '创建后继续添加', exact: true });
+  const feedback = editor.locator('[data-semantic-key="card-capture-receipt"]');
+  await open.click();
+  await stage.selectOption('todo');
+  await continuous.check();
+  for (const name of ['Review the release draft', 'Collect the remaining replies']) {
+    await title.fill(name);
+    await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
+    await feedback.filter({ hasText: `已创建「${name}」，位于「待办」列。` }).waitFor();
+    assert.equal(await title.inputValue(), '');
+    assert.equal(await stage.inputValue(), 'todo');
+    await title.and(page.locator(':focus')).waitFor();
+  }
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await open.click();
+  await continuous.check();
+  assert.equal(await feedback.count(), 0, 'A new editor does not announce a card saved in a previous editor');
+});
+
 test('board filters provide a compact keyboard-searchable assignee list', async t => {
   const fixture = await browserFixture(t);
   const { page } = fixture;

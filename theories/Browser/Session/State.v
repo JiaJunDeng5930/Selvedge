@@ -107,7 +107,9 @@ Record search := Search {
 }.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
 Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
-Record board_save_receipt := BoardSaveReceipt { saved_card:N; board_save_visit:N; saved_card_created:bool }.
+Record board_save_receipt := BoardSaveReceipt {
+ saved_card:N; board_save_visit:N; board_save_editor:option N; saved_card_created:bool
+}.
 Record authoring := Authoring {
   drafts : list draft;
   next : N;
