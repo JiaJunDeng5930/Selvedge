@@ -649,7 +649,7 @@ dialog[data-semantic-key="model-picker"] {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: .125rem .45rem;
+  gap: .125rem .25em;
   grid-column: 1 / -1;
   color: var(--selvedge-muted);
   font-size: .75em;
