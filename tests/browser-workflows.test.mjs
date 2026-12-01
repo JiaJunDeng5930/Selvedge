@@ -89,11 +89,11 @@ test('Work navigation preserves Project grouping and opens the same conversation
   const center = page.getByRole('main');
   const projectGroup = tree.getByRole('region', { name: project, exact: true });
   const taskEntry = task => projectGroup.locator(`[data-task-id="${task.id}"]`)
-    .getByRole('button', { name: task.title, exact: true }).first();
+    .locator(':scope > [data-task-tree-row] > button[data-semantic-key="open"]');
   const branches = projectGroup.getByRole('group', { name: 'Subtasks', exact: true })
     .and(projectGroup.locator(`[data-task-parent="${other.id}"]`));
   const branchEntry = branches.locator(`[data-task-id="${child.id}"]`)
-    .getByRole('button', { name: child.title, exact: true });
+    .locator(':scope > [data-task-tree-row] > button[data-semantic-key="open"]');
   const picker = page.getByRole('button', { name: /^对话范围 · / });
   async function selectWork(name) {
     await picker.click();
@@ -178,6 +178,7 @@ test('Project task creation distinguishes restored workspace inheritance from an
   const project = page.getByRole('main');
   await project.getByText(`工作目录 · ${path.basename(root)}`, { exact: true }).click();
   await project.getByText(root, { exact: true }).waitFor();
+  await project.getByText('阅读项目指引', { exact: true }).click();
   await page.getByText('Use the Project acceptance instructions.', { exact: true }).waitFor();
   await page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
   const start = page.getByRole('button', { name: '发送新对话', exact: true });
@@ -259,9 +260,9 @@ test('ordered image content and the active composer survive responsive navigatio
   const message = page.getByRole('combobox', { name: 'Message', exact: true });
   await message.fill('Keep this unsent draft while narrowing.');
   const tree = page.getByRole('navigation', { name: 'Task tree', exact: true });
-  await page.getByRole('button', { name: /Collapse.*(?:Task|sidebar)/ }).click();
+  await page.getByRole('button', { name: '收起对话侧栏', exact: true }).click();
   await tree.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: /Expand.*(?:Task|sidebar)/ }).click();
+  await page.getByRole('button', { name: '展开对话侧栏', exact: true }).click();
   await tree.waitFor();
   assert.equal(await message.inputValue(), 'Keep this unsent draft while narrowing.');
   await message.focus();
@@ -271,7 +272,7 @@ test('ordered image content and the active composer survive responsive navigatio
   await tasks.waitFor();
   const composerActions = [
     page.getByLabel('添加附件', { exact: true }),
-    page.locator('summary[aria-label="Voice"]'),
+    page.locator('summary[aria-label="语音输入"]'),
     page.getByRole('button', { name: '发送', exact: true }),
   ];
   for (const action of composerActions) {

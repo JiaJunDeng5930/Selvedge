@@ -169,14 +169,14 @@ test('the fork editor waits for a side conversation to return to its parent', { 
   const source = await command({ op: 'create', profile, message: 'Parent conversation for a side return.' });
   await waitForAnswer(fixture, 0);
   fixture.finish(0, { text: 'Here is the original answer.' });
-  const { task: parent } = await taskIdle(running.service, source.task_id);
+  await taskIdle(running.service, source.task_id);
   const sideMessage = 'Bring this side answer back before creating the fork.';
   const { task_id: sideId } = await command({ op: 'open_side_conversation', task_id: source.task_id, message: sideMessage });
   await waitForAnswer(fixture, 1);
   fixture.finish(1, { text: 'Here is the side answer to include in the fork.' });
   const { task: sideTask } = await taskIdle(running.service, sideId);
   await page.getByRole('navigation', { name: 'Task tree', exact: true })
-    .getByRole('button', { name: parent.title, exact: true }).first().click();
+    .locator(`[data-task-id="${source.task_id}"] > [data-task-tree-row] > button[data-semantic-key="open"]`).click();
   await page.setViewportSize({ width: 390, height: 700 });
   const main = page.getByRole('main');
   await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
