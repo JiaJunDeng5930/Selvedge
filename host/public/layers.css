@@ -296,13 +296,15 @@ dialog[data-semantic-key="workflow-instance-details"] {
     min-block-size: 2rem !important;
   }
   &:has(> details[open]) {
-    & > details > summary { grid-column: 1 / -1; }
     & > details > summary :is([data-overflow-label], [data-single-line-content]) {
       white-space: normal !important;
       overflow: visible !important;
       overflow-wrap: anywhere;
     }
-    & > button { grid-row: 2; }
+    @media (max-width: 480px) {
+      & > details > summary { grid-column: 1 / -1; }
+      & > button { grid-row: 2; }
+    }
   }
 }
 [data-semantic-key="directory-path-value"] {
