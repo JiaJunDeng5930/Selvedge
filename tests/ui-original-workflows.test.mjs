@@ -68,6 +68,12 @@ test('a Project task keeps its readable context and its primary and supporting a
     'The action row belongs below the writing area');
 
   await message.fill('Preserve the original Project context.');
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  await creation.getByRole('heading', { name: '搜索对话', exact: true }).waitFor();
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
+  await creation.locator('[data-semantic-key="composer/project"]')
+    .getByText('Harbour 海港', { exact: true }).waitFor();
+  assert.equal(await message.inputValue(), 'Preserve the original Project context.');
   const receipt = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().method() === 'POST');
   await commit.click();

@@ -13,7 +13,7 @@ From Selvedge.Interaction Require Import Attachments.
 From Selvedge.Interaction Require CardDecisions ModelSelection.
 From Selvedge.Interaction.Submission Require Draft Observation.
 From Selvedge.Interaction.Experience Require Model Activity Observation ContextObservation.
-From Selvedge.Browser.Session Require State Navigation.
+From Selvedge.Browser.Session Require State Navigation Speech.
 Module SessionNavigation := Selvedge.Browser.Session.Navigation.
 From Selvedge.Interaction.Submission Require Fields Parameters.
 From Selvedge.Browser.Scene Require Import Surface Model Construction.
@@ -62,11 +62,17 @@ Definition menu_nodes snapshot s subject occurrence trigger parent :=
  let project_reason:=match subject with
  |ProjectActions id=>bind (Read.find_project id snapshot) (Read.project_delete_reason snapshot)
  |_=>None end in
+ let voice_reason:=match subject with
+ |TaskActions task=>Speech.archive_obstruction task (Speech.current (State.speech_state s))
+ |_=>None end in
  List.app (card_decision_controls snapshot s subject parent) (List.app
    (action_nodes subject occurrence parent actions)
-   (match project_reason with Some reason=>
+   (match project_reason,voice_reason with
+    |Some reason,_=>
       [information parent "project/delete-reason" Information.Description reason]
-    |None=>[]end)).
+    |None,Some reason=>
+      [information parent "speech/archive-reason" Information.Description reason]
+    |None,None=>[]end)).
 Definition card_choice_nodes snapshot s card decision occurrence query parent :=
  let subject:=CardActions card in
  let search:=BoardFilter.lower_text(BoardFilter.trim query)in

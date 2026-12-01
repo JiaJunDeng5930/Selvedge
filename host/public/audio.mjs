@@ -201,8 +201,7 @@ export class AudioRuntime {
         if (message.type === 'ready') { entry.controlReady = true; this.ready(entry); }
         else if (message.type === 'account_changed') this.accountChanged(message.error);
         else if (message.type === 'error') {
-          if (entry.finishing) entry.stopFailed = true;
-          else this.fail(entry, new Error(message.message ?? 'Voice control connection failed'));
+          this.fail(entry, new Error(message.message ?? 'Voice control connection failed'));
         }
         else if (message.type === 'stopped') {
           if (entry.finishing) return;
@@ -271,7 +270,7 @@ export class AudioRuntime {
     const entry = this.resources.get(ticket);
     // DEFENSE: A provider disconnect can release the call before the browser receives its observation.
     if (!entry?.session) {
-      this.observe('VoiceSettled', { ticket, saved: false });
+      this.observe('VoiceSettled', { ticket, transcripts: null });
       return;
     }
     entry.finishing = true;
@@ -281,19 +280,19 @@ export class AudioRuntime {
     if (entry.output) entry.output.srcObject = null;
     const id = entry.session;
     entry.session = null;
-    let saved = false;
+    let transcripts = null;
     try {
       // Keep the event stream open until the stop endpoint drains and acknowledges the final transcripts.
-      await this.request(this.url(`/api/audio/sessions/${encodeURIComponent(id)}/stop`), {
+      const receipt = await this.request(this.url(`/api/audio/sessions/${encodeURIComponent(id)}/stop`), {
         method: 'POST', signal: AbortSignal.any([
           entry.controller.signal, AbortSignal.timeout(Number(this.limits.connect_timeout_ms)),
         ]),
       });
-      saved = !entry.stopFailed;
+      transcripts = receipt.transcripts;
     } catch {
       // DEFENSE: A disconnect or a timeout can leave the transcript outcome unknown.
     }
-    if (this.current(entry)) this.observe('VoiceSettled', { ticket, saved });
+    if (this.current(entry)) this.observe('VoiceSettled', { ticket, transcripts });
   }
   stopSession(entry, keepalive = false) {
     if (!entry.session) return;

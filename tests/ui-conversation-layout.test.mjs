@@ -33,7 +33,8 @@ test('a large-type reply leaves space for the source message and keeps its contr
   const { task_id } = await command({ op: 'create', profile, message: '发布前清单要核对哪些事项？' });
   await modelRequest(fixture, 0);
   fixture.finish(0, { text: [
-    '# 发布前核对', '', '| 项目 | 结果 |', '| --- | --- |', '| 兼容性 | 通过 |', '',
+    '# 发布前核对', '', '| 阶段 | 状态 |', '| --- | --- |',
+    '| 产品走查 | 待执行 |', '| 复查 | 完成后再归档 |', '',
     '1. 检查交付安排并通知工作时间。', '', '2. 记录需要同事决定的问题。',
     ...Array.from({ length: 10 }, (_, index) => `\n检查项 ${index + 1} 的界面与兼容性。`),
   ].join('\n') });
@@ -41,13 +42,18 @@ test('a large-type reply leaves space for the source message and keeps its contr
   await (await conversationEntry(fixture, task_id)).click();
   await page.getByText('发布前核对', { exact: true }).waitFor();
   await page.setViewportSize({ width: 420, height: 720 });
-  const replyCells = page.getByRole('cell', { name: '通过', exact: true });
+  const replyCells = page.getByRole('cell', { name: '产品走查', exact: true });
   const originalCell = await replyCells.elementHandle();
   const initialCellFont = await originalCell.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await page.waitForFunction(({ cell, fontSize }) =>
     cell.isConnected && parseFloat(getComputedStyle(cell).fontSize) === fontSize,
   { cell: originalCell, fontSize: initialCellFont * 2 });
+  assert.equal(await originalCell.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getClientRects().length;
+  }), 1, 'The compact table fits a short stage label on one line');
   const composer = page.getByRole('combobox', { name: 'Message', exact: true });
   const reply = '我会先确认发布前清单中的消息权限，再写下一句后续处理和需要同事确认的事项。';
   await composer.fill(reply);

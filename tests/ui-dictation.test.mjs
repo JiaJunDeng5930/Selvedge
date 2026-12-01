@@ -204,7 +204,7 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   await page.route(`**/api/audio/sessions/${session}/stop?*`, async route => {
     stopping.resolve();
     await drained.promise;
-    await route.fulfill({ body: 'null', contentType: 'application/json' });
+    await route.fulfill({ json: { transcripts: 1 } });
   });
   await page.reload();
   await page.getByRole('navigation', { name: 'Task tree', exact: true })
@@ -222,6 +222,13 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   await stopping.promise;
   const pending = main.getByRole('status').filter({ hasText: '正在将收到的转写写入对话' });
   await pending.waitFor();
+  const actions = main.getByRole('button', { name: '对话操作', exact: true });
+  const menu = page.getByRole('menu', { name: '对话操作', exact: true });
+  const archive = menu.getByRole('button', { name: '归档对话', exact: true });
+  await actions.click();
+  await archive.waitFor();
+  assert.equal(await archive.isDisabled(), true);
+  await menu.getByLabel('转写正在写入，完成后即可归档。', { exact: true }).waitFor();
   await page.waitForFunction(() => window.fixtureTrackStopped);
   assert.equal(await main.getByText('消息和任务进展会显示在这里。', { exact: true }).count(), 0);
   const committed = await running.service.journal.execute({ kind: 'command', command: {
@@ -231,11 +238,17 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   assert.equal(committed.reply.ok, true);
   drained.resolve();
   await pending.waitFor({ state: 'hidden' });
-  await main.getByRole('status').filter({ hasText: '语音对话已结束。对话会显示已保存的转写。' }).waitFor();
+  await archive.and(page.locator(':enabled')).waitFor();
+  await page.keyboard.press('Escape');
+  await main.getByRole('status').filter({ hasText: '语音对话已结束。已保存 1 段转写，可在对话中查看。' }).waitFor();
   await main.locator('[data-reading-root]').getByText(transcript, { exact: true }).waitFor();
   const spokenTitle = `语音 · Check the platform before leaving · #${task_id}`;
   await main.getByRole('heading', { name: spokenTitle, exact: true }).waitFor();
-  await command({ op: 'archive', task_id });
+  await actions.click();
+  const archived = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
+    && response.request().postDataJSON()?.command?.op === 'archive');
+  await archive.click();
+  assert.equal((await (await archived).json()).reply.ok, true);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('radio', { name: '已归档会话', exact: true }).click();

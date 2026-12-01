@@ -11,7 +11,7 @@ From Selvedge.Programming Require Import Resource.
 From Selvedge.Browser.Session Require Import Services.
 From Selvedge.Interaction Require CommandAssessment CardDecisions ObjectDecisions.
 From Selvedge.Interaction.Experience Require Read.
-From Selvedge.Browser.Session Require State.
+From Selvedge.Browser.Session Require State Speech.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
@@ -97,15 +97,20 @@ Definition find_choice snapshot clock card decision key :=
  now<-clock;;
  selected<-find(fun candidate=>String.eqb key(choice_key candidate))(CardDecisions.choices decision opportunity);;
  choice_declaration snapshot opportunity now selected.
+Definition speech_command_obstruction (command:State.public_command) (s:State.state) :=
+ let source:=encode_command command in
+ if String.eqb (text "op" source) "archive" then
+   bind (natural_field "task_id" source) (fun task=>Speech.archive_obstruction task (Speech.current (State.speech_state s)))
+ else None.
 Definition availability (s:State.state) value :=match command value with
 |None=>match action_operation value with
  |Editor (Card (Some card))=>match State.card_change_obstruction card s with
    |Some reason=>Unavailable reason|None=>Available end
  |_=>Available end
 |Some command=>if State.pending_command command s || State.operation_decision_pending command s then InFlight
- else match State.card_command_obstruction command s with
- |Some reason=>Unavailable reason
- |None=>if Services.connected(State.service_state s)then Available
+ else match speech_command_obstruction command s,State.card_command_obstruction command s with
+ |Some reason,_ | _,Some reason=>Unavailable reason
+ |None,None=>if Services.connected(State.service_state s)then Available
    else Unavailable "Connect to continue" end end.
 Definition observe s value :=Action(action_key value)(action_label value)(action_operation value)
  (action_confirmation value)(availability s value).

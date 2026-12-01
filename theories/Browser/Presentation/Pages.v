@@ -293,12 +293,14 @@ Definition voice_completion s parent task : list (node Input.input) :=
  |Speech.EndingVoice _ owner=>if N.eqb owner task then
     status "语音对话已结束，正在将收到的转写写入对话…" else []
  |Speech.VoiceFinished owner saved=>if N.eqb owner task then
-    if saved then status "语音对话已结束。对话会显示已保存的转写。"
-    else status "语音对话已结束。无法确认转写是否保存。" ++
+    match saved with
+    |Some N0=>status "语音对话已结束。本次没有可保存的转写。"
+    |Some count=>status ("语音对话已结束。已保存 "++show_natural count++" 段转写，可在对话中查看。")
+    |None=>status "语音对话已结束。无法确认转写是否保存。" ++
       (let captured:=Speech.live_text speech in
        if String.eqb captured "" then [] else
         [read_only parent "voice-unconfirmed-text" "最后收到的实时转写" captured;
-         declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))])
+         declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))]) end
     else []
  |_=>[]end.
 Definition timeline_tail snapshot s view parent task has_history :=

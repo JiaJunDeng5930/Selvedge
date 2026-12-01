@@ -185,11 +185,15 @@ Definition begin_task snapshot project state:=
  if available then
  let owner:=Identity.NewTask(SS.active_work(SS.navigation_state state))in
  let state:=Authoring.ensure_draft snapshot owner state in
- let draft:=SS.current_draft state owner in
- let origin:=JString(match project with None=>"environment"|Some project=>String.append "project/" (show_natural project)end)in
- match Values.update_body snapshot(Draft.contents draft)Fields.ContextOrigin origin with
+ let draft_state:=match project with
+ |None=>Some state
+ |Some project=>let draft:=SS.current_draft state owner in
+   let origin:=JString(String.append "project/" (show_natural project))in
+   option_map (fun body=>SS.save_draft(Draft.with_body body draft)state)
+     (Values.update_body snapshot(Draft.contents draft)Fields.ContextOrigin origin) end in
+ match draft_state with
  |None=>Authoring.fail state "The task context is not available."
- |Some body=>let state:=SS.save_draft(Draft.with_body body draft)state in
+ |Some state=>
   let decision:=Navigation.visit snapshot NavigationIdentity.Start state in
   let target:=NavigationIdentity.key_part(NavigationIdentity.editor_key owner)"message"in
   Authoring.adopt_navigation snapshot

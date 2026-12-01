@@ -14,12 +14,14 @@ Record progress_operation := ProgressOperation {
 }.
 Record session_state := SessionState {
   session_id : json; task_id : json; owner : json; generation : json;
-  phase : session_phase; cursor : N; sequence : N; journal_pending : list json; delegations : list json; progress_pending : option progress_operation; progress_dirty : bool
+  phase : session_phase; cursor : N; sequence : N; journal_pending : list json; delegations : list json;
+  progress_pending : option progress_operation; progress_dirty : bool;
+  confirmed_transcripts : list json; stop_confirmed : bool
 }.
 Inductive primitive := Publish (event : json) | CommitSpeech (token command : json)
   | AppendContext (context : json) | DeliverContexts (token : N) (contexts : list json) | ReadProgress (token cursor : N) | StopTransport | Release | ArmLifetime | ArmConnect | Reject (message : string).
 Definition initial (source : json) := SessionState (get source "id") (get source "task_id") (get source "browser_id")
-  (get source "generation") Connecting (num source "cursor") 0 [] [] None false.
+  (get source "generation") Connecting (num source "cursor") 0 [] [] None false [] false.
 Definition primitive_packet (s : session_state) (effect : primitive) := match effect with
  | Publish event => Variant.pack ModelResultDeclarations.audio_emit [!set (set event "session_id" (session_id s)) "task_id" (task_id s)!]
  | CommitSpeech token command => Variant.pack ModelResultDeclarations.audio_journal [!token;command!]
@@ -34,7 +36,15 @@ Definition primitive_packet (s : session_state) (effect : primitive) := match ef
  end.
 Definition primitive_json s effect := Variant.encode_packet (primitive_packet s effect).
 Definition with_phase (s : session_state) (p : session_phase) := SessionState (session_id s) (task_id s) (owner s) (generation s)
-  p (cursor s) (sequence s) (journal_pending s) (delegations s) (progress_pending s) (progress_dirty s).
+  p (cursor s) (sequence s) (journal_pending s) (delegations s) (progress_pending s) (progress_dirty s)
+  (confirmed_transcripts s) (stop_confirmed s).
+Definition close_session (s : session_state) (event : json) :=
+  let drained := match journal_pending s with [] => String.eqb (str event "reason") "stopped" | _ => false end in
+  SessionState (session_id s) (task_id s) (owner s) (generation s)
+    Closed (cursor s) (sequence s) (journal_pending s) (delegations s) (progress_pending s) (progress_dirty s)
+    (confirmed_transcripts s) drained.
+Definition stop_result (s : session_state) :=
+  JObject [("transcripts",if stop_confirmed s then number (N.of_nat (List.length (confirmed_transcripts s))) else JNull)].
 Definition event_type kind := JObject [("type",JString kind)].
 Definition command (s : session_state) (event : json) :=
   let transcript := String.eqb (str event "type") "transcript" in
@@ -47,9 +57,11 @@ Definition command (s : session_state) (event : json) :=
 Definition commit (s : session_state) (event : json) :=
   let token := number (sequence s + 1) in
   (SessionState (session_id s) (task_id s) (owner s) (generation s) (phase s) (cursor s) (sequence s + 1)
-    (JObject [("token",token);("event",event)] :: journal_pending s) (delegations s) (progress_pending s) (progress_dirty s),[CommitSpeech token (command s event)]).
+    (JObject [("token",token);("event",event)] :: journal_pending s) (delegations s) (progress_pending s) (progress_dirty s)
+    (confirmed_transcripts s) (stop_confirmed s),[CommitSpeech token (command s event)]).
 Definition set_progress (s : session_state) (reservation : option progress_operation) (dirty : bool) (after serial : N) (ids : list json) :=
-  SessionState (session_id s) (task_id s) (owner s) (generation s) (phase s) after serial (journal_pending s) ids reservation dirty.
+  SessionState (session_id s) (task_id s) (owner s) (generation s) (phase s) after serial (journal_pending s) ids reservation dirty
+    (confirmed_transcripts s) (stop_confirmed s).
 Definition request_progress (s : session_state) : session_state * list primitive :=
   match phase s with Ready => match progress_pending s with
   | Some p => (set_progress s (Some p) true (cursor s) (sequence s) (delegations s),[])
@@ -66,7 +78,7 @@ Definition observe_event (s : session_state) (event : json) : session_state * li
   else if String.eqb kind "delta" then (s,[Publish (set (set event "type" (JString "transcript")) "final" (JBool false))])
   else if String.eqb kind "error" then (s,[Publish (set event "message" (if has event "error" then get event "error" else get event "message"))])
   else if existsb (String.eqb kind) ["closed";"stopped"] then
-    (with_phase s Closed,[Publish (set event "type" (JString "stopped"));Release]) else (s,[]).
+    (close_session s event,[Publish (set event "type" (JString "stopped"));Release]) else (s,[]).
 Definition acknowledge (s : session_state) (token reply : json) : session_state * list primitive :=
   match find (fun entry => equal (get entry "token") token) (journal_pending s) with
   | None => (s,[])
@@ -76,8 +88,12 @@ Definition acknowledge (s : session_state) (token reply : json) : session_state 
     let id := get event "delegation_id" in
     let next_delegations := if negb transcript && accepted && negb (existsb (equal id) (delegations s))
       then List.app (delegations s) [id] else delegations s in
+    let item := get event "item_id" in
+    let confirmed := if transcript && accepted && negb (existsb (equal item) (confirmed_transcripts s))
+      then item :: confirmed_transcripts s else confirmed_transcripts s in
     let next := SessionState (session_id s) (task_id s) (owner s) (generation s) (phase s) (cursor s) (sequence s)
-      (filter (fun entry => negb (equal (get entry "token") token)) (journal_pending s)) next_delegations (progress_pending s) (progress_dirty s) in
+      (filter (fun entry => negb (equal (get entry "token") token)) (journal_pending s)) next_delegations (progress_pending s) (progress_dirty s)
+      confirmed (stop_confirmed s) in
     let '(next,reads) := if negb transcript && accepted then request_progress next else (next,[]) in
     (next,if transcript then if accepted then [Publish event] else [Reject (str (get reply "error") "message")]
      else List.app [AppendContext (JObject [("delegation_item_id",get event "delegation_id");("channel",JString "commentary");

@@ -559,6 +559,12 @@ Definition overlay_projection_dirty before after incoming snapshot layer :=
            "workspace_git";"cloud_repository";"uploads"] before after ||
          match panel with
          |Session.BoardFiltersPanel=>state_changed ["board"] before after
+         |Session.ObjectActionsPanel (TaskActions task)=>
+           let archive_obstruction source:=
+             Speech.archive_obstruction task (Speech.current (Session.speech_state (prepared_state source))) in
+           match archive_obstruction before,archive_obstruction after with
+           |Some earlier,Some current=>negb (String.eqb earlier current)
+           |None,None=>false|_,_=>true end
          |_=>false end
      end
    end

@@ -982,6 +982,10 @@ export class Service extends EventEmitter {
     // DEFENSE: Shutdown or a fatal operation can occur while command filesystem observations are awaited.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
+    if (observed.op === 'archive' && [...this.#audioSessions.values()]
+      .some(session => session.control('task_matches', observed.task_id))) {
+      throw new CommandNotSubmitted(new Error('请先结束语音通话，等转写写入后再归档。'));
+    }
     return rootFacts === undefined
       ? { command: observed }
       : { command: observed, creation_facts: rootFacts };
@@ -1092,9 +1096,10 @@ export class Service extends EventEmitter {
   }
 
   async audioStop(id, browser_id) {
-    this.#ownedAudio(id, browser_id, 'stop');
+    const session = this.#ownedAudio(id, browser_id, 'stop');
     await this.#stopAudio(id);
-    return null;
+    // DEFENSE: A repeated stop after the owner disconnected has no remaining receipt.
+    return session ? session.control('stop_result') : { transcripts: null };
   }
 
   async #stopAudio(id) {

@@ -29,6 +29,7 @@ Definition session_step (state : AudioSession.session_state) (observed : json) :
 Definition session operation state source :=
  if String.eqb operation "observe" then session_step state source
  else if String.eqb operation "task_matches" then (state,success (JBool (equal (AudioSession.task_id state) source)))
+ else if String.eqb operation "stop_result" then (state,success (AudioSession.stop_result state))
  else if String.eqb operation "status" then
    (state,success (JObject [("owner",AudioSession.owner state);
      ("phase",JString (session_phase state));

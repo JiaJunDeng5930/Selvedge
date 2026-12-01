@@ -16,7 +16,7 @@ Inductive activity := Idle | Acquiring(ticket:N)(owner:editor)(revision:N)
 | Recording(ticket:N)(capture:target) | Transcribing(ticket:N)(capture:target)
 | Retained(capture:target)(text:string) | CreatingTask(ticket:N)(origin:editor)(revision generation:N)
 | ConnectingVoice(ticket task:N) | Voice(ticket task:N)(input_muted output_muted:bool)(phase:voice_phase)
-| EndingVoice(ticket task:N) | VoiceFinished(task:N)(saved:bool).
+| EndingVoice(ticket task:N) | VoiceFinished(task:N)(saved:option N).
 Inductive login_method := DeviceCode | BrowserTab.
 Inductive login_phase := ChooseMethod | StartingLogin(ticket:N)(method:login_method)
 | BrowserOpened(ticket:N)
@@ -31,6 +31,12 @@ Record speech := Speech {
 Definition initial := Speech [] None 0 Idle "" "" None None CheckingCapabilities.
 Definition active_ticket a := match a with Acquiring t _ _|Recording t _|Transcribing t _|CreatingTask t _ _ _|ConnectingVoice t _|Voice t _ _ _ _|EndingVoice t _=>Some t|_=>None end.
 Definition owns t a := match active_ticket a with Some u=>N.eqb t u|None=>false end.
+Definition archive_obstruction task a := match a with
+ |ConnectingVoice _ owner|Voice _ owner _ _ _=>
+   if N.eqb task owner then Some "请先结束语音通话，再归档对话。" else None
+ |EndingVoice _ owner=>
+   if N.eqb task owner then Some "转写正在写入，完成后即可归档。" else None
+ |_=>None end.
 Definition with_activity a s := Speech(connections s)(selected s)(next s)a(notice s)(live_text s)(sign_in s)(microphone_available s)(capability_status s).
 Definition with_notice n s := Speech(connections s)(selected s)(next s)(current s)n(live_text s)(sign_in s)(microphone_available s)(capability_status s).
 Definition idle_with_notice message s := Speech(connections s)(selected s)(next s)Idle message ""(sign_in s)(microphone_available s)(capability_status s).
@@ -74,7 +80,7 @@ Inductive speech_input := Authorize(trigger:string) | ChooseLogin(method:login_m
 | FinishDictation | Transcribed(ticket:N)(text:string) | InsertTranscript | DismissTranscript
 | BeginVoice(task:N) | BeginNewVoice(origin:editor)(revision generation:N)(command:command_value command_specs) | TaskCreated(ticket task:N) | VoiceReady(ticket:N)
 | VoiceObserved(ticket:N)(observed:voice_observation) | LiveText(ticket:N)(text:string) | ToggleInputMute | ToggleOutputMute | Cancel
-| EndVoice | VoiceSettled(ticket:N)(saved:bool)
+| EndVoice | VoiceSettled(ticket:N)(saved:option N)
 | Failed(ticket:N)(reason:string) | Ended(ticket:N)(reason:string) | Released.
 Inductive speech_effect := AudioLogin(ticket:N)(method:login_method) | ReleaseLogin(ticket:N)
 | CopyDeviceCode(ticket:N)(key code:string) | LoadCapabilities | RecordAudio(ticket:N)(owner:editor)
@@ -204,7 +210,7 @@ Definition speech_step input s :=
   |ToggleOutputMute=>match current s with Voice t task mic out phase=>result(with_activity(Voice t task mic(negb out) phase)s)[SetOutputMute t(negb out)]|_=>keep s end
   |EndVoice=>match current s with Voice t task _ _ _=>result(with_activity(EndingVoice t task)s)[FinishVoice t]|_=>keep s end
   |VoiceSettled t saved=>match current s with EndingVoice owned task=>if N.eqb t owned then
-    let state:=if saved then idle_with_notice "" s else s in
+    let state:=match saved with Some _=>idle_with_notice "" s|None=>s end in
     result(with_activity(VoiceFinished task saved)state)[Release t]
     else keep s|_=>keep s end
   |Cancel=>result(idle_with_notice "" s)(release s)
@@ -226,7 +232,10 @@ Definition encode_activity a :=
   |ConnectingVoice t task=>record "connecting_voice"[("ticket",number t);("task_id",number task)]
   |Voice t task mic out phase=>record "voice"[("ticket",number t);("task_id",number task);("input_muted",JBool mic);("output_muted",JBool out);("phase",JString(voice_phase_name phase))]
   |EndingVoice t task=>record "ending_voice"[("ticket",number t);("task_id",number task)]
-  |VoiceFinished task saved=>record "voice_finished"[("task_id",number task);("saved",JBool saved)]end.
+  |VoiceFinished task saved=>record "voice_finished"[("task_id",number task);("transcripts",optional_id saved)]end.
+Definition decode_saved_transcripts j :=
+ value<-field "transcripts" j;;
+ match value with JNull=>Some None|_=>option_map Some (natural value) end.
 Definition decode_activity j:=match string_field "kind" j with
   |Some "idle"=>Some Idle|Some "acquiring"=>t<-natural_field "ticket" j;;e<-bind(field "editor" j)decode_editor;;r<-natural_field "revision" j;;Some(Acquiring t e r)
   |Some "recording"=>t<-natural_field "ticket" j;;c<-bind(field "target" j)decode_target;;Some(Recording t c)
@@ -237,7 +246,7 @@ Definition decode_activity j:=match string_field "kind" j with
   |Some "voice"=>t<-natural_field "ticket" j;;task<-natural_field "task_id" j;;mic<-bool_field "input_muted" j;;out<-bool_field "output_muted" j;;
     phase<-bind(string_field "phase" j)decode_voice_phase;;Some(Voice t task mic out phase)
   |Some "ending_voice"=>t<-natural_field "ticket" j;;task<-natural_field "task_id" j;;Some(EndingVoice t task)
-  |Some "voice_finished"=>task<-natural_field "task_id" j;;saved<-bool_field "saved" j;;Some(VoiceFinished task saved)
+  |Some "voice_finished"=>task<-natural_field "task_id" j;;saved<-decode_saved_transcripts j;;Some(VoiceFinished task saved)
   |_=>None end.
 Definition login_method_name method:=match method with DeviceCode=>"device_code"|BrowserTab=>"browser"end.
 Definition decode_login_method method:=match method with "device_code"=>Some DeviceCode|"browser"=>Some BrowserTab|_=>None end.
@@ -329,7 +338,7 @@ Definition decode_input j := match string_field "type" j with
   |Some "voice_text"=>t<-natural_field "ticket" j;;s<-string_field "text" j;;Some(LiveText t s)
   |Some "voice_input_mute"=>Some ToggleInputMute|Some "voice_output_mute"=>Some ToggleOutputMute
   |Some "end_voice"=>Some EndVoice
-  |Some "voice_settled"=>t<-natural_field "ticket" j;;saved<-bool_field "saved" j;;Some(VoiceSettled t saved)
+  |Some "voice_settled"=>t<-natural_field "ticket" j;;saved<-decode_saved_transcripts j;;Some(VoiceSettled t saved)
   |Some "audio_cancel"=>Some Cancel
   |Some "audio_failed"=>t<-natural_field "ticket" j;;s<-string_field "error" j;;Some(Failed t s)
   |Some "audio_ended"=>t<-natural_field "ticket" j;;s<-string_field "error" j;;Some(Ended t s)

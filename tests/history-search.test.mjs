@@ -440,6 +440,61 @@ test('returning to a search result keeps its title readable below the large-type
   assert.equal(visibleTitle, true);
 });
 
+test('magnifying a reply keeps its visible status table below a long checklist', { timeout: 30000 }, async t => {
+  const title = '上线检查手册';
+  const query = '发布前实施清单';
+  const text = [
+    '## ' + query,
+    Array.from({ length: 12 }, (_, index) => '- [ ] **检查项 ' + (index + 1) + '：** ' +
+      '核对当前屏幕上的操作和状态提示，记录正常路径和异常反馈。'.repeat(3)).join('\n'),
+    '## 状态表（两条记录，示例）',
+    '| 阶段 | 状态 |\n| --- | --- |\n| 产品走查 | 待执行 |\n| 发布审批 | 待走查通过 |',
+    ...Array.from({ length: 22 }, (_, index) => '其他发布记录 ' + index),
+  ].join('\n\n');
+  const fixture = await browserFixture(t, { taskTitle: () => title });
+  const { browser, command, profile, running } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: '整理上线检查。' });
+  const request = await until(() => fixture.requests[0], 'the assistant reply');
+  fixture.finish(request.index, { text });
+  await taskIdle(running.service, task_id);
+  for (const width of [420, 900]) {
+    const page = await browser.newPage({ viewport: { width, height: 720 } });
+    try {
+      await page.goto(running.url);
+      const search = page.getByRole('button', { name: '搜索对话', exact: true }).filter({ visible: true });
+      const menu = page.getByRole('button', { name: '全局导航', exact: true }).filter({ visible: true });
+      await search.or(menu).first().waitFor();
+      if (!await search.count()) await menu.click();
+      await search.click();
+      const main = page.getByRole('main');
+      const finder = main.getByRole('searchbox');
+      await finder.fill(query);
+      await finder.press('Enter');
+      await main.getByRole('button', { name: title + ' · 助手', exact: true }).click();
+      const reader = main.getByRole('region', { name: 'Conversation', exact: true });
+      const heading = await main.getByRole('heading', { name: '状态表（两条记录，示例）', exact: true }).elementHandle();
+      const row = await main.getByRole('row', { name: '产品走查 待执行' }).elementHandle();
+      const position = () => heading.evaluate(node =>
+        node.getBoundingClientRect().top - node.closest('[data-reading-root]').getBoundingClientRect().top);
+      await reader.hover({ position: { x: 94, y: 60 } });
+      await page.mouse.wheel(0, await position() - 78);
+      await page.waitForFunction(node =>
+        Math.abs(node.getBoundingClientRect().top - node.closest('[data-reading-root]').getBoundingClientRect().top - 78) < 5,
+      heading);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+      await page.waitForFunction(({ heading, row }) => {
+        const viewport = heading.closest('[data-reading-root]').getBoundingClientRect();
+        return parseFloat(getComputedStyle(row.firstElementChild).fontSize) >= 26 &&
+          heading.getBoundingClientRect().top >= viewport.top - 1 &&
+          row.getBoundingClientRect().bottom <= viewport.bottom;
+      }, { heading, row });
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('search opens a readable question above its highlighted match on narrow screens', { timeout: 30000 }, async t => {
   const title = '整理发布前检查清单';
   const question = '产品走查测试。请给出发布前检查清单，包含三条检查项、一个两行状态表和一段演示 JSON。只回复文本，不要改动文件。';

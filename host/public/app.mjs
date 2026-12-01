@@ -1108,6 +1108,19 @@ const readingKey = node => node.dataset.taskId;
 const readingTop = node => node.getBoundingClientRect().top + node.clientTop;
 const atReadingBottom = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
 const readingDimensions = node => `${node.clientWidth},${node.clientHeight},${node.scrollHeight}`;
+function readingBlockPosition(block, viewportHeight) {
+  if (block.range && block.node.contains(block.range.startContainer)) {
+    const line = block.range.getBoundingClientRect();
+    if (line.height) return { top: line.top, offset: block.rangeOffset };
+  }
+  const bounds = block.node.getBoundingClientRect();
+  const heading = block.node.closest('.table-scroll')?.previousElementSibling;
+  const offset = heading && heading === block.heading
+    ? Math.min(Math.max(block.offset, bounds.top - heading.getBoundingClientRect().top),
+        Math.max(0, viewportHeight - bounds.height))
+    : block.offset;
+  return { top: bounds.top, offset };
+}
 function reachedReadingBottom(key, node, state) {
   if (state.intent !== 'history') return;
   retireHistoryLocation(node);
@@ -1161,8 +1174,9 @@ function acceptReading(key, node, decision, locationTarget, publishIntent = true
         } else {
           const block = readingBlocks.get(node);
           const local = block?.anchor === target && target.contains(block.node) ? block : null;
-          node.scrollTop += (local?.node ?? target).getBoundingClientRect().top - readingTop(node) -
-            (local?.offset ?? Number(effect.anchor.offset));
+          const point = local ? readingBlockPosition(local, node.clientHeight) :
+            { top: target.getBoundingClientRect().top, offset: Number(effect.anchor.offset) };
+          node.scrollTop += point.top - readingTop(node) - point.offset;
           restoredReadingOffsets.set(node, node.scrollTop);
         }
       }
@@ -1195,27 +1209,24 @@ function holdAuthoredReading(node) {
 }
 function observeReadingAnchor(node, state, selected) {
   const top = readingTop(node);
+  const x = node.getBoundingClientRect().left + node.clientLeft + node.clientWidth / 2;
   const retained = visibleReadingAnchors.get(node);
   const retainedBox = retained && node.contains(retained) && retained.getBoundingClientRect();
   const spansTop = bounds => bounds && bounds.top <= top && bounds.bottom > top;
-  let topElement;
-  const firstVisible = (root, selector) => {
+  const firstVisible = (root, selector, y = top, outermost = true) => {
     // Jump straight to the painted passage after a scrollbar jump. Retain
     // document order if several matching elements enclose the same point.
-    if (topElement === undefined) {
-      const box = node.getBoundingClientRect();
-      topElement = document.elementFromPoint(box.left + node.clientLeft + node.clientWidth / 2, top);
-    }
-    let hit = topElement?.closest(selector);
+    let hit = document.elementFromPoint(x, y)?.closest(selector);
     if (hit && root.contains(hit) && hit !== root) {
-      for (let outer = hit.parentElement?.closest(selector); outer && root.contains(outer) && outer !== root;
+      for (let outer = hit.parentElement?.closest(selector); outermost && outer && root.contains(outer) && outer !== root;
            outer = outer.parentElement?.closest(selector)) hit = outer;
-      if (spansTop(hit.getBoundingClientRect())) return hit;
+      const bounds = hit.getBoundingClientRect();
+      if (bounds.top <= y && bounds.bottom > y) return hit;
     }
     // Gaps between articles and overlays can cover the sampling point.
     for (const target of root.querySelectorAll(selector)) {
       const bounds = target.getBoundingClientRect();
-      if (bounds.bottom > top && bounds.top < top + node.clientHeight) return target;
+      if (bounds.bottom > y && bounds.top < top + node.clientHeight) return target;
     }
     return null;
   };
@@ -1223,16 +1234,39 @@ function observeReadingAnchor(node, state, selected) {
   if (!anchor) return;
   if (!selected) visibleReadingAnchors.set(node, anchor);
   let block = null;
+  let y = top;
   if (!selected) {
     const lastBlock = readingBlocks.get(node)?.node;
-    const selector = '.physical-markdown > .markdown > [data-stable]:not([data-interactive-preview-candidate]:not([data-interactive-active], [data-interactive-preview-failed]))';
-    block = lastBlock?.matches(selector) && anchor.contains(lastBlock) && spansTop(lastBlock.getBoundingClientRect())
-      ? lastBlock : firstVisible(anchor, selector);
+    const selector = '.physical-markdown > .markdown > :is([data-stable], .table-scroll):not([data-interactive-preview-candidate]:not([data-interactive-active], [data-interactive-preview-failed]))';
+    const retainedBlock = lastBlock?.closest(selector);
+    let section = retainedBlock && anchor.contains(retainedBlock) && spansTop(retainedBlock.getBoundingClientRect())
+      ? retainedBlock : firstVisible(anchor, selector);
+    const grouped = 'ul, ol, .table-scroll';
+    if (section?.matches(grouped) && section.getBoundingClientRect().top < top) {
+      // The clipped start can be many lines away from the visible part
+      // of a checklist or table. Sample inside the upper reading area.
+      const inside = top + node.clientHeight * 0.4;
+      const passage = firstVisible(anchor, selector, inside);
+      if (passage) {
+        section = passage;
+        y = inside;
+      }
+    }
+    block = section?.matches(grouped) ? firstVisible(section, 'li, tr', y, false) ?? section : section;
   }
-  // The durable bookmark identifies the message. A retained Markdown block
-  // also identifies the visible passage when an earlier widget in that message grows.
-  if (block) readingBlocks.set(node, { anchor, node: block, offset: block.getBoundingClientRect().top - top });
-  else readingBlocks.delete(node);
+  // The message bookmark survives remounts. Within retained Markdown, keep
+  // the visible line or row through a reflow of the surrounding content.
+  if (block) {
+    const offset = block.getBoundingClientRect().top - top;
+    const caption = block.matches('tr') ? block.closest('.table-scroll')?.previousElementSibling : null;
+    const heading = caption?.matches('h1, h2, h3, h4, h5, h6') && caption.getBoundingClientRect().top >= top
+      ? caption : null;
+    const point = top + offset < y && !block.matches('tr') ? document.caretRangeFromPoint(x, y + 1) : null;
+    const line = point?.startContainer.nodeType === Node.TEXT_NODE && block.contains(point.startContainer)
+      ? point.getBoundingClientRect() : null;
+    const range = line?.height && line.bottom > top ? point : null;
+    readingBlocks.set(node, { anchor, node: block, offset, heading, range, rangeOffset: range ? line.top - top : 0 });
+  } else readingBlocks.delete(node);
   readings.set(readingKey(node), browser('reading', { state, event: 'anchor', anchor: {
     key: anchor.dataset.readingIdentity, offset: String(anchor.getBoundingClientRect().top - top) } }).state);
 }
@@ -1489,12 +1523,13 @@ function layoutReading(initialOnly = false) {
     const bookmark = readings.get(readingKey(node))?.anchor;
     const anchor = bookmark ? readingAnchor(node, bookmark.key) : null;
     const block = readingBlocks.get(node);
-    const bookmarkNode = block?.anchor === anchor && anchor?.contains(block.node) ? block.node : anchor;
+    const bookmarkTop = block?.anchor === anchor && anchor?.contains(block.node)
+      ? readingBlockPosition(block, node.clientHeight).top : anchor?.getBoundingClientRect().top;
     const location = currentHistoryLocation(node);
     const hit = location?.range && firstRangeRect(location.range);
     const dimensions = readingDimensions(node);
     const signature = JSON.stringify([node.dataset.readerGeneration, dimensions, dock?.getBoundingClientRect().height ?? 0,
-      bookmarkNode ? bookmarkNode.getBoundingClientRect().top - readingTop(node) + node.scrollTop : null,
+      bookmarkTop === undefined ? null : bookmarkTop - readingTop(node) + node.scrollTop,
       hit ? hit.top - readingTop(node) + node.scrollTop : null]);
     if (readingLayouts.get(node)?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') continue;
     readingLayouts.set(node, { dimensions, signature });
