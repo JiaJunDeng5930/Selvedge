@@ -1076,6 +1076,10 @@ dialog[data-semantic-key="side-conversation"] {
   :is([data-semantic-key="speech-notice"], [data-semantic-key="speech/refresh"]) {
   display: none !important;
 }
+[data-voice-controls-body]:has([data-semantic-key="speech/end"]) [data-semantic-key="speech/refresh"],
+[data-voice-controls-body]:has([data-semantic-key="speech/end"]) button[aria-disabled="true"]::after {
+  display: none !important;
+}
 [data-voice-help] > main {
   box-sizing: border-box;
   max-inline-size: 42rem;
