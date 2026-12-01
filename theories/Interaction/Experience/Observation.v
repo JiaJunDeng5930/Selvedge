@@ -525,7 +525,11 @@ Definition fork_requirements snapshot state e task count (messages:list string):
     failed_requirement e (negb (existsb (fun side=>Read.same_id (Read.task_side_parent snapshot side) (Some task))
       (EC.pending_side_returns (EC.observed state)))) None "side_return_pending"
       "正在把侧对话追加到原对话。追加完成后即可创建分支。"++
-    failed_requirement e ready None "task_busy" "请等原对话空闲后再创建分支。已暂停的对话需先恢复。"++
+    failed_requirement e ready None "task_busy" (match string_field "status" parent with
+    |Some "stopped"=>"原对话已停止。关闭此窗口，在原对话中发送一条消息以继续。等回复完成后，即可创建分支。"
+    |Some "frozen"=>"原对话已暂停。关闭此窗口，恢复原对话。等原对话空闲后，即可创建分支。"
+    |Some "archived"=>"原对话已归档。先从归档中恢复，再继续原对话，即可在它空闲时创建分支。"
+    |_=>"请等原对话空闲后再创建分支。" end)++
     failed_requirement e(TaskConstraints.fork_count_valid count limit)(Some Fields.ForkCount)
       "invalid_fork_count" "Choose a fork count within the task limit."++
     failed_requirement e(TaskConstraints.fork_messages_valid count(List.length messages))(Some Fields.ForkMessages)

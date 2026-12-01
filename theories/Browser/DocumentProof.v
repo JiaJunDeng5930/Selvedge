@@ -29,15 +29,16 @@ Theorem compiled_document_uses_configured_theme {A} (describe : A -> ControlPurp
   field "target_updates" (DOM.document_metadata (compile_document describe env generation surface)) = Some (JArray
     (DOM.update_json (DOM.UpdateTarget "@document/root"
       [("data-theme",Appearance.theme_name (Surface.surface_appearance surface) (Layout.system_dark env))]
-      [("color-scheme",Appearance.theme_name (Surface.surface_appearance surface) (Layout.system_dark env))]) ::
+      (Appearance.document_properties env
+        (Appearance.theme_name (Surface.surface_appearance surface) (Layout.system_dark env)))) ::
       map DOM.update_json
         (flat_map (target_updates None) (Surface.base surface ++ Surface.overlays surface)))).
 Proof. reflexivity. Qed.
 
-Theorem physical_markdown_uses_parent_typography env tier kind wrapper key text complete metadata :
-  match physical_markdown env tier kind wrapper key text complete metadata with
+Theorem physical_markdown_uses_parent_typography tier kind wrapper key text complete metadata :
+  match physical_markdown tier kind wrapper key text complete metadata with
   | DOM.Element _ _ _ properties _ _ _ =>
-      properties = Appearance.markdown_properties env tier kind
+      properties = Appearance.markdown_properties tier kind
   | _ => False end.
 Proof. reflexivity. Qed.
 

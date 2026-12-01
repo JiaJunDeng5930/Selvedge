@@ -820,12 +820,12 @@ Definition native_planned request context : option ((json * list DOM.node) * pre
    |_=>[dom] end in
  let targets:=flat_map (fun root=>Document.target_updates (region_view root) (snd(region_node root))) roots in
  let theme:=document_theme env context in
- let updates:=if plan_theme plan then
-   DOM.UpdateTarget "@document/root" [("data-theme",theme)] [("color-scheme",theme)]::targets else targets in
- let updates:=match previous_context context with
-  |Some old=>if layout_changed old context then
-    DOM.UpdateTarget "selvedge" [] (Document.NativeAppearance.root_properties env)::updates else updates
-  |None=>updates end in
+ let resized:=match previous_context context with Some old=>layout_changed old context|None=>false end in
+ let updates:=if plan_theme plan || resized then
+   DOM.UpdateTarget "@document/root" [("data-theme",theme)] (Document.NativeAppearance.document_properties env theme)::targets
+   else targets in
+ let updates:=if resized then
+   DOM.UpdateTarget "selvedge" [] (Document.NativeAppearance.root_properties env)::updates else updates in
  let retired_targets:=map DOM.target (flat_map (Document.target_updates None) old) in
  let target_keys:=map DOM.target targets in
  let removed_targets:=filter (fun key=>negb (existsb (String.eqb key) target_keys)) retired_targets in

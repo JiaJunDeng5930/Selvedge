@@ -300,9 +300,9 @@ Fixpoint command_source_parts (source : string) (line : list ascii) (parts : lis
 Definition native_string value := match value with
  | JString value=>value | JNull=>"" | value=>render_json value end.
 Definition native_checked value := match value with JBool value=>value|_=>false end.
-Definition physical_markdown env tier kind wrapper_key markdown_key text complete metadata : DOM.node :=
+Definition physical_markdown tier kind wrapper_key markdown_key text complete metadata : DOM.node :=
  DOM.Element wrapper_key "div" [("class","physical-markdown")]
-  (NativeAppearance.markdown_properties env tier kind) [] (JObject [])
+  (NativeAppearance.markdown_properties tier kind) [] (JObject [])
   [DOM.Markdown markdown_key text complete metadata].
 Definition selection_json text (value:option Draft.selection) := match value with
  |None=>JNull|Some value=>match DraftCodec.native_selection text value with Some value=>value|None=>JNull end end.
@@ -1121,7 +1121,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |S.DirectoryBrowserLocation path=>element "p" [] [] empty [DOM.Text path]
  |S.PublishedText document=>element (role_tag role) [] [] empty
  (List.app (agent_attribution key role)
- (physical_markdown env (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
+ (physical_markdown (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
  (String.append key "/@physical-markdown") (message_markdown_key key)
  (DocumentPublication.published_text document)
  (match DocumentPublication.published_ending document with
@@ -1129,7 +1129,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  (match DocumentPublication.encode_document document with JObject fields=>JObject(("view",Observation.encode_view view)::fields)|metadata=>metadata end)::children))
  |S.RichText provenance text=>element (role_tag role) [] [] empty
  (List.app (agent_attribution key role)
- (physical_markdown env (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
+ (physical_markdown (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
  (String.append key "/@physical-markdown") (message_markdown_key key) text
  (match provenance with CodeSource.Generated _ _ _ complete=>complete|_=>true end)
  (JObject [("source",CodeSource.encode_source provenance);("view",Observation.encode_view view)])::children))
@@ -1141,10 +1141,10 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     [DOM.Element (key++"/bubble") "div" [("data-monitored-bubble","")] [] [] empty
      ((if joins_previous then [] else
        [DOM.Element (key++"/sender-name") "div" [("data-monitored-author","")] [] [] empty [DOM.Text author]]) ++
-      [physical_markdown env Typography.Body NativeAppearance.PublishedMarkdown
+      [physical_markdown Typography.Body NativeAppearance.PublishedMarkdown
        (key++"/@physical-markdown") (message_markdown_key key) text true
        (JObject [("source",CodeSource.encode_source provenance);("view",Observation.encode_view view)])])])
- |S.EmbeddedMarkdown text=>physical_markdown env (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.EmbeddedMarkdown
+ |S.EmbeddedMarkdown text=>physical_markdown (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.EmbeddedMarkdown
  (String.append key "/@physical-markdown") key text true empty
  |S.CodeFacts facts=>
  let who:=CodeBlock.presented_identity facts in
@@ -1430,7 +1430,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     DOM.Element (face_key++"/source") "details" [("data-approval-history-source","")] [] [] empty
      [DOM.Element "" "summary" [] [] [] empty [DOM.Text "查看原始审批记录"];
       DOM.Element "" "pre" [] [] [] empty [DOM.Text(TextJson.render_json source)]]]
- |None=>[physical_markdown env Typography.Support NativeAppearance.PublishedMarkdown (String.append face_key "/@physical-markdown") ""
+ |None=>[physical_markdown Typography.Support NativeAppearance.PublishedMarkdown (String.append face_key "/@physical-markdown") ""
    (Audit.detail source) true (JObject [])] end in
  DOM.Element face_key "section" [] [] [] empty
  ((if titled then [DOM.Element "" "h4" [] [] [] empty [DOM.Text(Audit.face_title face)]] else [])++body))audit else [])
@@ -1673,7 +1673,8 @@ Definition compile_document {A} (describe:A->C.purpose) env generation (surface:
  DOM.Element (String.append(S.workspace_key surface)"/overlays") "div" [("data-layer-stack","true")]
  [] [] empty (map compile layers)])
  "Selvedge" generation false
- (DOM.UpdateTarget "@document/root" [("data-theme",theme)] [("color-scheme",theme)]::flat_map (target_updates None) all) (surface_scopes(S.modal_nodes surface)).
+ (DOM.UpdateTarget "@document/root" [("data-theme",theme)] (NativeAppearance.document_properties env theme)::
+  flat_map (target_updates None) all) (surface_scopes(S.modal_nodes surface)).
 Definition recovery root generation reason : DOM.document := DOM.Document
  (DOM.Element "@browser/utility" "section"[("role","alert");("aria-label","无法显示界面")]
  (Typography.properties root Typography.Body Typography.Regular++

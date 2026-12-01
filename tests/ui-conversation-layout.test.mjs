@@ -33,14 +33,21 @@ test('a large-type reply leaves space for the source message and keeps its contr
   const { task_id } = await command({ op: 'create', profile, message: '发布前清单要核对哪些事项？' });
   await modelRequest(fixture, 0);
   fixture.finish(0, { text: [
-    '# 发布前核对', '', '1. 检查交付安排并通知工作时间。', '', '2. 记录需要同事决定的问题。',
+    '# 发布前核对', '', '| 项目 | 结果 |', '| --- | --- |', '| 兼容性 | 通过 |', '',
+    '1. 检查交付安排并通知工作时间。', '', '2. 记录需要同事决定的问题。',
     ...Array.from({ length: 10 }, (_, index) => `\n检查项 ${index + 1} 的界面与兼容性。`),
   ].join('\n') });
   await taskIdle(running.service, task_id);
   await (await conversationEntry(fixture, task_id)).click();
   await page.getByText('发布前核对', { exact: true }).waitFor();
   await page.setViewportSize({ width: 420, height: 720 });
+  const replyCells = page.getByRole('cell', { name: '通过', exact: true });
+  const originalCell = await replyCells.elementHandle();
+  const initialCellFont = await originalCell.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.waitForFunction(({ cell, fontSize }) =>
+    cell.isConnected && parseFloat(getComputedStyle(cell).fontSize) === fontSize,
+  { cell: originalCell, fontSize: initialCellFont * 2 });
   const composer = page.getByRole('combobox', { name: 'Message', exact: true });
   const reply = '我会先确认发布前清单中的消息权限，再写下一句后续处理和需要同事确认的事项。';
   await composer.fill(reply);
@@ -548,6 +555,14 @@ test('the status menu resumes a paused conversation and its archive restores the
   const [titleBox, statusBox] = await Promise.all([restoredTitle.boundingBox(), headingStatus.boundingBox()]);
   assert.ok(titleBox.width > 320 && statusBox.y >= titleBox.y + titleBox.height,
     'The restored title has the full compact row above its status and actions');
+  const fork = main.getByRole('button', { name: '创建对话分支', exact: true });
+  const forkEditor = page.getByRole('dialog', { name: '创建对话分支', exact: true });
+  const createFork = forkEditor.getByRole('button', { name: '创建分支', exact: true });
+  await fork.click();
+  await forkEditor.getByText('原对话已停止。关闭此窗口，在原对话中发送一条消息以继续。等回复完成后，即可创建分支。',
+    { exact: true }).waitFor();
+  assert.equal(await createFork.isDisabled(), true);
+  await forkEditor.getByRole('button', { name: '取消', exact: true }).click();
   await composer.fill('Continue from the same conversation.');
   const send = main.getByRole('button', { name: '发送', exact: true });
   await send.click();
@@ -558,6 +573,10 @@ test('the status menu resumes a paused conversation and its archive restores the
   assert.match(JSON.stringify(followup.input), /This reply is preserved in the archive/u);
   fixture.finish(followup.index, { text: 'Continued in the original conversation.' });
   await main.getByText('Continued in the original conversation.', { exact: true }).waitFor();
+  await taskIdle(fixture.running.service, task_id);
+  await fork.click();
+  await createFork.and(page.locator(':enabled')).waitFor();
+  await forkEditor.getByRole('button', { name: '取消', exact: true }).click();
   await send.and(page.locator('[aria-disabled="true"]')).waitFor();
   assert.equal(await send.evaluate(node => getComputedStyle(node, '::after').display), 'none');
   await page.mouse.move(2, 2);
