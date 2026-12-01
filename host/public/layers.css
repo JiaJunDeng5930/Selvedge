@@ -193,7 +193,7 @@ dialog[data-semantic-key="workflow-instance-details"] {
 [data-semantic-key="directory-path-value"] {
   display: block;
   max-inline-size: 100%;
-  white-space: pre-wrap !important;
+  white-space: break-spaces !important;
   overflow-wrap: anywhere !important;
   font-family: ui-monospace, monospace;
   user-select: text;
@@ -217,7 +217,7 @@ dialog[data-semantic-key="workflow-instance-details"] {
   display: inline-block;
   inline-size: max-content;
   max-inline-size: 100%;
-  white-space: pre-wrap;
+  white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 
