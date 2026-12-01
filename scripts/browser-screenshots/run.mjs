@@ -1,10 +1,10 @@
-import { constants } from 'node:fs';
-import { access, appendFile, mkdir, mkdtemp, open } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { groups, viewports } from './catalog.mjs';
 import { gallery } from './report.mjs';
+import { resolveChromiumExecutable } from '../../tests/fixtures/chromium.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values: options } = parseArgs({ options: {
@@ -36,30 +36,10 @@ function selection(value, known, option) {
   return ids;
 }
 
-async function browserExecutable() {
-  const override = process.env.SELVEDGE_CHROMIUM_EXECUTABLE_PATH;
-  if (override) {
-    const executable = resolve(override);
-    await access(executable, constants.X_OK);
-    return executable;
-  }
-  const onPath = ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']
-    .map(command => Bun.which(command)).find(Boolean);
-  if (onPath) return onPath;
-  if (process.platform === 'darwin') {
-    const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-    if (await Bun.file(chrome).exists()) {
-      await access(chrome, constants.X_OK);
-      return chrome;
-    }
-  }
-  throw new Error('Install Chrome or Chromium, or set SELVEDGE_CHROMIUM_EXECUTABLE_PATH.');
-}
-
 const groupIds = selection(options.groups, Object.keys(groups), 'groups');
 const viewportIds = selection(options.viewports, viewports.map(({ id }) => id), 'viewports');
 const sizes = viewportIds.map(id => viewports.find(viewport => viewport.id === id));
-const executable = await browserExecutable();
+const executable = await resolveChromiumExecutable();
 const output = options.out ? resolve(options.out) : join(root, '.workpad/browser-screenshots');
 await mkdir(output, { recursive: true });
 const runDirectory = await mkdtemp(join(output, 'run-'));
@@ -77,7 +57,7 @@ async function captureGroup(id) {
       cwd: root,
       env: {
         ...process.env,
-        SELVEDGE_CHROMIUM_EXECUTABLE_PATH: executable,
+        ...(executable ? { SELVEDGE_CHROMIUM_EXECUTABLE_PATH: executable } : {}),
         SELVEDGE_SCREENSHOT_GROUP: id,
         SELVEDGE_SCREENSHOT_DIRECTORY: directory,
         SELVEDGE_SCREENSHOT_VIEWPORTS: viewportIds.join(','),

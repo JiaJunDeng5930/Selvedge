@@ -1,6 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { launchChromium } from '../../tests/fixtures/chromium.mjs';
 import { interactiveMarkdownFixture } from '../../tests/fixtures/interactive-markdown.mjs';
 import { groups, viewports as allViewports } from './catalog.mjs';
 
@@ -84,7 +84,7 @@ export async function notApplicable(state, viewport, reason) {
 }
 
 export function launchBrowser() {
-  return chromium.launch({ executablePath: process.env.SELVEDGE_CHROMIUM_EXECUTABLE_PATH, headless: true });
+  return launchChromium();
 }
 
 export async function withBrowserFixture(run) {
