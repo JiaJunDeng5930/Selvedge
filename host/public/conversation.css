@@ -486,20 +486,32 @@
     align-items: stretch !important;
     gap: .1rem !important;
     & > [data-semantic-key="label"] { line-height: 1.15 !important; }
-    & > [data-semantic-key="value"] { line-height: 1.42 !important; }
+    & > [data-semantic-key="approval-command-source"] {
+      --approval-continuation: 1.25ch;
+      font-size: max(13px, .5625rem) !important;
+      line-height: 1.42 !important;
+    }
   }
 }
 [data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] > [data-semantic-key="label"] {
   flex: none;
   inline-size: auto !important;
 }
-[data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] > [data-semantic-key="value"] {
+[data-semantic-key="approval-command-source"] {
   padding: .35rem .5rem;
   border-radius: 5px;
   background: var(--selvedge-inset) !important;
   font-family: var(--rich-code-font) !important;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  min-inline-size: 0;
+  text-indent: var(--approval-continuation, 2ch) hanging each-line;
+  & > [data-approval-command-word] {
+    display: inline-block;
+    max-inline-size: calc(100% - var(--approval-continuation, 2ch));
+    vertical-align: top;
+    text-indent: 0;
+    overflow-wrap: anywhere;
+  }
 }
 [data-approval-history-fields] {
   display: grid;

@@ -485,12 +485,6 @@ Definition section_nodes snapshot s e parent :=
  |Card id=>card_editor snapshot s e parent (Identity.BoardCard id)
  |CardForConversation task=>card_editor snapshot s e parent (Identity.ConversationCard task)
  |Fork task=>fork_editor snapshot s e parent task
- |WorkflowDefinition id work=>
-  let key := "workflow-options" in
-  let repair := WorkflowForms.definition_needs_repair (Session.current_draft s e) in
-  (WorkflowForms.definition snapshot s parent e id work ++
-   [Node (part parent key) key (if repair then "修正 JSON 定义" else "高级选项") Roles.Section (EditorOptions repair)
-     (field_nodes snapshot s e parent [Fields.TaskGraphDeclaration])])%list
  |WorkflowStart id=>WorkflowForms.start snapshot s parent e id
  |TaskGraph graph work=>graph_editor snapshot s e parent graph work
  |Compact _=>field_nodes snapshot s e parent [Fields.CompactionSummary]
@@ -572,9 +566,17 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) occurrence
  let submit:=Control "submit"(submit_label snapshot draft e)Primary(Input.Submit e(part parent "submit"))
   availability in
  let support := Session.voice_support_draft draft in
- let fields : list (node Input.input) :=
-    if support then field_nodes snapshot s e parent [Fields.CardTitle;Fields.CardDescription]
-    else section_nodes snapshot s e parent in
+ let '(fields, creation_notice) :=
+    if support then (field_nodes snapshot s e parent [Fields.CardTitle;Fields.CardDescription], [])
+    else match e with
+    |WorkflowDefinition id work=>
+      let '(fields, notice) := WorkflowForms.definition snapshot s parent e id work in
+      let key := "workflow-options" in
+      let repair := WorkflowForms.definition_needs_repair draft in
+      ((fields ++ [Node (part parent key) key (if repair then "修正 JSON 定义" else "高级选项")
+        Roles.Section (EditorOptions repair) (field_nodes snapshot s e parent [Fields.TaskGraphDeclaration])])%list, notice)
+    |_=> (section_nodes snapshot s e parent, [])
+    end in
  let reason : list (node Input.input) :=match e,Draft.draft_feedback draft with
  |WorkflowStart _,_|_,Draft.DuplicateWorkflowNodeName _ _=>[]
  |_,_=>commit_reason parent assessment [] end in
@@ -620,7 +622,7 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) occurrence
   Node parent "editor" caption Roles.Section(ActionUnit e unit)
    (dialog_body parent body::
     [dialog_actions parent
-      (reason ++ status ++
+      (creation_notice ++ reason ++ status ++
        consequence ++ capture ++ [declared parent Roles.Button(Control "cancel"
         (match e with WorkflowStart _=>if busy then "关闭" else "取消"
          |Card _|CardForConversation _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Secondary Input.ClosePanel

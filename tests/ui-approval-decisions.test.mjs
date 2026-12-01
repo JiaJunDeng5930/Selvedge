@@ -8,8 +8,12 @@ test('a long command can be reviewed while its decision stays visible and accept
   const { page, command, profile } = fixture;
   const title = 'Decide whether to run a command';
   const commandEnd = 'final-review-marker';
-  const shellCommand = ['printf "%s\\n"', ...Array.from({ length: 12 }, (_, i) => 'review-argument-' + i),
-    commandEnd].join(' ');
+  const reviewWord = 'stage_01_layout_readability';
+  const shellCommand = [
+    ['printf "%s\\n"', 'VPSUX508_REVIEW_HEAD', reviewWord,
+      ...Array.from({ length: 9 }, (_, i) => 'review-argument-' + i)].join(' '),
+    'printf "%s\\n" ' + commandEnd,
+  ].join('\n');
   await command({ op: 'create', profile, message: title, settings: { approval: { mode: 'ask-for-approval' } } });
   for (let attempt = 0; !fixture.requests.length && attempt < 200; attempt++) await delay(25);
   assert.ok(fixture.requests.length, 'The task reached the test provider');
@@ -56,12 +60,26 @@ test('a long command can be reviewed while its decision stays visible and accept
     const node = document.getElementById(id);
     return node && parseFloat(getComputedStyle(node).fontSize) === sizes[index];
   }), { ids: labelIds, sizes: large });
-  const commandText = details.getByText(shellCommand, { exact: true });
+  const commandText = details.locator('[data-semantic-key="approval-command-source"]');
   await commandText.waitFor();
+  assert.equal(await commandText.textContent(), shellCommand);
+  const placement = await commandText.evaluate((code, word) => {
+    const groups = Array.from(code.querySelectorAll('[data-approval-command-word]'));
+    const positions = groups.filter(node => node.textContent === 'printf').map(node => node.getBoundingClientRect().left);
+    const marker = groups.find(node => node.textContent === word);
+    const range = document.createRange();
+    range.selectNodeContents(marker);
+    return {
+      sourceStartsAlign: positions.length === 2 && Math.abs(positions[0] - positions[1]) < 1,
+      wordStaysTogether: range.getClientRects().length === 1,
+      wordIndents: marker.getBoundingClientRect().left > positions[0] + 8,
+    };
+  }, reviewWord);
+  assert.deepEqual(placement, { sourceStartsAlign: true, wordStaysTogether: true, wordIndents: true });
   const presentation = await details.evaluate(element => {
     const port = element.getBoundingClientRect();
     const firstField = element.firstElementChild.getBoundingClientRect();
-    const command = element.querySelector('[data-semantic-key="argument/command"] [data-semantic-key="value"]');
+    const command = element.querySelector('[data-semantic-key="approval-command-source"]');
     const lineHeight = parseFloat(getComputedStyle(command).lineHeight);
     return { top: port.top, bottom: port.bottom, firstField: firstField.top,
       visibleCommandLines: Math.floor((port.bottom - command.getBoundingClientRect().top) / lineHeight),

@@ -184,13 +184,8 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
    |_=>show_natural(N.of_nat(List.length nodes))++" 个节点 · "++
        show_natural(N.of_nat(List.length edges))++" 条连线"
    end in
- let disconnected:=GraphAuthoring.workflow_unreachable_tasks value (GraphAuthoring.workflow_node_keys "entrance" value) in
  ([text_field parent "name" "工作流名称" false value save;
   information parent "workflow-structure" Information.Description structure] ++
- (match disconnected with []=>[]|tasks=>
-  [information parent "workflow-disconnected-tasks" Information.Status
-    ("这些任务没有连入任何入口：" ++ String.concat "、" tasks ++ "。请在「连线」中接入执行路径。")%string]
-  end) ++
  [
   Node (part parent "workflow-editor-jump") "workflow-editor-jump" "定位节点或连线" Roles.Field
     (WorkflowEditorJump targets) [];
@@ -209,6 +204,15 @@ Definition definition_needs_repair draft :=
  match Draft.contents draft with
  | Draft.WorkflowDefinitionBody _ _ source => match definition_object source with Some _ => false | None => true end
  | _ => false end.
+Definition disconnected_tasks_notice parent value : list (node Input.input) :=
+ match GraphAuthoring.workflow_unreachable_tasks value (GraphAuthoring.workflow_node_keys "entrance" value) with
+ | [] => []
+ | tasks =>
+   let key := part parent "workflow-disconnected-tasks" in
+   [region parent "workflow-disconnected-tasks" "" Roles.Section
+     [information key "workflow-disconnected-task-names" Information.Status
+       ("这些任务没有连入任何入口：" ++ String.concat "、" tasks ++ "。请在「连线」中接入执行路径。")%string]]
+ end.
 Definition definition snapshot (s : Session.state) parent e id work :=
  let scope := match id with
  | None => work
@@ -218,10 +222,12 @@ Definition definition snapshot (s : Session.state) parent e id work :=
  match Draft.contents draft, declaration_assignment e with
  | Draft.WorkflowDefinitionBody _ _ source, Some save =>
    match definition_object source with
-   | Some value => definition_fields snapshot parent e scope (Draft.draft_feedback draft) value save
-   | None => []
+   | Some value =>
+     (definition_fields snapshot parent e scope (Draft.draft_feedback draft) value save,
+      disconnected_tasks_notice parent value)
+   | None => ([], [])
    end
- | _, _ => []
+ | _, _ => ([], [])
  end.
 Definition start snapshot (s : Session.state) parent e id :=
  match World.find_world "workflows" "workflow_id" id snapshot,

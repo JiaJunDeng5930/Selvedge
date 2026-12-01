@@ -244,6 +244,20 @@ Fixpoint directory_path_parts (chunk path : string) : list DOM.node :=
      directory_path_segment chunk :: DOM.Element "" "wbr" [] [] [] (JObject []) [] :: directory_path_parts "" rest
    else directory_path_parts chunk rest
  end.
+Definition add_command_word (reversed : list ascii) (parts : list DOM.node) :=
+ match reversed with
+ | [] => parts
+ | _ => DOM.Element "" "span" [("data-approval-command-word","")] [] [] (JObject [])
+      [DOM.Text (String.string_of_list_ascii (rev reversed))] :: parts
+ end.
+Fixpoint command_source_parts (source : string) (word : list ascii) (parts : list DOM.node) :=
+ match source with
+ | EmptyString => rev (add_command_word word parts)
+ | String byte rest =>
+   if existsb (Ascii.eqb byte) [" "%char; ascii_of_nat 9; ascii_of_nat 10; ascii_of_nat 13]
+   then command_source_parts rest [] (DOM.Text (String byte EmptyString) :: add_command_word word parts)
+   else command_source_parts rest (byte :: word) parts
+ end.
 Definition native_string value := match value with
  | JString value=>value | JNull=>"" | value=>render_json value end.
 Definition native_checked value := match value with JBool value=>value|_=>false end.
@@ -1031,7 +1045,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
      match current_area with NavigationArea|TouchNavigationArea=>false|_=>true end in
    if String.eqb (S.semantic_key value) "workflow-run-time"
    then element "time" [("data-epoch-seconds",label)] [] empty []
-   else element (text_tag info) ([("tabindex","-1")] ++ (if task_title then word_break_attributes else []) ++
+   else element (text_tag info) ([("tabindex",
+     if String.eqb (S.semantic_key value) "workflow-disconnected-task-names" then "0" else "-1")] ++
+     (if task_title then word_break_attributes else []) ++
    match info with Information.Status=>[("role","status")]|_=>[]end) [] empty
    (if single_line then match source with
     |S.PageRegion Composition.ProjectTitle _=>
@@ -1049,7 +1065,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    else element "span" [] [] empty [DOM.Text text]
  |S.HistoryMatch before matched after=>element "span" [] [] empty
  [DOM.Text before;DOM.Element "" "mark" [] [] [] empty [DOM.Text matched];DOM.Text after]
- |S.Fact text=>let caption:=if String.eqb text ""then "—"else text in
+ |S.Fact text=>if String.eqb (S.semantic_key value) "approval-command-source" then
+   element "code" [] [] empty (command_source_parts text [] [])
+ else let caption:=if String.eqb text ""then "—"else text in
  element "span"
  [] [] empty
  (if String.eqb (S.semantic_key value) "directory-path-value"
@@ -1501,6 +1519,10 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");
       DOM.Element (key++"/controls")%string "div" [("data-voice-controls-body","")]
        (styles++[("flex-wrap","wrap");("block-size","auto")]) [] empty children]
+  else if String.eqb (S.semantic_key value) "workflow-disconnected-tasks" then
+   element "div" [] [] empty (children ++
+     [DOM.Element (key++"/show-connections")%string "button"
+       [("type","button");("data-workflow-show-connections","")] [] [] empty [DOM.Text "去添加连线"]])%list
   else if String.eqb(S.semantic_key value)"composer/accessories" then
    element (role_tag role) [] [] empty
     (children ++ [DOM.Element (key++"/draft-size")%string "label" [("data-draft-expansion","")] [] [] empty

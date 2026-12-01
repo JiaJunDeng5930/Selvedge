@@ -329,6 +329,35 @@ test('large-type workflow views share a readable name and expose history without
         return text.length === 1 && text[0].left >= bounds.left && text[0].right <= bounds.right;
       }), action);
     }
+    const diagramActions = main.getByRole('button', { name: '显示工作流操作', exact: true });
+    const canvas = main.getByRole('region', { name: '工作流画布', exact: true });
+    const toolPosition = await diagramActions.boundingBox();
+    await main.getByRole('button', { name: '放大画布', exact: true }).click();
+    await canvas.focus();
+    await canvas.press('ArrowRight');
+    const artPosition = () => canvas.evaluate(node => [
+      node.getBoundingClientRect().toJSON(),
+      getComputedStyle(node.querySelector('[data-workflow-plane]')).transform,
+    ]);
+    const initial = await artPosition();
+    await diagramActions.click();
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await diagramActions.boundingBox(), toolPosition);
+    assert.deepEqual(await artPosition(), initial);
+    const edit = main.getByRole('button', { name: '编辑工作流', exact: true });
+    await edit.and(page.locator(':focus')).waitFor();
+    await edit.click();
+    const editor = page.getByRole('dialog', { name: '编辑工作流', exact: true });
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Escape');
+    await diagramActions.and(page.locator(':focus')).waitFor();
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await artPosition(), initial);
+    await diagramActions.click();
+    await diagramActions.click();
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'false');
     await main.getByRole('button', { name: '节点与连线', exact: true }).click();
     await requireWholeName(names[1]);
     const actions = main.getByRole('button', { name: '工作流操作', exact: true });
@@ -378,6 +407,9 @@ test('large-type workflow views share a readable name and expose history without
 
 test('workflows identify an unconnected task before launch and in the completed result', async t => {
   const { page } = await browserFixture(t);
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.getByRole('button', { name: '全局导航', exact: true }).click();
   await page.getByRole('button', { name: '任务图', exact: true }).click();
   const main = page.getByRole('main');
   await main.getByRole('button', { name: '创建工作流', exact: true }).click();
@@ -388,9 +420,24 @@ test('workflows identify an unconnected task before launch and in the completed 
   const model = added.getByRole('combobox', { name: '模型', exact: true });
   await model.selectOption({ label: await model.getByRole('option', { name: /interactive-fixture/ }).innerText() });
   await added.getByRole('textbox', { name: '节点名称', exact: true }).fill('确认灯光');
-  await create.getByText('这些任务没有连入任何入口：确认灯光。请在「连线」中接入执行路径。', { exact: true }).waitFor();
-  await create.getByRole('button', { name: '创建工作流', exact: true }).click();
+  const warning = create.getByText('这些任务没有连入任何入口：确认灯光。请在「连线」中接入执行路径。', { exact: true });
+  const submit = create.getByRole('button', { name: '创建工作流', exact: true });
+  await warning.waitFor();
+  assert.ok(await warning.evaluate(node => {
+    const actions = node.closest('[data-surface-role="dialog-actions"]');
+    const box = node.getBoundingClientRect();
+    const port = actions.getBoundingClientRect();
+    return box.top >= port.top && box.bottom <= Math.min(port.bottom, innerHeight) && node.scrollHeight <= node.clientHeight + 1;
+  }));
+  await submit.click({ trial: true });
+  await create.getByRole('button', { name: '去添加连线', exact: true }).click();
+  const addConnection = create.getByRole('button', { name: '添加连线', exact: true });
+  await addConnection.and(page.locator(':focus')).waitFor();
+  await addConnection.click({ trial: true });
+  await submit.click();
   await create.waitFor({ state: 'hidden' });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await page.setViewportSize({ width: 1100, height: 680 });
   await main.getByRole('button', { name: '启动工作流', exact: true }).click();
   const launch = page.getByRole('dialog', { name: '启动工作流', exact: true });
   await launch.getByRole('combobox', { name: '入口', exact: true }).selectOption('start');
@@ -440,6 +487,14 @@ test('workflows can be authored and started in place from the browser', { timeou
   const panned = await transform();
   await page.mouse.wheel(0, -130);
   await until(async () => await transform() !== panned, 'The wheel zooms the shared canvas');
+  const zoomedAndPanned = await transform();
+  await main.getByRole('button', { name: '节点与连线', exact: true }).click();
+  await canvas.getByRole('region', { name: '节点与连线', exact: true }).waitFor();
+  await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
+  assert.equal(await transform(), zoomedAndPanned);
+  await main.getByRole('button', { name: '查看所有工作流', exact: true }).click();
+  await canvas.getByRole('button', { name: 'Browser workflow', exact: true }).click();
+  assert.equal(await transform(), zoomedAndPanned);
   await canvas.focus();
   await canvas.press('0');
 

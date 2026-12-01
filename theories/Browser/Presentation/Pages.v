@@ -64,9 +64,18 @@ Definition approval_availability value:=match ObjectActions.action_status value 
 |ObjectActions.Unavailable reason=>Unavailable reason end.
 Definition approval_argument_label name := match name with
  | "command" => "命令" | "justification" => "申请理由" | other => other end.
+Definition approval_argument {A} parent name value : node A :=
+ let text := match value with JString text=>text|_=>TextJson.render_json value end in
+ let label := approval_argument_label name in
+ let field := "argument/"++name in
+ if String.eqb name "command" then
+   let key := part parent field in
+   region parent field label Roles.Content
+     [information key "label" Information.FieldLabel label;
+      Node (part key "command-source") "approval-command-source" "" Roles.Content (Fact text) []]
+ else read_only parent field label text.
 Definition approval_arguments {A} parent operation:list(node A):=match Read.operation_arguments operation with
-|Some(JObject arguments)=>map(fun '(name,value)=>read_only parent("argument/"++name)(approval_argument_label name)
- (match value with JString value=>value|_=>TextJson.render_json value end))arguments
+|Some(JObject arguments)=>map(fun '(name,value)=>approval_argument parent name value)arguments
 |Some value=>[read_only parent "arguments" "Arguments"(TextJson.render_json value)]|None=>[]end.
 Definition operation_cancel_control s task parent id :=
  match ObjectActions.cancellation_action s task id with
