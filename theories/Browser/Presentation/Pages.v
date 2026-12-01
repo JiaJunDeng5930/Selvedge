@@ -15,7 +15,7 @@ Module SessionNavigation := Selvedge.Browser.Session.Navigation.
 From Selvedge.Interaction.Submission Require Fields.
 From Selvedge.Browser.Scene Require Import Surface Model Construction.
 From Selvedge.Browser.Presentation Require Import Projection Editors Navigation Collections.
-From Selvedge.Browser.Presentation Require Roles Information Composition WorkspaceDetails.
+From Selvedge.Browser.Presentation Require Roles Information Composition WorkspaceDetails ServiceControls.
 From Selvedge.Browser.Session Require Import EditorContext.
 Import ListNotations.
 Open Scope string_scope.
@@ -275,16 +275,16 @@ Definition conversation_return_controls s view parent :=
   |None,Some Board=>[declared parent Roles.Button
       (secondary "return-to-collection" "返回看板" Input.ReturnToCollection)]
   |_,_=>[]end end.
-Definition task_title_region snapshot task parent : node Input.input :=
+Definition task_title_region snapshot s task parent : node Input.input :=
  page_region parent Composition.ConversationTitle Composition.HeadingPosition
-   (title parent(task_title task)::worktree_feedback snapshot(task_id task)parent).
+   (title parent(visible_task_title s task)::worktree_feedback snapshot(task_id task)parent).
 Definition task_header snapshot s view parent task hide_details :=
  let returns:=conversation_return_controls s view parent in
  let has_return:=match returns with []=>false|_=>true end in
  page_region parent Composition.ConversationHeader Composition.HeadingPosition
    (returns ++
     (if has_return && task_archived task then [archived_settings_action parent "查看全局归档"] else []) ++
-    [task_title_region snapshot task parent;
+    [task_title_region snapshot s task parent;
      task_actions_with_details snapshot s task parent hide_details has_return]).
 Definition voice_reading s parent task : list (node Input.input) :=
  let speech:=State.speech_state s in
@@ -295,8 +295,11 @@ Definition voice_reading s parent task : list (node Input.input) :=
  match Speech.current speech with
  |Speech.ConnectingVoice _ owner=>if N.eqb owner task then
     status "正在连接语音…" else []
- |Speech.Voice _ owner _ _ _=>if N.eqb owner task then
-    status "语音对话进行中" ++ live else []
+ |Speech.Voice _ owner mic speaker phase=>if N.eqb owner task then
+    let key:=part parent "voice-call-controls" in
+    [region parent "voice-call-controls" "语音控制" Roles.Toolbar
+      (information key "voice-call-phase" Information.Status (ServiceControls.active_voice_label phase mic speaker) ::
+       ServiceControls.voice_actions key mic speaker)] ++ live else []
  |Speech.EndingVoice _ owner=>if N.eqb owner task then
     status "语音对话已结束，正在将收到的转写写入对话…" ++ live else []
  |Speech.VoiceFinished owner saved=>if N.eqb owner task then

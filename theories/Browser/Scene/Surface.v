@@ -86,6 +86,7 @@ Inductive meaning (Action : Type) :=
 | ContentDisclosure
 | WorkflowWorkspace (targets : list (string * string))
 | WorkflowEditorJump (targets : list (string * string))
+| WorkflowRelationshipLink (target : string)
 | SkillSuggestions (field_key : string) (expanded : bool) (active_option : option string)
 | SkillSuggestion (selected : bool) (action : control Action)
 | ChoiceGroup
@@ -163,6 +164,7 @@ Arguments EditorOptions {Action}.
 Arguments ContentDisclosure {Action}.
 Arguments WorkflowWorkspace {Action}.
 Arguments WorkflowEditorJump {Action}.
+Arguments WorkflowRelationshipLink {Action}.
 Arguments SkillSuggestions {Action}.
 Arguments SkillSuggestion {Action}.
 Arguments ChoiceGroup {Action}.
@@ -380,6 +382,7 @@ Definition map_meaning {A B} (f : A -> B) (value : meaning A) : meaning B :=
   | ContentDisclosure => ContentDisclosure
   | WorkflowWorkspace targets => WorkflowWorkspace targets
   | WorkflowEditorJump targets => WorkflowEditorJump targets
+  | WorkflowRelationshipLink target => WorkflowRelationshipLink target
   | SkillSuggestions field expanded active => SkillSuggestions field expanded active
   | SkillSuggestion selected action => SkillSuggestion selected (map_control f action)
   | ChoiceGroup => ChoiceGroup

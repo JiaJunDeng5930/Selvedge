@@ -1014,11 +1014,16 @@ dialog[data-semantic-key="side-conversation"] {
   max-inline-size: 100%;
   padding-inline: .25em !important;
   text-align: start;
+  gap: .15em !important;
 }
 [data-image-picker-formats] {
-  font-size: .625em;
+  font-size: .8125em;
   white-space: normal;
-  line-height: 1.2;
+  line-height: 1.3;
+}
+:is([data-semantic-key="composer/accessories"] > [data-file-picker], [data-voice-controls] > summary) > svg {
+  inline-size: max(16px, .8em) !important;
+  block-size: max(16px, .8em) !important;
 }
 [data-semantic-key="composer/accessories"] > :is([data-semantic-key="speech/status"], [data-semantic-key="speech/call-status"]) {
   flex: 1 1 7em;
@@ -1324,6 +1329,15 @@ main:has(> [data-page-region="creation-introduction"]) {
 [data-page-region="creation-introduction"] + [data-page-region="composer-input"] {
   container: creation-form / inline-size;
   gap: .4rem !important;
+  & [data-composer-dock] > textarea {
+    --align-draft-lines: 1;
+    --creation-draft-min: 3.1rem;
+    --creation-draft-max: min(13rem, 27dvh);
+    margin-block: .35rem .2rem !important;
+    padding-block: 0 !important;
+    min-block-size: round(up, max(1lh, calc(var(--creation-draft-min) - .55rem)), 1lh) !important;
+    max-block-size: round(down, max(1lh, calc(var(--creation-draft-max) - .55rem)), 1lh) !important;
+  }
   & [data-composer-dock]:focus-within { outline: none; }
   & [data-composer-dock]:has(> textarea:focus-visible) {
     border-color: var(--selvedge-focus) !important;
@@ -1458,6 +1472,21 @@ main:has(> [data-page-region="creation-introduction"]) {
     inset-block: calc(var(--layer-gap) - var(--layer-clearance)) auto !important;
   }
 }
+@media (min-width: 800px) and (min-height: 640px) {
+  #surface:has(main > [data-page-region="creation-introduction"]) {
+    & [data-composer-dock] { anchor-name: --creation-draft-dock; }
+    & [data-composer-menu][data-semantic-key="model-picker"]:not([data-anchor-available="false"]) {
+      --menu-css-confined: 1;
+      position-anchor: --creation-draft-dock !important;
+      position-area: top span-all !important;
+      position-try-fallbacks: none !important;
+      align-self: end !important;
+      justify-self: center !important;
+      inset: auto auto .35rem !important;
+      max-block-size: min(100%, 48dvh) !important;
+    }
+  }
+}
 [data-composer-menu]:is([data-semantic-key="creation-environment"], [data-semantic-key="project-selection"],
   [data-semantic-key="workspace-settings"]):not([data-anchor-available="false"]) {
   position-area: bottom span-right !important;
@@ -1507,6 +1536,10 @@ main:has(> [data-page-region="creation-introduction"]) {
   [data-composer-dock] > textarea {
     min-block-size: 2.75rem !important;
     max-block-size: max(2.75rem, 22dvh) !important;
+  }
+  [data-page-region="creation-introduction"] + [data-page-region="composer-input"] [data-composer-dock] > textarea {
+    --creation-draft-min: 2.75rem;
+    --creation-draft-max: max(2.75rem, 22dvh);
   }
   main:has(> [data-page-region="creation-introduction"])::before { display: none; }
   [data-semantic-key="creation/title"] {

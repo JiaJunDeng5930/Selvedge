@@ -182,12 +182,9 @@ Definition invocation_face context task (invocation:TaskHistory.invocation) :=
  let '(label,argument,symbol,icon):=
    if String.eqb name "bash" then
      let command:=text "command" (value_or JNull (field "arguments" (value_or JNull (field "content" source)))) in
-     let pending:=bind (TaskHistory.invocation_operation invocation) (Read.observe_operation (context_world context)) in
-     if value_or false (option_map Read.operation_awaiting_approval pending)
-     then (name,"",ToolAppearance.shell_symbol command,None)
-     else (name,command,ToolAppearance.shell_symbol command,None)
+     (name,command,ToolAppearance.shell_symbol command,None)
    else match ToolAppearance.native_symbol name with
-   |Some symbol=>(name,"",symbol,None)
+   |Some symbol=>(if String.eqb name "fork_task" then "创建对话分支" else name,"",symbol,None)
    |None=>match tool_definition context task name with
      |Some tool=>match bind (field "source" tool) (string_field "name"),
                        bind (field "source" tool) (string_field "server") with
@@ -252,6 +249,16 @@ Definition process_step {A} (action:actions A) context retained interactive task
  end.
 Definition step_invocations step :=
  match step with TaskHistory.Tools first rest=>first::rest | _=>[] end.
+Definition steps_outside_approval context steps :=
+ flat_map (fun step=>match step with
+ |TaskHistory.Tools first rest=>
+   match filter (fun invocation=>negb (value_or false
+    (option_map Read.operation_awaiting_approval
+      (bind (TaskHistory.invocation_operation invocation) (Read.observe_operation (context_world context))))))
+     (first::rest) with
+   |[]=>[]
+   |visible::others=>[TaskHistory.Tools visible others] end
+ |_=>[step] end) steps.
 Definition waiting_for_input task world :=
  value_or false (option_map (fun task => String.eqb (text "phase" task) "waiting_for_input")
    (DocumentState.find_task task world)).
@@ -272,6 +279,7 @@ Definition task_history_node {A} (action:actions A) context retained interactive
    |Some id=>monitored_node context task (N.of_nat index) message id previous next
    |None=>speech action.(reading_interactive) context retained interactive task (N.of_nat index) message end
  |TaskHistory.Process index steps ended=>
+   let visible:=steps_outside_approval context steps in
    let supported:=fun observe=>existsb (fun step=>match step with
     |TaskHistory.Supporting first rest=>existsb (fun item=>observe (snd item)) (first::rest)
     | _=>false end) steps in
@@ -288,9 +296,12 @@ Definition task_history_node {A} (action:actions A) context retained interactive
      else if supported Audit.execution_error then "处理失败" else "处理完成" in
    let key:="task-process/"++show_nat index in
    let '(expanded,toggle):=history_card_control action task key title index 0%N ongoing disclosures in
-   let latest:=if running then option_map (invocation_face context task) (latest_tool (flat_map step_invocations steps)) else None in
-   S.Node key key title R.Activity (S.TaskHistoryCard (S.TaskProcessCard running latest) expanded toggle)
-    (map (process_step action context retained interactive task disclosures history) steps)
+   let latest:=if running then option_map (invocation_face context task) (latest_tool (flat_map step_invocations visible)) else None in
+   match steps,visible with
+   |_::_,[]=>S.Node key "approval-history-gap" "" R.Decorative S.Region []
+   |_,_=>S.Node key key title R.Activity (S.TaskHistoryCard (S.TaskProcessCard running latest) expanded toggle)
+    (map (process_step action context retained interactive task disclosures history) visible)
+   end
  end.
 Definition task_operations context task :=
  value_or [] (option_map (items "operations") (DocumentState.find_task task (context_world context))).

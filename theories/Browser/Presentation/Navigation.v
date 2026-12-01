@@ -253,7 +253,7 @@ Definition task_collection snapshot s :=
  let current:=State.location navigation in
  let content:=match tasks snapshot,projects snapshot with
  |Some all,Some groups=>
-   let scoped:=work_tasks(State.active_work navigation)(current_tasks all) in
+   let scoped:=map (task_with_visible_title s) (work_tasks(State.active_work navigation)(current_tasks all)) in
    let members:=tasks_by_project scoped in
    let hint:=task_identity_hint (title_counts scoped) in
    let groups:=filter (fun project=>negb(project_archived project)) groups in

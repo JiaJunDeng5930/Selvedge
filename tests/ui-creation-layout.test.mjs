@@ -42,6 +42,15 @@ test('creation controls stay together above the draft at desktop and mobile size
         const available = node.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
         return context.measureText(node.placeholder).width <= available;
       }));
+      await input.fill('明天开门前核对接待桌、灯光和备用钥匙。把最先要做的两件事放在前面，然后留一句给下一班。'.repeat(4));
+      await input.press('Control+End');
+      assert.ok(await input.evaluate(node => {
+        const style = getComputedStyle(node);
+        const line = parseFloat(style.lineHeight);
+        const visibleLines = node.clientHeight / line;
+        return node.scrollHeight > node.clientHeight && parseFloat(style.paddingBlockStart) === 0 &&
+          Math.abs(visibleLines - Math.round(visibleLines)) < .055;
+      }), 'A long draft shows whole lines in the large-type textarea');
     }
     await input.fill(message);
     await start.waitFor();

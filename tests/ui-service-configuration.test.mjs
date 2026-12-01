@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { defaultConfig } from '../host/config.mjs';
 import { browserFixture } from './fixtures/browser.mjs';
+import { taskIdle } from './fixtures/task-idle.mjs';
 
 test('short landscape settings keep the archive category label readable and reachable', async t => {
   const { page } = await browserFixture(t);
@@ -23,6 +25,52 @@ test('short landscape settings keep the archive category label readable and reac
   }));
   await category.click();
   await dialog.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true }).waitFor();
+});
+
+test('large-type archive search fits editable text and keeps a mixed title readable', { timeout: 35000 }, async t => {
+  const token = 'VPSUX457BRANCHSTORY';
+  const title = `整理 ${token} 走查备忘`;
+  const { page, command, requests, finish, profile, running } = await browserFixture(t, { taskTitle: () => title });
+  const archived = [];
+  for (const index of [0, 1]) {
+    const { task_id } = await command({ op: 'create', profile, message: `保存档案 ${index}` });
+    for (let attempt = 0; !requests[index] && attempt < 200; attempt++) await delay(20);
+    assert.ok(requests[index]);
+    finish(requests[index].index, { text: `已保存档案 ${index}` });
+    await taskIdle(running.service, task_id);
+    await command({ op: 'archive', task_id });
+    archived.push(task_id);
+  }
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings.getByRole('radio', { name: '已归档会话', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const search = settings.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true });
+  await search.fill(token);
+  assert.ok(await search.evaluate(node => {
+    const style = getComputedStyle(node);
+    return node.clientHeight >= parseFloat(style.lineHeight) + parseFloat(style.paddingBlockStart) +
+      parseFloat(style.paddingBlockEnd) - 1;
+  }));
+  const row = settings.getByRole('button', { name: title + ' · 对话 #' + archived[0], exact: true });
+  await row.waitFor();
+  const visibleTitle = row.locator('[data-semantic-key="task-visible-title"]');
+  assert.ok(await visibleTitle.evaluate((node, token) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const start = text.data.indexOf(token);
+      if (start === -1) continue;
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + token.length);
+      const fragments = [...range.getClientRects()].filter(box => box.width > 0);
+      return fragments.length === 1 && fragments[0].right <= node.closest('button').getBoundingClientRect().right;
+    }
+    return false;
+  }, token), 'The identifier stays on one line when it fits the archive row');
+  await row.click();
+  await page.getByRole('main').getByText('已保存档案 0', { exact: true }).waitFor();
 });
 
 test('large-type settings keep the title explanation above its edit action when space is narrow', async t => {

@@ -43,6 +43,11 @@ test('a long command can be reviewed while its decision stays visible and accept
   await approve.waitFor();
   assert.ok(await approve.isEnabled());
   assert.ok(await deny.isEnabled());
+  await queue.getByRole('heading', { name: 'bash', exact: true }).waitFor();
+  assert.equal(await page.locator('[data-reading-root] [data-task-history-call="approval-pending-receipt"]').count(), 0,
+    'The pending command appears once, in the approval card');
+  assert.equal(await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).isVisible(), false,
+    'The empty reply field leaves the narrow approval panel a clean lower edge');
   const status = queue.getByText('需要审批', { exact: true });
   const heading = page.getByRole('main').getByRole('heading', { name: title, exact: true });
   const pixels = locator => locator.evaluate(node => parseFloat(getComputedStyle(node).fontSize));

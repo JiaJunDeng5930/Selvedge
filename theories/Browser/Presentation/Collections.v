@@ -431,10 +431,18 @@ Definition workflow_markers snapshot definition node parent : Surface.node Input
          (ReadOnly (instance_color id)) []]]
    | _, _ => [] end else []) (workflow_list "workflow_instances" snapshot) in
  region parent "workflow-instance-markers" "" Roles.Section markers.
+Definition workflow_graph_nodes definition :=
+ map (fun node=>Read.GraphNode (workflow_field "key" node) 0%N) (workflow_list "nodes" definition).
+Definition workflow_graph_routes definition :=
+ map (fun edge=>(workflow_field "source" edge,workflow_field "target" edge)) (workflow_list "connections" definition).
+Definition workflow_node_kind definition name :=
+ value_or "" (option_map (workflow_field "kind")
+   (find (fun node=>String.eqb name (workflow_field "key" node)) (workflow_list "nodes" definition))).
+Definition workflow_kind_caption kind :=
+ match kind with "entrance"=>"入口"|"exit"=>"出口"|_=>"任务" end.
 Definition workflow_canvas snapshot parent geometry (markers : bool) definition :=
- let nodes := map (fun value => Read.GraphNode (workflow_field "key" value) 0%N) (workflow_list "nodes" definition) in
- let routes := map (fun edge => (workflow_field "source" edge, workflow_field "target" edge))
-   (workflow_list "connections" definition) in
+ let nodes := workflow_graph_nodes definition in
+ let routes := workflow_graph_routes definition in
  let layout := TaskGraphCanvas.arrange_flow (A:=Input.input) geometry true nodes routes in
  let drawing := TaskGraphCanvas.edges layout in
  let viewport := part parent "task-graph/viewport" in
@@ -448,9 +456,8 @@ Definition workflow_canvas snapshot parent geometry (markers : bool) definition 
    map (fun placed =>
      let name := Read.node_key (TaskGraphCanvas.entry placed) in
      let key := part canvas ("node/" ++ name) in
-     let kind := value_or "" (option_map (workflow_field "kind")
-       (find (fun n => String.eqb name (workflow_field "key" n)) (workflow_list "nodes" definition))) in
-     let caption := match kind with "entrance"=>"入口"|"exit"=>"出口"|_=>"任务"end in
+     let kind := workflow_node_kind definition name in
+     let caption := workflow_kind_caption kind in
      let title := if markers then
        Node (part key "workflow-node-name") "workflow-node-name" name Roles.Content ContentDisclosure []
        else Node (part key "workflow-preview-name") "workflow-preview-name" name Roles.Content (ReadOnly name) [] in
@@ -568,23 +575,26 @@ Definition workflow_controls parent definition :=
    workflow_history_action key id] ++ workflow_archive_action key id true false)%list).
 Definition workflow_relationships snapshot parent definition :=
  let key := part parent "workflow-relationships" in
- let links := workflow_list "connections" definition in
+ let row name:=part key ("node/"++name) in
+ let routes:=workflow_graph_routes definition in
+ let nodes:=workflow_graph_nodes definition in
+ let entries:=List.concat (TaskGraphCanvas.columns (List.length nodes) routes nodes) in
+ let '(exits,flow):=partition (fun node=>String.eqb "exit" (workflow_node_kind definition (Read.node_key node))) entries in
  region parent "workflow-relationships" "节点与连线" Roles.Section
-  (map (fun '(index, node) =>
-     let row := part key ("node/" ++ show_natural (N.of_nat index)) in
-     let name := workflow_field "key" node in
-     let kind := match workflow_field "kind" node with
-       |"entrance"=>"入口"|"exit"=>"出口"|_=>"任务" end in
-     let targets := map (workflow_field "target")
-       (filter (fun edge => String.eqb name (workflow_field "source" edge)) links) in
-     Node row "workflow-relationship" "" Roles.Section Region
-       ([group_title row name; information row "node-kind" Information.Description kind] ++
+  (map (fun node =>
+     let name:=Read.node_key node in let item:=row name in
+     let targets:=nodup string_dec (map snd (filter (fun edge=>String.eqb name (fst edge)) routes)) in
+     Node item "workflow-relationship" name Roles.Section Region
+       ([group_title item name; information item "node-kind" Information.Description
+          (workflow_kind_caption (workflow_node_kind definition name))] ++
         (match targets with
         | [] => []
-        | _ => [information row "node-targets" Information.Description
-                  ("流向 " ++ String.concat "、" targets)]
-        end) ++ [workflow_markers snapshot definition name row])%list)
-   (combine (seq 0 (List.length (workflow_list "nodes" definition))) (workflow_list "nodes" definition))).
+        | _ => [region item "node-targets" "流向" Roles.Section
+          (information item "node-targets-caption" Information.Description "流向" ::
+           map (fun target=>Node (part item ("target/"++target)) "workflow-relationship-link" target
+             Roles.Button (WorkflowRelationshipLink (row target)) []) targets)]
+        end) ++ [workflow_markers snapshot definition name item])%list)
+   (flow++exits)%list).
 Definition workflow_section snapshot parent compact definition :=
  let id := value_or 0%N (natural_field "workflow_id" definition) in
  let section := workflow_section_key definition in

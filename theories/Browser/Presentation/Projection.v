@@ -6,7 +6,7 @@ From Selvedge.Interaction Require Import Identity Codec.
 From Selvedge.Browser Require Import DocumentState.
 From Selvedge.Interaction.Experience Require Model.
 From Selvedge.Interaction.Experience Require Export Read.
-From Selvedge.Browser.Session Require State Context Observation.
+From Selvedge.Browser.Session Require State Context Observation Speech.
 From Selvedge.Browser.Scene Require Import Model.
 Module SessionObservation := Selvedge.Browser.Session.Observation.
 Import ListNotations.
@@ -51,6 +51,19 @@ Definition forest (values:list task) :=
  then fst (assemble_forest (TaskIdMap.empty unit) values)
  else map (fun entry=>TaskTree entry []) values.
 Definition current_tasks := filter (fun task=>negb(task_archived task)).
+Definition active_voice_task s :=
+ match Speech.current(State.speech_state s) with
+ |Speech.ConnectingVoice _ task|Speech.Voice _ task _ _ _|Speech.EndingVoice _ task=>Some task
+ |_=>None end.
+Definition visible_task_title s task :=
+ let title:=task_title task in
+ if same_id (active_voice_task s) (Some (task_id task)) && String.prefix "Task #" title
+ then "语音对话 · #"++show_natural(task_id task)
+ else title.
+Definition task_with_visible_title s task :=
+ ObservedTask (task_id task) (visible_task_title s task) (task_status task) (task_caption task)
+   (task_working task) (task_project task) (task_work task) (task_parent task)
+   (task_awaiting_human task) (task_execution_failed task).
 Definition task_selected route value := match route with
 |Conversation id=>N.eqb id(task_id value)|SharedUI _ (Some id)=>N.eqb id(task_id value)|_=>false end.
 Definition task_details_observation snapshot id :=

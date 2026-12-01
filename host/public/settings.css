@@ -242,6 +242,9 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
 
 [data-semantic-key="settings-content"] input[data-semantic-key="archived-query"] {
   inline-size: 100% !important;
+  block-size: auto !important;
+  min-block-size: max(44px, calc(1lh + .6rem)) !important;
+  padding-block: .25rem !important;
   margin-block-end: .5rem;
 }
 
@@ -268,6 +271,20 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
       white-space: normal !important;
       mask-image: none !important;
     }
+    & [data-semantic-key="task-visible-title"] {
+      min-inline-size: 0 !important;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+    }
+  }
+}
+@container settings-content (max-width: 19rem) {
+  [data-semantic-key="archived-list"] > button:has([data-semantic-key="task-identity"]) {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: start !important;
+    gap: .125rem !important;
   }
 }
 [data-semantic-key="settings-primary"] {
@@ -306,8 +323,12 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   gap: 0 !important;
 }
 :is([data-semantic-key="settings-primary"], [data-semantic-key="settings-group"]) + [data-semantic-key="settings-group"] {
-  margin-block-start: calc(var(--settings-group-space) - var(--settings-row-space)) !important;
-  padding-block-start: calc(var(--settings-group-space) - var(--settings-row-space)) !important;
+  margin-block-start: .5rem !important;
+  padding-block-start: .5rem !important;
+}
+:is([data-semantic-key="settings-primary"], [data-semantic-key="settings-group"]) +
+  [data-semantic-key="settings-group"]:has(> h3[data-semantic-key="heading"]) {
+  padding-block-start: 0 !important;
 }
 /* A heading marks the new scope on its own. An untitled group needs a rule. */
 :is([data-semantic-key="settings-primary"], [data-semantic-key="settings-group"]) + [data-semantic-key="settings-group"]:not(:has(> h3[data-semantic-key="heading"])) {
@@ -993,15 +1014,16 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   }
   [data-semantic-key="settings"] > [data-surface-role="dialog-header"] {
     min-inline-size: 100cqi !important;
-    flex-wrap: wrap !important;
-    row-gap: min(.375rem, 1.5dvh) !important;
+    flex-wrap: nowrap !important;
+    column-gap: .3rem !important;
     padding-block: min(.5rem, 2dvh) !important;
   }
   [data-semantic-key="settings-identity"] {
     margin-inline-start: 0;
+    gap: .1rem !important;
   }
   [data-semantic-key="settings-identity"] > [data-semantic-key="heading"] {
-    font-size: 1.25rem !important;
+    font-size: 1rem !important;
   }
   [data-semantic-key="settings-identity"] > button[data-semantic-key="close"] {
     position: relative;
@@ -1012,7 +1034,8 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   [data-semantic-key="settings"] [data-semantic-key="settings-nav"] { display: none !important; }
   [data-semantic-key="settings"] [data-semantic-key="settings-mobile-nav"] {
     display: block !important;
-    flex: 0 1 9rem !important;
+    flex: 0 1 auto !important;
+    inline-size: max-content !important;
     min-inline-size: 0 !important;
     margin-inline-start: auto;
     padding: 0 !important;
@@ -1026,6 +1049,7 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
     border-color: transparent !important;
     background-color: transparent !important;
     font-weight: 600 !important;
+    font-size: .95rem !important;
     min-block-size: 44px !important;
     padding-block: .25rem !important;
   }
@@ -1109,6 +1133,13 @@ dialog:is([data-semantic-key="settings-title-editor"], [data-semantic-key="setti
 }
 [data-semantic-key="settings-title-editor"] [data-semantic-key="title-prompts/help"] {
   color: var(--settings-muted) !important;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+[data-semantic-key="settings-title-editor"] [data-surface-role="dialog-body"] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 10px), transparent);
+  scroll-padding-block-end: .85rem;
 }
 [data-semantic-key="settings-title-editor"] [data-semantic-key="title-prompt"] textarea {
   min-block-size: 7lh !important;

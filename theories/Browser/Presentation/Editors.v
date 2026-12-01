@@ -316,9 +316,10 @@ Definition composer_view snapshot (s:Session.state) e parent :=
     |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert
         [information parent "speech-message" Information.Status notice]] end))%list
-  ([ServiceControls.file_picker e parent s "添加附件";
-    ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech]++
-   ServiceControls.active_speech_controls e parent speech)%list
+  (ServiceControls.file_picker e parent s "添加附件" ::
+   ((if ServiceControls.voice_in_timeline e speech then [] else
+     [ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech])++
+    ServiceControls.active_speech_controls e parent speech))%list
   tools assessment commit feedback)end.
 
 (** Product sections reference the shared parameter declaration; they do not

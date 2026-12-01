@@ -685,7 +685,7 @@ Definition choice_content env (activity : bool) key (selected : bool) (leading c
  [DOM.Element (key++"/choice-text")%string "span" []
    [("display","flex");("flex-direction","column");("gap",Typography.px(scale 2));
     ("flex","1 1 0%");("min-inline-size","0");("text-align","start")] [] empty content;
-  DOM.Element (key++"/choice-mark")%string "span" [("aria-hidden","true")]
+  DOM.Element (key++"/choice-mark")%string "span" [("aria-hidden","true");("data-choice-mark","")]
    [("display","flex");("align-items","center");("justify-content","center");
     ("inline-size",Typography.px(scale 20));("block-size",Typography.px(scale 20));
     ("--control-icon-size",Typography.px(scale 16));("flex","none")]
@@ -1086,7 +1086,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    then element "time" [("data-epoch-seconds",label)] [] empty []
    else element (text_tag info) ([("tabindex",
      if String.eqb (S.semantic_key value) "workflow-disconnected-task-names" then "0" else "-1")] ++
-     (if task_title then word_break_attributes else []) ++
+     (if task_title || String.eqb (S.semantic_key value) "title-prompts/help" then word_break_attributes else []) ++
    match info with Information.Status=>[("role","status")]|_=>[]end) [] empty
    (if single_line then match source with
     |S.PageRegion Composition.ProjectTitle _=>
@@ -1253,7 +1253,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    ("opacity",if enabled then "1"else"0.4");("cursor",if enabled then "pointer"else"default")]) [] empty
  ((artwork "paperclip" ++
     (if icon_only then [DOM.Element (key++"/formats")%string "span" [("data-image-picker-formats","")] [] [] empty
-       [DOM.Text "PNG / JPEG / GIF / WebP"]] else [DOM.Text label])) ++
+       [DOM.Text "PNG/JPEG/GIF/WebP"]] else [DOM.Text label])) ++
  [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++
    (if images_only then [("accept",String.concat "," Images.mime_types)] else [])++
    (if enabled then [("aria-description",advice)] else [("aria-description","附件暂不可用")])++disabled enabled)
@@ -1550,12 +1550,17 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        (DOM.Element (key++"/placeholder")%string "option" [("value","")] [] [] empty [DOM.Text label] ::
         map (fun '(target,name)=>DOM.Element (key++"/"++target)%string "option"
           [("value",target)] [] [] empty [DOM.Text name]) targets)]
+ |S.WorkflowRelationshipLink target=>
+   element "button" [("type","button");("data-workflow-relationship-link",target)] [] empty
+     ([DOM.Element "" "span" [] [] [] empty [DOM.Text label]] ++ glyph "chevron-right")%list
  |S.Region=>if voice_disclosure then
    DOM.Element key "details" (attrs++[("data-voice-controls","")])
      [("min-inline-size","0")] [] empty
     [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");
       DOM.Element (key++"/controls")%string "div" [("data-voice-controls-body","")]
        (styles++[("flex-wrap","wrap");("block-size","auto")]) [] empty children]
+  else if String.eqb (S.semantic_key value) "workflow-relationship" then
+   element "section" [("data-workflow-relationship-node",key);("tabindex","-1")] [] empty children
   else if String.eqb (S.semantic_key value) "workflow-disconnected-tasks" then
    element "div" [] [] empty (children ++
      [DOM.Element (key++"/show-connections")%string "button"

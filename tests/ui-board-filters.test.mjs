@@ -69,9 +69,23 @@ test('the large-type touch board shows the full query and opens views and filter
   await search.fill('');
   await views.selectOption('working');
   await board.getByText('没有正在执行的卡片', { exact: true }).waitFor();
-  await filters.click();
   const dialog = page.getByRole('dialog', { name: '筛选卡片', exact: true });
-  await dialog.waitFor();
+  const options = dialog.getByRole('region', { name: '状态', exact: true }).getByRole('checkbox');
+  for (const [width, height, scale] of [[420, 720, 200], [667, 375, 100]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), scale);
+    await filters.click();
+    await options.first().waitFor();
+    assert.ok(await options.evaluateAll(choices => choices.every(choice =>
+      choice.getAttribute('aria-checked') === 'false' &&
+      getComputedStyle(choice).backgroundColor === 'rgba(0, 0, 0, 0)')));
+    const inProgress = dialog.getByRole('checkbox', { name: '进行中', exact: true });
+    await inProgress.tap();
+    await inProgress.and(page.locator('[aria-checked="true"]')).locator('[data-choice-mark] svg').waitFor();
+    await page.keyboard.press('Escape');
+    await board.getByText('状态 · 进行中', { exact: true }).waitFor();
+    await board.getByRole('button', { name: '清除高级筛选', exact: true }).tap();
+  }
 });
 
 test('a short landscape board leaves room for a complete card and its actions on first view', async t => {
@@ -177,6 +191,19 @@ test('the new-card destination remains visible before submission in large type',
       return rect.top >= body.top - 1 && rect.bottom <= body.bottom + 1 && input.contains(hit);
     }), field);
   }
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.waitForFunction(() => {
+    const body = document.querySelector('dialog[open] [data-semantic-key="card-option-pair"]');
+    const [stage, project] = body?.querySelectorAll('select') ?? [];
+    const attachments = document.querySelector('dialog[open] [data-semantic-key="card-content"] [data-file-picker]');
+    if (!stage || !project || !attachments) return false;
+    const stageBox = stage.getBoundingClientRect();
+    const projectBox = project.getBoundingClientRect();
+    const bodyBox = body.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+    const attachmentBox = attachments.getBoundingClientRect();
+    return Math.abs(stageBox.y - projectBox.y) < 1 && projectBox.left > stageBox.left &&
+      attachmentBox.top >= bodyBox.top && attachmentBox.bottom <= bodyBox.bottom;
+  });
   await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
   await editor.waitFor({ state: 'hidden' });
 });

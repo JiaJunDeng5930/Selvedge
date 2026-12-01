@@ -170,6 +170,9 @@ dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="collecti
   scroll-snap-type: block proximity;
   & :is([data-task-tree-row], [data-navigation-owner]) { scroll-snap-align: start; }
 }
+[data-workspace-navigation="collection"]:not(dialog *) {
+  mask-image: linear-gradient(to bottom, transparent, #000 7px);
+}
 
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] h2 {
   margin: 0;

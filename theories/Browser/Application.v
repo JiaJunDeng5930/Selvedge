@@ -38,10 +38,10 @@ Module BM:=Selvedge.Browser.Scene.Model.
 Module UX:=Selvedge.Interaction.Experience.Model.
 Definition capacity route environment:=match Layout.observe_capacity environment with
 |Some(navigation,details)=>
- let graph_uses_drawer:=match route with
- |Graphs=>Layout.short_landscape environment && Nat.ltb (Layout.viewport_width environment) 900
+ let route_uses_drawer:=match route with
+ |Graphs|Conversation _|HistorySearch=>Layout.short_landscape environment && Nat.ltb (Layout.viewport_width environment) 900
  |_=>false end in
- Some(BM.Capacity (navigation && negb graph_uses_drawer) details)
+ Some(BM.Capacity (navigation && negb route_uses_drawer) details)
 |None=>Some(BM.Capacity false false)end.
 Definition environment request:=bind(field "environment" request)Observation.decode_environment.
 Definition state request:=bind(field "state" request)SC.decode_state.
@@ -498,7 +498,7 @@ Definition title_project context view :=
  let world:=prepared_world context in let parent:=V.task_parent view in
  let task:=task_view_task view in
  match view with
- |PrimaryTask _=>some_list(option_map (fun entry=>Pages.task_title_region world entry parent) (Read.find_task task world))
+ |PrimaryTask _=>some_list(option_map (fun entry=>Pages.task_title_region world (prepared_state context) entry parent) (Read.find_task task world))
  |SideTask _=>[Layers.side_heading world task parent] end.
 Definition task_title_projection_changed task view before after :=
  task_title_changed task before after ||
@@ -603,7 +603,10 @@ Definition planned_regions (context : prepared) : option region_plan :=
    main_local context incoming || history_connection_changed || negb online ||
    state_changed ["board"] before context ||
    section_changed "authoring" ["search";"last_board_save"] before context in
- let nav:=invalidate || resized || (snapshot && navigation_world_changed before context) ||
+ let voice_before:=Projection.active_voice_task (prepared_state before) in
+ let voice_after:=Projection.active_voice_task current in
+ let voice_owner_changed:=negb(Read.same_id voice_before voice_after) in
+ let nav:=invalidate || resized || voice_owner_changed || (snapshot && navigation_world_changed before context) ||
    negb(Json.equal(navigation_without_layers before)(navigation_without_layers context)) ||
    state_changed ["collapsed_projects";"collapsed_tasks"] before context in
  let connection_failure ctx:=Services.connection_failure(Services.connection
@@ -741,7 +744,8 @@ Definition planned_regions (context : prepared) : option region_plan :=
           (if discarded then [patch "discarded" (fun ctx=>discarded_project ctx view)] else []) ++
           (if loaded && latest_changed task before context then [patch "latest" latest] else [])) ++
     (if operations then [patch "approvals" (fun ctx=>approvals_project ctx view)] else []) ++
-    (if snapshot && task_title_projection_changed task view before context then
+    (if (snapshot && task_title_projection_changed task view before context) ||
+      (voice_owner_changed && (Read.same_id voice_before (Some task) || Read.same_id voice_after (Some task))) then
       [title_change] else []) ++
     match view with
     |SideTask _=>if snapshot && task_relation_title_changed "side_parent" task before context

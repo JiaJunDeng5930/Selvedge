@@ -245,6 +245,9 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
  |Some instance=>[Collections.workflow_instance_summary parent instance]
  |None=>if support then [] else optional "activity" "执行" (Model.card_status face)
  end in
+ let '(dangerous,actions):=partition (fun node=>String.eqb "delete" (semantic_key node))
+   (detail_action_nodes snapshot s (CardActions id) parent
+     (match configured with Some _=>["run"]|None=>[]end)) in
  ([card_detail_title parent (Model.card_title face);
    if support then read_only parent "support-status" "办理状态" progress
    else read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label stage)]++
@@ -252,14 +255,13 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
  (match State.card_change_obstruction id s with
  |Some reason=>[information parent "card-change-status" Information.Status reason]|None=>[]end)++
  conversation++execution++
- [region parent "card-detail-actions" "卡片操作" Roles.Toolbar
-   (detail_action_nodes snapshot s(CardActions id)parent
-     (match configured with Some _=>["run"]|None=>[]end))]++
+ [region parent "card-detail-actions" "卡片操作" Roles.Toolbar actions]++
  optional "description" "描述" (Model.card_description face)++
  workflow++launch++choices++
  optional "project" "项目" (Model.card_project face)++
  optional "owner" "负责人" (Model.card_owner face)++
- (if support then [] else [read_only parent "identifier" "卡片编号"(Read.card_identifier card)])++
+ [region parent "card-reference-actions" "" Roles.Section
+   ((if support then [] else [read_only parent "identifier" "卡片编号"(Read.card_identifier card)])++dangerous)]++
  (match Model.card_priority face with
  |Selvedge.Features.Domain.NoPriority=>[]
  |priority=>[read_only parent "priority" "优先级"(Selvedge.Features.Domain.priority_label priority)]

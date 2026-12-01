@@ -285,10 +285,19 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
 test('large-type workflow views share a readable name and expose history without a horizontal gesture', async t => {
   const { page, command, profile } = await browserFixture(t);
   const names = ['Release workflow · 交接会议甲', 'Release workflow · 交接会议乙'];
+  const alternate = '海外提货入口';
+  const primaryTask = '检查发布活动并完成现场装运交接';
+  const alternateTask = '核对临时调整';
   for (const name of names) {
     await command({ op: 'create_workflow', name,
-      nodes: [{ key: 'start', kind: 'entrance' }, { key: 'work', kind: 'task', profile, creation: 'once' }, { key: 'done', kind: 'exit' }],
-      connections: [{ key: 'begin', source: 'start', target: 'work' }, { key: 'complete', source: 'work', target: 'done' }] });
+      nodes: [{ key: 'start', kind: 'entrance' }, { key: 'done', kind: 'exit' }, { key: alternate, kind: 'entrance' },
+        { key: primaryTask, kind: 'task', profile, creation: 'once' },
+        { key: alternateTask, kind: 'task', profile, creation: 'once' }],
+      connections: [{ key: 'begin', source: 'start', target: primaryTask },
+        { key: 'alternate', source: alternate, target: alternateTask },
+        { key: 'direct', source: 'start', target: 'done' },
+        { key: 'complete', source: primaryTask, target: 'done' },
+        { key: 'finish-alternate', source: alternateTask, target: 'done' }] });
   }
   await page.getByRole('button', { name: '任务图', exact: true }).click();
   const main = page.getByRole('main');
@@ -318,6 +327,19 @@ test('large-type workflow views share a readable name and expose history without
       await picker.selectOption({ label: name });
       await requireWholeName(name);
     }
+    const relationships = main.getByRole('region', { name: '节点与连线', exact: true });
+    assert.deepEqual(await relationships.getByRole('heading').allTextContents(),
+      ['start', alternate, primaryTask, alternateTask, 'done']);
+    const node = name => relationships.getByRole('region', { name, exact: true });
+    await node('start').getByRole('button', { name: primaryTask, exact: true }).click();
+    await node(primaryTask).and(page.locator(':focus')).waitFor();
+    assert.ok(await node(primaryTask).getByRole('heading').evaluate(heading => {
+      const view = heading.closest('[data-workflow-canvas]').getBoundingClientRect();
+      const box = heading.getBoundingClientRect();
+      return box.top >= view.top && box.bottom <= view.bottom;
+    }));
+    await node(primaryTask).getByRole('button', { name: 'done', exact: true }).press('Enter');
+    await node('done').and(page.locator(':focus')).waitFor();
     await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
     await requireWholeName(names[1]);
     for (const action of ['适应工作流', '查看所有工作流', '节点与连线']) {

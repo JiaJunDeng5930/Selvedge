@@ -631,14 +631,13 @@ Definition archived_conversations snapshot parent services :=
          let key:="archived/"++show_natural(Read.task_id task) in
          let title:=Read.task_title task in
          let action:=Input.OpenArchivedConversation (Read.task_id task) in
-         match Navigation.task_identity_hint counts task with
-         |None=>declared id Roles.Button (secondary key title action)
-         |Some hint=>
-           let caption:=title++" · "++hint in
-           Node (part id key) key caption Roles.Button (Activate (secondary key caption action))
-             [information (part id key) "task-visible-title" Information.OptionLabel title;
-              information (part id key) "task-identity" Information.Description hint]
-         end) rows)]
+         let row:=part id key in
+         let '(caption,identity):=match Navigation.task_identity_hint counts task with
+         |None=>(title,[])
+         |Some hint=>(title++" · "++hint,[information row "task-identity" Information.Description hint])
+         end in
+         Node row key caption Roles.Button (Activate (secondary key caption action))
+           (information row "task-visible-title" Information.OptionLabel title :: identity)) rows)]
    end
  end.
 

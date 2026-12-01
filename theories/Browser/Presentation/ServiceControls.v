@@ -38,6 +38,14 @@ Definition active_voice_label phase (input_muted output_muted:bool) :=
  |Speech.ProcessingSpeech=>"正在处理刚才的话"
  |Speech.PlayingReply=>if output_muted then "对方正在回复 · 扬声器已静音" else "对方正在说话"
  end.
+Definition voice_actions parent (input_muted output_muted:bool) :=
+ [speech_button parent "microphone"(if input_muted then "取消麦克风静音"else"麦克风静音")true Speech.ToggleInputMute;
+  speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
+  speech_button parent "end" "结束语音对话"true Speech.EndVoice].
+Definition voice_in_timeline owner speech :=
+ match Speech.current speech with
+ |Speech.Voice _ task _ _ _=>same_editor owner (Message task)
+ |_=>false end.
 Definition active_speech_controls owner parent (speech:Speech.speech) :=
  let cancel label:=speech_button parent "cancel-inline" label true Speech.Cancel in
  match Speech.current speech with
@@ -47,8 +55,6 @@ Definition active_speech_controls owner parent (speech:Speech.speech) :=
    then [speech_status parent "转写完成或取消后可发送草稿。";cancel "转写中 · 取消"] else []
  |Speech.Retained target _=>if same_editor owner (Speech.target_editor target)
    then [speech_button parent "insert-inline" "添加听写" true Speech.InsertTranscript] else []
- |Speech.Voice _ task mic out phase=>if same_editor owner (Message task) then
-   [information parent "speech/call-status" Information.Status (active_voice_label phase mic out)] else []
  |_=>[]end.
 Definition begin_voice_availability speech realtime :=
  match Speech.microphone_available speech with
@@ -100,11 +106,8 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
  |Speech.CreatingTask _ _ _ _=>[speech_status parent "正在准备麦克风和语音对话…";cancel "取消语音对话"]
  |Speech.ConnectingVoice _ _=>[speech_status parent "正在连接语音…";cancel "取消语音对话"]
  |Speech.EndingVoice _ _=>[]
- |Speech.Voice _ task input_muted output_muted phase=>
-   List.app (if same_editor e (Message task) then [] else [speech_status parent (active_voice_label phase input_muted output_muted)])
-    [speech_button parent "microphone"(if input_muted then "取消麦克风静音"else"麦克风静音")true Speech.ToggleInputMute;
-     speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
-     speech_button parent "end" "结束语音对话"true Speech.EndVoice]end in
+ |Speech.Voice _ _ input_muted output_muted phase=>
+   speech_status parent (active_voice_label phase input_muted output_muted)::voice_actions parent input_muted output_muted end in
  region parent "speech-controls" "语音输入"Roles.Toolbar
   (List.app choices(List.app
    (match Speech.microphone_available speech with

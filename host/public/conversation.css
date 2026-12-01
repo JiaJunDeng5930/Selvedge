@@ -10,6 +10,11 @@
   padding-inline-end: var(--reader-navigation-gutter) !important;
   position: relative;
 }
+@media (max-width: 480px) {
+  [data-view] > [data-page-region="timeline-content"] {
+    --reader-navigation-gutter: 44px;
+  }
+}
 [data-reading-root] {
   --reader-message-gap: .75rem;
   gap: var(--reader-message-gap) !important;
@@ -348,6 +353,26 @@
   white-space: pre-wrap !important;
   overflow-wrap: anywhere;
 }
+[data-semantic-key="voice-call-controls"] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  gap: .25rem .4rem !important;
+  padding: .3rem .45rem !important;
+  border-block-end: 1px solid var(--selvedge-border) !important;
+  background: var(--selvedge-canvas) !important;
+  & > * { inline-size: auto !important; }
+  & > button {
+    padding-inline: .25em !important;
+    min-block-size: 44px !important;
+    font-size: var(--rich-support-size) !important;
+  }
+  & > [data-semantic-key="voice-call-phase"] { margin-inline-end: .45rem; }
+  & > [data-semantic-key="speech/end"] { color: var(--selvedge-warning) !important; }
+}
 [data-page-region="latest-action"] {
   position: absolute !important;
   inset-inline-end: 0;
@@ -396,6 +421,7 @@
   overflow-anchor: none;
   scroll-padding-block: .35rem;
 }
+[data-semantic-key="approval-history-gap"] { display: none !important; }
 @media (max-width: 29rem) {
   [data-page-region="approval-decisions"] [data-semantic-key="approval-queue"] {
     max-block-size: min(60dvh, 21rem);
@@ -571,7 +597,7 @@
 :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock]:has(> textarea:focus-visible) {
   border-color: var(--selvedge-focus) !important;
 }
-@media (orientation: landscape) and (max-height: 420px) {
+@media (orientation: landscape) and (max-height: 420px), (max-width: 480px) {
   [data-view^="main-task/"]:has([data-semantic-key="return-to-search"])
     [data-composer-dock]:not(:focus-within):has(> textarea:placeholder-shown):not(:has(
       > [data-semantic-key="attachments"]:not(:empty), > [data-semantic-key="submission-feedback"],
@@ -583,6 +609,12 @@
     & > textarea:placeholder-shown { min-block-size: 44px !important; max-block-size: 44px !important; }
     & > [data-semantic-key="composer/actions"] { display: none !important; }
   }
+  [data-view^="main-task/"]:has([data-surface-role="approval"])
+    [data-composer-dock]:not(:focus-within):has(> textarea:placeholder-shown):not(:has(
+      > [data-semantic-key="attachments"]:not(:empty), [role="alert"], [aria-busy="true"],
+      [data-voice-controls][open], [data-semantic-key="speech/status"], [data-semantic-key="speech/finish"],
+      [data-semantic-key="speech/cancel-inline"], [data-semantic-key="speech/insert-inline"]
+    )) { display: none !important; }
 }
 [data-draft-expansion] { display: none; }
 @container composer (inline-size < 16rem) {

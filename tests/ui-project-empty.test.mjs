@@ -69,6 +69,16 @@ test('Project empty state groups its only create action and restores focus after
   assert.equal(await main.locator('[data-page-region="collection-actions"]')
     .getByRole('button', { name: '新建项目', exact: true }).count(), 1,
     'The populated page places its single create entry in the heading');
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const [titleBox, createBox, purposeBox] = await Promise.all([
+    main.getByRole('heading', { name: '项目', exact: true }).boundingBox(),
+    main.getByRole('button', { name: '新建项目', exact: true }).boundingBox(),
+    main.locator('[data-semantic-key="project-purpose"]').boundingBox(),
+  ]);
+  assert.ok(titleBox.y < createBox.y + createBox.height && createBox.y < titleBox.y + titleBox.height &&
+    purposeBox.y >= Math.max(titleBox.y + titleBox.height, createBox.y + createBox.height),
+  'The title and create action share the first row, above the full-width description');
   assert.equal((await command({ op: 'list_projects' })).length, 1);
 });
 

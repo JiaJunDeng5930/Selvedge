@@ -337,6 +337,18 @@ export function installWorkflowViewport(surface) {
       closeNodeName();
       return;
     }
+    const relationship = event.target.closest('[data-workflow-relationship-link]');
+    if (relationship) {
+      const list = relationship.closest('[data-semantic-key="workflow-relationships"]');
+      const target = CSS.escape(relationship.dataset.workflowRelationshipLink);
+      const destination = list.querySelector(`[data-workflow-relationship-node="${target}"]`);
+      // DEFENSE: The relationship's workflow can be replaced by a new publication.
+      if (destination) {
+        destination.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+        destination.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (event.target.closest('[data-workflow-close-name]')) {
       if (expandedNode) closeNodeName(true);
       else closePreview(true);
