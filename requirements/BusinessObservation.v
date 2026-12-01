@@ -301,6 +301,6 @@ Theorem browser_task_detail_shows_observed_status snapshot state id task details
 Proof.
  intros Observed. unfold Layers.task_details. rewrite Observed.
  eexists. split.
- - apply in_or_app. right. left. reflexivity.
+ - apply in_cons. apply in_or_app. right. apply in_eq.
  - cbn [Layers.detail_group Construction.region Surface.node_children]. right. left. reflexivity.
 Qed.

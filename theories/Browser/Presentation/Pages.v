@@ -10,7 +10,7 @@ From Selvedge.Browser.Session Require Import Input ObjectActions.
 From Selvedge.Browser Require Import AuditReading Documents.
 From Selvedge.Interaction.Experience Require Model Observation Read HistoryObservation Activity.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Browser.Session Require State Observation Navigation Services.
+From Selvedge.Browser.Session Require State Observation Navigation Services Authoring.
 Module SessionNavigation := Selvedge.Browser.Session.Navigation.
 From Selvedge.Interaction.Submission Require Fields.
 From Selvedge.Browser.Scene Require Import Surface Model Construction.
@@ -177,7 +177,12 @@ Definition task_run_controls snapshot s (task:Read.task) parent :=
  let status:=Read.task_status task in
  let working:=Read.task_working task && negb(String.eqb status "archived") in
  let paused:=String.eqb status "frozen" in
- ((match status with
+ let owner:=Message(Read.task_id task) in
+ let submitting:=negb(String.eqb status "active") &&
+   Authoring.has_draft_submission owner (fun _=>true) s in
+ ((if submitting then [information parent "run-status" Information.Status
+   (Editors.message_submission_status (Authoring.received_draft_submission owner s))]
+  else match status with
    |"active"=>[]
    |"frozen"=>[information parent "run-status" Information.Status "已暂停"]
    |"stopped"=>[information parent "run-status" Information.Status "已停止"]

@@ -593,13 +593,14 @@ Definition card_assistance_requirements snapshot e assisted selected :=
    else unavailable "看板默认整理模型不可用，请选择其他模型。"
   else unavailable "所选整理模型不可用，请重新选择。"
  end.
+Definition empty_message_requirement e message :=
+ failed_requirement e (text_has_content message) (Some Fields.MessageText)
+   "empty_message" "请输入文字或添加图片。".
 Definition body_requirements snapshot state e (body:Draft.body):list(obstruction e):=
  match body with
  |Draft.NewTaskBody message profile effort _ _ _=>
-   failed_requirement e(text_has_content message)(Some Fields.MessageText)"empty_message" Tasks.input_required_message++
-   model_requirements snapshot e profile effort
- |Draft.MessageBody _ message _=>failed_requirement e(text_has_content message)
-   (Some Fields.MessageText)"empty_message" Tasks.input_required_message
+   empty_message_requirement e message++model_requirements snapshot e profile effort
+ |Draft.MessageBody _ message _=>empty_message_requirement e message
  |Draft.WorkNameBody _ name=>required_name e Fields.WorkName name (Work.valid_name name)
    "invalid_work_name" (Parameters.work_name_prompt++"。") "工作组名称不能超过 4096 个 UTF-8 字节。"
  |Draft.ProjectBody _ name _ _=>required_name e Fields.ProjectName name (Workspace.valid_project_name name)

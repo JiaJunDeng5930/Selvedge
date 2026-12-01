@@ -17,13 +17,15 @@ async function conversationEntry(fixture, taskId) {
     .getByRole('button', { name: task.title, exact: true });
 }
 
-test('a large-type reply leaves space for the source message and keeps its controls reachable', async t => {
-  const fixture = await browserFixture(t);
+test('a large-type reply leaves space for the source message and keeps its controls reachable', { timeout: 15000 }, async t => {
+  const title = '整理发布前检查清单及兼容性提醒';
+  const fixture = await browserFixture(t, { taskTitle: () => title });
   const { page, command, profile, running } = fixture;
   const { task_id } = await command({ op: 'create', profile, message: '发布前清单要核对哪些事项？' });
   await modelRequest(fixture, 0);
   fixture.finish(0, { text: [
     '# 发布前核对', '', '1. 检查交付安排并通知工作时间。', '', '2. 记录需要同事决定的问题。',
+    ...Array.from({ length: 10 }, (_, index) => `\n检查项 ${index + 1} 的界面与兼容性。`),
   ].join('\n') });
   await taskIdle(running.service, task_id);
   await (await conversationEntry(fixture, task_id)).click();
@@ -40,9 +42,12 @@ test('a large-type reply leaves space for the source message and keeps its contr
     const style = getComputedStyle(input);
     const lines = (input.clientHeight - parseFloat(style.paddingBlockStart)
       - parseFloat(style.paddingBlockEnd)) / parseFloat(style.lineHeight);
-    return { height: input.clientHeight, reader: reader.height, dock: dock.height, lines };
+    const heading = input.closest('main').querySelector('[data-workspace-heading]');
+    const view = input.closest('[data-view]');
+    return { height: input.clientHeight, reader: reader.height, dock: dock.height, lines,
+      heading: heading.getBoundingClientRect().height, gap: getComputedStyle(view).rowGap };
   });
-  assert.ok(compactHeight.reader > compactHeight.dock);
+  assert.ok(compactHeight.reader > compactHeight.dock, JSON.stringify(compactHeight));
   assert.ok(Math.abs(compactHeight.lines - 2) < 0.06, 'The compact draft displays two complete lines');
   const composerId = await composer.getAttribute('id');
   await page.waitForFunction(id => {
@@ -54,9 +59,16 @@ test('a large-type reply leaves space for the source message and keeps its contr
   await page.waitForFunction(id => document.getElementById(id).scrollTop <= 1, composerId);
   const tools = page.locator('[data-semantic-key="composer/tools"]');
   for (const identity of ['permissions', 'model', 'delivery']) {
-    const value = tools.locator(`[data-semantic-key="composer/${identity}"] [data-summary-role="principal"]`);
+    const button = tools.locator(`button[data-semantic-key="composer/${identity}"]`);
+    const value = button.locator('[data-summary-role="principal"]');
     await value.waitFor();
     assert.ok(await value.evaluate(label => label.scrollWidth <= label.clientWidth + 1));
+    assert.notEqual(await button.evaluate(node => getComputedStyle(node).boxShadow), 'none');
+    await button.click();
+    const menu = page.locator('dialog[data-composer-menu]');
+    await menu.getByRole('menu').waitFor();
+    await page.mouse.click(3, 3);
+    await menu.waitFor({ state: 'hidden' });
   }
   await tools.getByText('正常发送', { exact: true }).waitFor();
   await page.getByText('展开草稿', { exact: true }).click();
@@ -72,6 +84,41 @@ test('a large-type reply leaves space for the source message and keeps its contr
     const rect = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
   }));
+  const reading = page.locator('[data-reading-root]');
+  await reading.getByText('检查项 10 的界面与兼容性。', { exact: true }).waitFor();
+  const atTail = await reading.evaluate(node => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  const readerAtEnd = await reading.boundingBox();
+  await reading.hover({ position: { x: 20, y: 30 } });
+  await page.mouse.wheel(0, -Math.min(180, atTail));
+  await page.waitForFunction(previous => document.querySelector('[data-reading-root]').scrollTop < previous - 40, atTail);
+  const latest = page.getByRole('button', { name: '返回最新消息', exact: true });
+  await latest.waitFor();
+  const latestBounds = await latest.boundingBox();
+  assert.ok(latestBounds && readerAtEnd.x + readerAtEnd.width <= latestBounds.x,
+    'The button leaves the entire reading column uncovered');
+  assert.deepEqual(await reading.boundingBox(), readerAtEnd, 'Showing the button keeps the reading area fixed');
+  await latest.click();
+  await latest.waitFor({ state: 'hidden' });
+  assert.equal(await composer.inputValue(), reply);
+
+  const heading = page.getByRole('main').getByRole('heading', { name: title, exact: true });
+  assert.equal(await heading.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].every(line => line.right <= box.right + 1 && line.bottom <= box.bottom + 1);
+  }), true);
+  const trigger = page.getByRole('button', { name: '任务详情', exact: true });
+  await trigger.press('Enter');
+  const details = page.getByRole('dialog', { name: '任务详情', exact: true });
+  await details.getByText(title, { exact: true }).waitFor();
+  await details.getByRole('button', { name: '关闭任务详情', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'hidden' });
+  await trigger.and(page.locator(':focus')).waitFor();
 });
 
 test('opening conversation details preserves the desktop reading position and composer', async t => {
@@ -433,12 +480,36 @@ test('the status menu resumes a paused conversation and its archive restores the
   const composer = main.getByRole('combobox', { name: 'Message', exact: true });
   await composer.waitFor();
   assert.equal(fixture.requests.length, 1, 'Restoring a conversation alone starts no inference');
+  const submitted = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route('**/api/browser/command', async route => {
+    if (route.request().postDataJSON()?.command?.op === 'send') {
+      submitted.resolve();
+      await release.promise;
+    }
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const headingStatus = main.locator('[data-page-region="task-actions"] [data-semantic-key="run-status"]');
+  await headingStatus.filter({ hasText: /^已停止$/u }).waitFor();
   await composer.fill('Continue from the same conversation.');
-  await composer.press('Enter');
+  const send = main.getByRole('button', { name: '发送', exact: true });
+  await send.click();
+  await submitted.promise;
+  await headingStatus.filter({ hasText: /^正在提交消息…$/u }).waitFor();
+  release.resolve();
   const followup = await modelRequest(fixture, 1);
   assert.match(JSON.stringify(followup.input), /This reply is preserved in the archive/u);
   fixture.finish(followup.index, { text: 'Continued in the original conversation.' });
   await main.getByText('Continued in the original conversation.', { exact: true }).waitFor();
+  await send.and(page.locator('[aria-disabled="true"]')).waitFor();
+  assert.equal(await send.evaluate(node => getComputedStyle(node, '::after').display), 'none');
+  await page.mouse.move(2, 2);
+  await send.hover();
+  assert.equal(await send.getAttribute('data-help'), '请输入文字或添加图片。');
+  assert.equal(await send.evaluate(node => getComputedStyle(node, '::after').display), 'block');
 });
 
 test('a user-initiated stop is visible as an interruption in the conversation history', async t => {

@@ -257,8 +257,8 @@ test('keyboard users can read unavailable action reasons, choice context and col
   await start.focus();
   assert.equal(await start.evaluate(node => document.activeElement === node), true,
     'An unavailable action must keep its explanation reachable by keyboard');
-  assert.match(await accessibleDescription(start), /A task input needs text or an image/);
-  assert.equal(await page.getByText('A task input needs text or an image', { exact: true }).first().isVisible(), true);
+  assert.match(await accessibleDescription(start), /请输入文字或添加图片。/);
+  assert.equal(await page.getByText('请输入文字或添加图片。', { exact: true }).first().isVisible(), true);
   await page.getByRole('button', { name: /^权限:/ }).click();
   const automatic = page.getByRole('menuitemradio', { name: '自动审批', exact: true });
   await automatic.focus();

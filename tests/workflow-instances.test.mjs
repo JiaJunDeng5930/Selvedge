@@ -292,6 +292,7 @@ test('large-type workflow views share a readable name and expose history without
   }
   await page.getByRole('button', { name: '任务图', exact: true }).click();
   const main = page.getByRole('main');
+  await main.getByRole('button', { name: '创建工作流', exact: true }).waitFor();
   const picker = main.getByRole('combobox', { name: '定位工作流', exact: true });
   await picker.selectOption({ label: names[0] });
   const nodes = main.getByRole('button', { name: '节点与连线', exact: true });
@@ -348,10 +349,29 @@ test('large-type workflow views share a readable name and expose history without
     const history = page.getByRole('dialog', { name: '运行记录', exact: true });
     await history.waitFor();
     await history.getByRole('button', { name: '关闭面板', exact: true }).click();
-    if (width === 420) await actions.click();
+    let selectionPosition;
+    const manage = main.locator('summary').filter({ hasText: /^任务图管理$/u });
+    const create = main.getByRole('button', { name: '创建工作流', exact: true });
+    if (width === 420) {
+      selectionPosition = await picker.boundingBox();
+      await create.waitFor({ state: 'hidden' });
+      await actions.click();
+      assert.deepEqual(await picker.boundingBox(), selectionPosition);
+      await create.waitFor({ state: 'hidden' });
+    }
     for (const action of ['编辑工作流', '启动工作流', '归档工作流'])
       await main.getByRole('button', { name: action, exact: true }).waitFor();
-    if (width === 420) await actions.click();
+    if (width === 420) {
+      await actions.click();
+      await manage.click();
+      assert.deepEqual(await picker.boundingBox(), selectionPosition);
+      await create.click();
+      const form = page.getByRole('dialog', { name: '创建工作流', exact: true });
+      await form.waitFor();
+      await page.keyboard.press('Escape');
+      await form.waitFor({ state: 'hidden' });
+      await manage.click();
+    }
     await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
   }
 });

@@ -1038,10 +1038,39 @@ dialog[data-semantic-key="card-details"] {
   min-block-size: max(36px, 2.25rem) !important;
 }
 [data-workflow-zoom="reading-actions"] { display: none; }
+[data-semantic-key="workflow-management"] {
+  display: contents !important;
+  & > summary { display: none; }
+  &::details-content { display: contents; content-visibility: visible; }
+}
 @container workspace-browse (inline-size < 16rem) {
-  [data-semantic-key="workspace-browse-heading"]:has(+ [data-page-region="task-graph-entries"]
-    [data-workflow-reading]:not([data-workflow-reading-actions])) > [data-page-region="collection-actions"] {
-    display: none !important;
+  [data-semantic-key="workflow-management"] {
+    position: relative;
+    display: block !important;
+    & > summary {
+      display: list-item;
+      min-block-size: 44px;
+      padding: .22em .4em;
+      border: 1px solid var(--selvedge-border);
+      border-radius: .375rem;
+      color: var(--selvedge-text);
+      background: var(--selvedge-surface);
+      cursor: pointer;
+      &:is([open] > *, :hover) { background: var(--selvedge-hover); }
+    }
+    &::details-content {
+      display: none;
+      position: absolute;
+      inset: calc(100% + .2rem) 0 auto auto;
+      z-index: 3;
+      min-inline-size: max-content;
+      padding: .25rem;
+      border: 1px solid var(--selvedge-border);
+      border-radius: .375rem;
+      background: var(--selvedge-surface);
+      box-shadow: 0 3px 12px var(--selvedge-border);
+    }
+    &[open]::details-content { display: grid; }
   }
   [data-workflow-reading] [data-workflow-actions] {
     display: flex;

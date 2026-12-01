@@ -67,10 +67,11 @@ Definition pending_for_editor owner pending:=match SS.purpose pending with
 |SS.DraftSubmission draft _ _ _|SS.LiveConfiguration draft _ _|SS.ProjectPreference draft _ _ _ _=>
  same_editor owner(Draft.owner draft)
 |_=>false end.
-Definition received_draft_submission owner state :=
+Definition has_draft_submission owner matches state :=
  existsb (fun pending=>match SS.purpose pending with
- |SS.DraftSubmission draft _ _ _=>same_editor owner(Draft.owner draft) && SS.request_received pending
+ |SS.DraftSubmission draft _ _ _=>same_editor owner(Draft.owner draft) && matches pending
  |_=>false end) (SS.awaiting(SS.authoring_state state)).
+Definition received_draft_submission owner := has_draft_submission owner SS.request_received.
 (** Dismissing an editor ends its draft and owned browser requests. The
     layer ticket reserves a revision for the next draft of the same owner. *)
 Definition discard_editor owner state:=

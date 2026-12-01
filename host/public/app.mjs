@@ -1694,6 +1694,11 @@ for (const name of ['pointerout', 'focusout']) surface.addEventListener(name, ev
   const node = event.target.closest?.('[data-help-dismissed]');
   if (node && !node.contains(event.relatedTarget)) node.removeAttribute('data-help-dismissed');
 });
+surface.addEventListener('click', event => {
+  const send = event.target.closest?.('[data-semantic-key="composer/submit"]');
+  if (event.detail > 0 && send && send.getAttribute('aria-disabled') !== 'true')
+    send.setAttribute('data-help-dismissed', '');
+}, true);
 // The DOM supplies clipping and responsive visibility. A button's existing help
 // takes precedence so the measured label uses the same visual channel.
 for (const name of ['pointerover', 'focusin']) surface.addEventListener(name, event => {

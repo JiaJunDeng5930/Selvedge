@@ -173,7 +173,8 @@ Definition task_execution_caption task :=match Read.task_status task with
  |_=>Read.task_caption task end.
 Definition task_details snapshot s id parent :=match Projection.task_details_observation snapshot id with
 |Some(task,details)=>
- (context_facts snapshot id parent++[detail_group parent "task-execution" "运行信息"
+ (read_only parent "conversation-name" "对话标题"(Read.task_title task)::
+ context_facts snapshot id parent++[detail_group parent "task-execution" "运行信息"
  ([read_only parent "status" "状态"(task_execution_caption task);
    read_only parent "model" "模型"(Read.task_detail_model details++" · "++Read.task_detail_reasoning details)]++
   (match Read.task_work task with
@@ -382,8 +383,11 @@ Definition behavior s capacity layer :=
   |State.EditorPanel owner=>negb (State.card_save_in_progress owner s)
   |_=>negb beside end in
  let outside:=match panel with State.EditorPanel _=>false|_=>dismissal end in
+ let escape:=match panel,kind with
+  |State.InformationPanel(State.TaskDetails _),ModalDialog=>true
+  |_,_=>dismissal end in
  LayerBehavior kind beside(State.layer_occurrence layer)(State.layer_initial_attention layer)
-  (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel outside dismissal.
+  (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel outside escape.
 Definition information_panel snapshot s kind parent occurrence query :=match kind with
 |State.TaskDetails task=>task_details snapshot s task parent
 |State.TaskContext task=>context_facts snapshot task parent

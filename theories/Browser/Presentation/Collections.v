@@ -649,12 +649,18 @@ Definition graphs_page snapshot s parent compact :=
    end in
  let relay:=declared parent Roles.Button
    (secondary "conversation-relays" "对话转发" (Input.OpenInformation State.ConversationRelays (part parent "conversation-relays"))) in
+ let management :=
+   create_workflow :: (match definitions with []=>[]|_=>[relay]end) ++
+   [declared parent Roles.Button (secondary "workflow/archive" "已归档工作流"
+     (Input.OpenInformation State.ArchivedWorkflowDefinitions (part parent "workflow/archive")))] in
  [browse_heading parent
    (page_region parent Composition.CollectionTitle Composition.HeadingPosition[title parent task_graphs_label])
    [page_region parent Composition.CollectionActions Composition.HeadingPosition
-     (create_workflow :: (match definitions with []=>[]|_=>[relay]end) ++
-       [declared parent Roles.Button (secondary "workflow/archive" "已归档工作流"
-           (Input.OpenInformation State.ArchivedWorkflowDefinitions (part parent "workflow/archive")))])];
+     (match definitions with
+      |[]=>management
+      |_=>[Node (part parent "workflow-management") "workflow-management" "任务图管理"
+           Roles.Content ContentDisclosure management]
+      end)];
   page_region parent Composition.TaskGraphEntries Composition.BodyPosition
    (match definitions with
     |[]=>relay_contents snapshot s parent
