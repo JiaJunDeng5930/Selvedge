@@ -17,6 +17,15 @@ async function conversationEntry(fixture, taskId) {
     .getByRole('button', { name: task.title, exact: true });
 }
 
+async function headingTextFits(heading) {
+  return heading.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].every(line => line.right <= box.right + 1 && line.bottom <= box.bottom + 1);
+  });
+}
+
 test('a large-type reply leaves space for the source message and keeps its controls reachable', { timeout: 15000 }, async t => {
   const title = '整理发布前检查清单及兼容性提醒';
   const fixture = await browserFixture(t, { taskTitle: () => title });
@@ -105,12 +114,7 @@ test('a large-type reply leaves space for the source message and keeps its contr
   assert.equal(await composer.inputValue(), reply);
 
   const heading = page.getByRole('main').getByRole('heading', { name: title, exact: true });
-  assert.equal(await heading.evaluate(node => {
-    const box = node.getBoundingClientRect();
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return [...range.getClientRects()].every(line => line.right <= box.right + 1 && line.bottom <= box.bottom + 1);
-  }), true);
+  assert.equal(await headingTextFits(heading), true);
   const trigger = page.getByRole('button', { name: '任务详情', exact: true });
   await trigger.press('Enter');
   const details = page.getByRole('dialog', { name: '任务详情', exact: true });
@@ -431,7 +435,7 @@ test('conversation rows keep one resting dot and identify execution that needs a
 });
 
 test('the status menu resumes a paused conversation and its archive restores the original conversation', async t => {
-  const title = '可重新打开的归档讨论';
+  const title = '交接记录 VPSUX10BLIVEFLIGHT';
   const fixture = await browserFixture(t, { taskTitle: () => title });
   const { page, command, profile } = fixture;
   const { task_id } = await command({ op: 'create', profile, message: 'Keep this discussion available.' });
@@ -473,8 +477,9 @@ test('the status menu resumes a paused conversation and its archive restores the
   assert.equal(await search.inputValue(), title);
   await settings.getByRole('button', { name: title, exact: true }).click();
   await settings.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await main.getByRole('button', { name: '恢复到工作区', exact: true }).click();
-  await entry.waitFor();
   await main.locator(`[data-view="main-task/${task_id}"]`).waitFor();
   await main.getByText('This reply is preserved in the archive.', { exact: true }).waitFor();
   const composer = main.getByRole('combobox', { name: 'Message', exact: true });
@@ -490,10 +495,10 @@ test('the status menu resumes a paused conversation and its archive restores the
     }
     return route.continue();
   });
-  await page.setViewportSize({ width: 420, height: 720 });
-  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   const headingStatus = main.locator('[data-page-region="task-actions"] [data-semantic-key="run-status"]');
   await headingStatus.filter({ hasText: /^已停止$/u }).waitFor();
+  assert.equal(await headingTextFits(main.getByRole('heading', { name: title, exact: true })), true,
+    'The restored heading shows the complete identifier beside its stopped status');
   await composer.fill('Continue from the same conversation.');
   const send = main.getByRole('button', { name: '发送', exact: true });
   await send.click();
@@ -510,6 +515,9 @@ test('the status menu resumes a paused conversation and its archive restores the
   await send.hover();
   assert.equal(await send.getAttribute('data-help'), '请输入文字或添加图片。');
   assert.equal(await send.evaluate(node => getComputedStyle(node, '::after').display), 'block');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await entry.waitFor();
 });
 
 test('a user-initiated stop is visible as an interruption in the conversation history', async t => {

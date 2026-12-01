@@ -249,11 +249,14 @@
   [data-page-region="conversation-title"] > [data-semantic-key="heading"] {
   white-space: normal !important;
   overflow-wrap: anywhere;
+  text-wrap: balance;
   block-size: auto !important;
   & :is([data-overflow-label], [data-single-line-content]) {
     inline-size: auto !important;
     overflow: visible !important;
     white-space: normal !important;
+    overflow-wrap: inherit;
+    text-wrap: balance;
     mask-image: none !important;
   }
 }
@@ -265,11 +268,14 @@
   [data-page-region="conversation-title"] > [data-semantic-key="heading"] {
     white-space: normal !important;
     overflow-wrap: anywhere;
+    text-wrap: balance;
     block-size: auto !important;
     & :is([data-overflow-label], [data-single-line-content]) {
       inline-size: auto !important;
       overflow: visible !important;
       white-space: normal !important;
+      overflow-wrap: inherit;
+      text-wrap: balance;
       mask-image: none !important;
     }
   }

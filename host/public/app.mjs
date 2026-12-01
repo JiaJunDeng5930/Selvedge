@@ -14,7 +14,7 @@ import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTi
 import { PresentationMotion } from './presentation-motion.mjs';
 import { ToolActivity } from './tool-activity.mjs';
 import { safeHref, scheduleDisplay, cancelDisplay } from './markdown.mjs';
-import { findHistoryRange, firstRangeRect } from './history-location.mjs';
+import { findHistoryRange, firstRangeRect, historyMatchTop } from './history-location.mjs';
 import { createPhysicalMeasurer } from './physical-measurement.mjs';
 import { installModelPickerPreview } from './model-picker.mjs';
 import { installWorkflowViewport, showWorkflowTimes } from './workflow-viewport.mjs';
@@ -1129,9 +1129,9 @@ function acceptReading(key, node, decision, locationTarget, publishIntent = true
     else if (effect.type === 'cancel_anchor') retireReadingMeasurement(node);
     else if (effect.type === 'locate_message' && locationTarget) {
       const { target, range } = locationTarget;
-      const bounds = (range && firstRangeRect(range)) || target.getBoundingClientRect();
       const clearance = Number.parseFloat(getComputedStyle(node).scrollPaddingBlockStart);
-      node.scrollTo({ top: node.scrollTop + bounds.top - readingTop(node) - clearance,
+      const top = historyMatchTop(range, target, node.clientHeight, clearance);
+      node.scrollTo({ top: node.scrollTop + top - readingTop(node),
         left: node.scrollLeft, behavior: 'instant' });
       restoredReadingOffsets.set(node, node.scrollTop);
       if (range) locationTarget.offset = (firstRangeRect(range)?.top ?? readingTop(node) + clearance) - readingTop(node);

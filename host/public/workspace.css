@@ -754,6 +754,9 @@ dialog[data-semantic-key="card-details"] {
 [data-semantic-key="card-details"] [data-semantic-key="value"] {
   overflow-wrap: anywhere;
 }
+[data-semantic-key="card-details"] [data-semantic-key="title"] > [data-semantic-key="value"] {
+  text-wrap: balance;
+}
 
 [data-semantic-key="card-details"] [data-semantic-key="workflow-entrances"] {
   padding: .4rem .55rem !important;
@@ -1044,19 +1047,36 @@ dialog[data-semantic-key="card-details"] {
   &::details-content { display: contents; content-visibility: visible; }
 }
 @container workspace-browse (inline-size < 16rem) {
+  :is([data-semantic-key="workflow-management"] > summary, [data-workflow-reading] [data-workflow-zoom="reading-actions"]) {
+    display: inline-flex;
+    align-items: center;
+    gap: .32em;
+    padding-inline: .45em;
+    border: 1px solid var(--selvedge-border);
+    border-radius: .375rem;
+    background: var(--selvedge-surface);
+    color: var(--selvedge-text);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+    &::before {
+      content: "";
+      flex: none;
+      inline-size: .48em;
+      block-size: .6em;
+      background: currentColor;
+      clip-path: polygon(0 0, 100% 50%, 0 100%);
+    }
+    &:is(:hover, [open] > *, [aria-expanded="true"]) { background: var(--selvedge-hover); }
+    &:is([open] > *, [aria-expanded="true"])::before { transform: rotate(90deg); }
+  }
   [data-semantic-key="workflow-management"] {
     position: relative;
     display: block !important;
     & > summary {
-      display: list-item;
       min-block-size: 44px;
-      padding: .22em .4em;
-      border: 1px solid var(--selvedge-border);
-      border-radius: .375rem;
-      color: var(--selvedge-text);
-      background: var(--selvedge-surface);
-      cursor: pointer;
-      &:is([open] > *, :hover) { background: var(--selvedge-hover); }
+      padding-block: .22em;
+      &::-webkit-details-marker { display: none; }
     }
     &::details-content {
       display: none;
@@ -1077,19 +1097,6 @@ dialog[data-semantic-key="card-details"] {
     flex-wrap: wrap;
     align-items: center;
     padding-inline: .25rem;
-    & > [data-workflow-zoom="reading-actions"] {
-      display: inline-flex;
-      align-items: center;
-      padding-inline: .45em;
-      border: 1px solid var(--selvedge-border);
-      border-radius: .375rem;
-      background: var(--selvedge-surface);
-      color: var(--selvedge-text);
-      font: inherit;
-      white-space: nowrap;
-      cursor: pointer;
-      &:hover, &[aria-expanded="true"] { background: var(--selvedge-hover); }
-    }
     & > [data-semantic-key="workflow-actions"] {
       flex: 1 1 auto !important;
       min-inline-size: 0 !important;

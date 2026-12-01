@@ -11,8 +11,28 @@ function boundary(parts, offset, end) {
   }
 }
 
+const visibleRect = rect => rect.width > 0 && rect.height > 0;
+
 export function firstRangeRect(range) {
-  return Array.from(range.getClientRects()).find(rect => rect.width > 0 && rect.height > 0);
+  return Array.from(range.getClientRects()).find(visibleRect);
+}
+
+export function historyMatchTop(range, message, height, clearance) {
+  const messageTop = message.getBoundingClientRect().top;
+  if (!range) return messageTop - clearance;
+  const rects = Array.from(range.getClientRects()).filter(visibleRect);
+  // DEFENSE: Formatting can replace a match's text nodes and remove their native rectangles.
+  if (!rects.length) return messageTop - clearance;
+  const first = rects[0];
+  const bottom = rects.reduce((bottom, rect) => Math.max(bottom, rect.bottom), first.bottom);
+  const available = height - 2 * clearance;
+  if (bottom - messageTop <= available) return messageTop - clearance;
+  const block = range.startContainer.parentElement.closest(textBlock);
+  if (block && message.contains(block)) {
+    const blockTop = block.getBoundingClientRect().top;
+    if (bottom - blockTop <= available) return blockTop - clearance;
+  }
+  return first.top - Math.min(1, clearance);
 }
 
 export function* findHistoryRange(body, query) {

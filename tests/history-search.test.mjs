@@ -438,6 +438,62 @@ test('returning to a search result keeps its title readable below the large-type
   assert.equal(visibleTitle, true);
 });
 
+test('search opens a readable question above its highlighted match on narrow screens', { timeout: 30000 }, async t => {
+  const title = '整理发布前检查清单';
+  const question = '产品走查测试。请给出发布前检查清单，并标出仍需同事决定的事项。';
+  const identifierTitle = '发布排查 VPSUX10BLONGREFERENCE';
+  const identifierQuestion = '请核实访问配置，列出发布前应当检查的事项。';
+  const fixture = await browserFixture(t, { taskTitle: prompt => prompt.includes('核实访问配置') ? identifierTitle : title });
+  const { page, command, requests, profile, finish, running } = fixture;
+  for (const message of [question, identifierQuestion]) {
+    const { task_id } = await command({ op: 'create', profile, message });
+    const request = await until(() => requests.find(entry => !entry.closed), 'the reply to the test question');
+    finish(request.index, { text: Array.from({ length: 18 }, (_, index) => `核对项 ${index + 1}，记录看到的实际结果。`).join('\n\n') });
+    await taskIdle(running.service, task_id);
+  }
+  const main = page.getByRole('main');
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  await main.getByRole('searchbox').fill('发布前');
+  await main.getByRole('button', { name: '搜索', exact: true }).click();
+  for (const [width, height, textScale, expectedTitle, expectedQuestion] of [
+    [320, 568, 100, title, question], [420, 720, 200, title, question],
+    [420, 720, 200, identifierTitle, identifierQuestion],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), textScale);
+    const match = main.getByRole('button', { name: expectedTitle + ' · 用户', exact: true });
+    await match.click();
+    await page.waitForFunction(() => CSS.highlights?.has('selvedge-history-match'));
+    const original = main.locator('[data-reading-anchor] .markdown').getByText(expectedQuestion, { exact: true });
+    const placement = await original.evaluate(node => {
+      const reader = node.closest('[data-reading-root]').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
+      return { top: reader.top, bottom: reader.bottom, lines: lines.map(({ top, bottom }) => ({ top, bottom })) };
+    });
+    assert.ok(placement.lines.length > 1 && placement.lines.every(line =>
+      line.top >= placement.top && line.bottom <= placement.bottom), JSON.stringify(placement));
+    const heading = main.getByRole('heading', { name: expectedTitle, exact: true });
+    assert.ok(await heading.evaluate(node => {
+      const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
+      const lines = new Map();
+      const range = document.createRange();
+      const bounds = node.getBoundingClientRect();
+      for (let index = 0; index < text.length; index++) {
+        range.setStart(text, index);
+        range.setEnd(text, index + 1);
+        const { top, right, bottom } = range.getBoundingClientRect();
+        if (right > bounds.right + 1 || bottom > bounds.bottom + 1) return false;
+        lines.set(top, (lines.get(top) ?? 0) + 1);
+      }
+      return Array.from(lines.values()).every(count => count > 1);
+    }), 'The complete title is visible without a single-character line');
+    await main.getByRole('button', { name: '返回搜索结果', exact: true }).click();
+    await match.and(page.locator(':focus')).waitFor();
+  }
+});
+
 test('A search result opens and highlights a deep visible match while later replies render', { timeout: 60000 }, async t => {
   const title = 'Conversation reading fixture';
   const fixture = await browserFixture(t, { taskTitle: () => title });
