@@ -18,15 +18,17 @@ dialog[data-semantic-key="project-editor"] {
 }
 [data-semantic-key="project-directory-input"] {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
+  grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
   align-items: end !important;
   gap: .25rem !important;
   margin-block-start: .5rem !important;
 }
+[data-semantic-key="project-directory-input"] > [data-semantic-key="unadded-directory"] { grid-area: 2 / 1 / 3 / -1; }
 [data-semantic-key="project-directory-input"] > div { min-inline-size: 0 !important; }
 [data-semantic-key="project-directory-input"] > button { white-space: nowrap !important; }
+#surface [data-semantic-key="project-directory-input"] input[data-semantic-key="directory"] {
+  font-size: max(16px, .75rem) !important;
+}
 [data-semantic-key="declaration"][data-field-entry="multiline"] {
   min-block-size: min(12rem, 36dvh) !important;
   font-family: ui-monospace, monospace !important;
@@ -344,6 +346,11 @@ dialog[data-semantic-key="workflow-instance-details"] {
     flex: 1 0 100%;
     min-inline-size: 0;
     overflow-wrap: anywhere;
+  }
+  @media (max-width: 360px) {
+    & [data-surface-role="dialog-actions"] > label:has(input[data-semantic-key="keep_open"]) {
+      flex: 1 0 100% !important;
+    }
   }
   & [data-semantic-key="editor-commit-reason"] { color: var(--selvedge-warning) !important; }
   & [data-semantic-key="editor-commit-status"] { order: -1; }
@@ -903,6 +910,9 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
     grid-template-columns: minmax(0, 1fr);
     row-gap: .2rem !important;
   }
+  [data-semantic-key="workspace-collection"] > div:has(> [data-semantic-key="project-directory-input"]) {
+    padding-inline: 0 !important;
+  }
   [data-semantic-key="project-directory-input"] {
     grid-template-columns: minmax(0, 1fr) max-content max-content;
     grid-auto-flow: row;
@@ -916,6 +926,19 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
     & > [data-semantic-key="browse"] { grid-area: 2 / 3; align-self: center !important; padding-inline: .25em !important; }
     & > [data-semantic-key="add"] { grid-area: 3 / 2; }
     & > [data-semantic-key="clear"] { grid-area: 3 / 3; }
+    &:has(> [data-semantic-key="add"]) {
+      grid-template-columns: max-content max-content minmax(0, 1fr);
+      & > div > input[data-semantic-key="directory"] { grid-column: 1 / -1; }
+      & > [data-semantic-key="browse"] { grid-area: 3 / 1; }
+      & > [data-semantic-key="clear"] { justify-self: start; }
+      & > [data-semantic-key="unadded-directory"] { grid-area: 4 / 1 / 5 / -1; }
+      & > button {
+        min-block-size: 44px !important;
+        padding-inline: .2em !important;
+        font-size: max(16px, .75rem) !important;
+        & > svg { display: none !important; }
+      }
+    }
   }
 }
 [data-semantic-key="shared-explanation"] {

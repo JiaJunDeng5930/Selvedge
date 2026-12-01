@@ -122,9 +122,9 @@ Definition workspace_nodes snapshot {e} s occurrence parent (members:UX.collecti
  ((match e with Identity.Project _=>[group_title parent heading]|_=>[]end)++
   (if editable then Editors.workspace_directory_controls snapshot s parent e workspace directories else directories)++
   if editable then
-   (if String.eqb buffer ""then[]else[information parent "unadded-directory" Information.Status
-     Observation.unadded_project_directory])++
-   (let entry_label:=match e with
+   (let pending:=if String.eqb buffer ""then[]else[information parent "unadded-directory" Information.Status
+      Observation.unadded_project_directory] in
+    let entry_label:=match e with
       |Identity.Project _=>match roots with []=>"目录路径"|_=>"添加另一个目录" end
       |_=>"目录路径" end in
     let entry:=Node(part parent "directory")"directory" entry_label Roles.Field
@@ -143,8 +143,8 @@ Definition workspace_nodes snapshot {e} s occurrence parent (members:UX.collecti
     match e with
     |Identity.Project _=>
       let controls:=if String.eqb buffer "" then [browse] else [browse;add]++clear in
-      [region parent "project-directory-input" entry_label Roles.Section (entry::controls)]
-    |_=>[entry;actions [browse]]end) ++
+      [region parent "project-directory-input" entry_label Roles.Section (entry::controls ++ pending)%list]
+    |_=>pending ++ [entry;actions [browse]]end) ++
    if Parameters.inheritable e && negb(UX.collection_inherited members)then
     [declared parent Roles.Button(secondary "inherit" "使用继承的工作目录"(Input.ActivityWorkspaceChange occurrence Input.InheritWorkspace))]else[]
   else[])%list.

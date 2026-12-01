@@ -44,7 +44,12 @@ test('a long command can be reviewed while its decision stays visible and accept
   const labels = [heading, status, approve, deny];
   const large = await Promise.all(labels.map(pixels));
   const largeDecisionHeight = (await approve.boundingBox()).height;
+  const labelIds = await Promise.all(labels.map(label => label.getAttribute('id')));
   await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await page.waitForFunction(({ ids, sizes }) => ids.every((id, index) => {
+    const node = document.getElementById(id);
+    return node && parseFloat(getComputedStyle(node).fontSize) * 2 === sizes[index];
+  }), { ids: labelIds, sizes: large });
   const regular = await Promise.all(labels.map(pixels));
   for (const [index, size] of regular.entries()) assert.equal(large[index], size * 2);
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
@@ -55,14 +60,21 @@ test('a long command can be reviewed while its decision stays visible and accept
   const presentation = await details.evaluate(element => {
     const port = element.getBoundingClientRect();
     const firstField = element.firstElementChild.getBoundingClientRect();
+    const command = element.querySelector('[data-semantic-key="argument/command"] [data-semantic-key="value"]');
+    const lineHeight = parseFloat(getComputedStyle(command).lineHeight);
     return { top: port.top, bottom: port.bottom, firstField: firstField.top,
+      visibleCommandLines: Math.floor((port.bottom - command.getBoundingClientRect().top) / lineHeight),
       scrollable: element.scrollHeight > element.clientHeight };
   });
   assert.ok(presentation.scrollable);
   assert.ok(presentation.firstField >= presentation.top && presentation.firstField < presentation.bottom);
+  assert.ok(presentation.visibleCommandLines >= 5, 'The enlarged approval shows several full lines before scrolling');
   assert.match(await details.locator(':scope > *').first().innerText(), /命令/u);
   const decideBefore = await approve.boundingBox();
   assert.ok(decideBefore.y >= presentation.bottom && decideBefore.y + decideBefore.height <= 720);
+  const decisionRows = await queue.locator('[data-semantic-key="approval-actions"]').getByRole('button').evaluateAll(buttons =>
+    new Set(buttons.map(button => Math.round(button.getBoundingClientRect().top))).size);
+  assert.equal(decisionRows, 1);
   await details.focus();
   await details.press('PageDown');
   await page.waitForFunction(id => document.getElementById(id)?.scrollTop > 0, await details.getAttribute('id'));

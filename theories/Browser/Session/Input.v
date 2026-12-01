@@ -35,6 +35,7 @@ Inductive input :=
 | NewCard(stage:Selvedge.Features.Domain.board_stage)(trigger:string)
 | OpenEditor(owner:editor)(trigger:string) | OpenBoard(kind:State.board_panel)(trigger:string)
 | ApplyAssignment(owner:editor)(value:assignment owner)
+| ApplyWorkflowNode(owner:editor)(value:assignment owner)(target:string)
 | AttachFiles(owner:editor)(files:list Attachments.selected_file)
 | RetryWorkspace(owner:editor)(trigger:string) | DirectoriesCompleted(ticket:N)(outcome:sum string json)
 | Submit(owner:editor)(trigger:string) | RemoveAttachment(owner:editor)(id:string)

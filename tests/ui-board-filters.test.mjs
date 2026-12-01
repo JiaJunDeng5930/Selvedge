@@ -153,6 +153,7 @@ test('the new-card destination remains visible before submission in large type',
 test('continuous capture confirms each created card inside the open editor', async t => {
   const { page } = await browserFixture(t);
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 568 });
   const board = page.getByRole('main');
   const open = board.getByRole('button', { name: '新建卡片', exact: true });
   const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
@@ -161,6 +162,13 @@ test('continuous capture confirms each created card inside the open editor', asy
   const continuous = editor.getByRole('checkbox', { name: '创建后继续添加', exact: true });
   const feedback = editor.locator('[data-semantic-key="card-capture-receipt"]');
   await open.click();
+  const cancel = editor.getByRole('button', { name: '取消', exact: true });
+  const create = editor.getByRole('button', { name: '创建卡片', exact: true });
+  const [optionBox, cancelBox, createBox] = await Promise.all([
+    continuous.boundingBox(), cancel.boundingBox(), create.boundingBox(),
+  ]);
+  assert.ok(optionBox.y + optionBox.height <= cancelBox.y && Math.abs(cancelBox.y - createBox.y) <= 2,
+    'Cancel and Create share an action row below the continuous-capture option');
   await stage.selectOption('todo');
   await continuous.check();
   for (const name of ['Review the release draft', 'Collect the remaining replies']) {

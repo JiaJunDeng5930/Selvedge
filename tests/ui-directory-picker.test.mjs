@@ -180,6 +180,30 @@ test('a failed directory visit keeps the address editable and can return to the 
     return body.scrollTop === 0 && bounds.top >= port.top && bounds.bottom <= port.bottom + 1;
   }), 'Browse is fully visible when the large-type project editor first opens');
   await name.fill('目录恢复测试');
+  const pathEntry = project.getByRole('textbox', { name: '目录路径', exact: true });
+  const typedPath = '/workspace/release-notes';
+  await pathEntry.fill(typedPath);
+  const addDirectory = project.getByRole('button', { name: '添加目录', exact: true });
+  const clearPath = project.getByRole('button', { name: '清空', exact: true });
+  await addDirectory.waitFor();
+  await pathEntry.press('Tab');
+  await browse.and(page.locator(':focus')).waitFor();
+  assert.equal(await pathEntry.inputValue(), typedPath);
+  assert.ok(await pathEntry.evaluate(input => {
+    const style = getComputedStyle(input);
+    const context = document.createElement('canvas').getContext('2d');
+    context.font = style.font;
+    return context.measureText(input.value).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  }), 'The typed path is readable at once after moving focus');
+  for (const action of [addDirectory, clearPath]) {
+    assert.ok(await action.evaluate(button => {
+      const port = button.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      return box.top >= port.top && box.bottom <= port.bottom + 1;
+    }), 'Both actions for the pending path remain visible');
+  }
+  await clearPath.click();
+  assert.equal(await pathEntry.inputValue(), '');
   await browse.click();
   await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
 

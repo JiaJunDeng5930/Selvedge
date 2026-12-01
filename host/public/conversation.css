@@ -403,6 +403,16 @@
   font-size: var(--rich-support-size) !important;
   line-height: var(--rich-support-line) !important;
 }
+@container approval (inline-size < 13rem) {
+  [data-semantic-key="approval-actions"] {
+    gap: .25rem .15rem !important;
+    & > button {
+      min-block-size: max(44px, 1.65lh) !important;
+      padding-inline: .14em !important;
+      & > svg { display: none !important; }
+    }
+  }
+}
 [data-surface-role="approval"] button[aria-busy="true"]::after { display: none !important; }
 [data-view]:has([data-surface-role="approval"]) [data-page-region="conversation-title"] > [data-semantic-key="heading"],
 [data-semantic-key="approval-heading"] > [data-semantic-key="heading"] {
@@ -444,7 +454,7 @@
 }
 @media (max-width: 29rem) {
   [data-semantic-key="approval-details"] {
-    max-block-size: min(26dvh, 11rem);
+    max-block-size: min(32dvh, 12rem);
   }
 }
 [data-semantic-key="approval-details"] > :is([data-semantic-key="argument/command"], [data-semantic-key="argument/justification"], [data-semantic-key="directory"]) {
@@ -465,6 +475,9 @@
   [data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] {
     flex-direction: column !important;
     align-items: stretch !important;
+    gap: .1rem !important;
+    & > [data-semantic-key="label"] { line-height: 1.15 !important; }
+    & > [data-semantic-key="value"] { line-height: 1.42 !important; }
   }
 }
 [data-semantic-key="approval-details"] > [data-semantic-key="argument/command"] > [data-semantic-key="label"] {

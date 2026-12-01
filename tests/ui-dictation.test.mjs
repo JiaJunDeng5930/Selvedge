@@ -233,4 +233,14 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   await pending.waitFor({ state: 'hidden' });
   await main.getByRole('status').filter({ hasText: '语音对话已结束。对话会显示已保存的转写。' }).waitFor();
   await main.locator('[data-reading-root]').getByText(transcript, { exact: true }).waitFor();
+  const spokenTitle = `语音 · Check the platform before leaving · #${task_id}`;
+  await main.getByRole('heading', { name: spokenTitle, exact: true }).waitFor();
+  await command({ op: 'archive', task_id });
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('radio', { name: '已归档会话', exact: true }).click();
+  await settings.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true }).fill('Check the platform');
+  await settings.getByRole('button', { name: spokenTitle, exact: true }).click();
+  await main.getByRole('heading', { name: spokenTitle, exact: true }).waitFor();
+  await main.locator('[data-reading-root]').getByText(transcript, { exact: true }).waitFor();
 });

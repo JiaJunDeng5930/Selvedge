@@ -82,7 +82,7 @@ Definition describe snapshot state input:P.purpose:=match input with
  match request with Activity.WorkspaceActivity|Activity.PropertyActivity Selvedge.Interaction.Experience.Model.WorkspaceProperty=>P.WorkspacePicker expanded
  |_=>P.ChooseValue expanded end
 |Input.ActivityAssignment _ _ _=>P.SelectedOption false
-|Input.ApplyAssignment _ assignment=>
+|Input.ApplyAssignment _ assignment|Input.ApplyWorkflowNode _ assignment _=>
  match Model.subject_declaration(Activity.assignment_subject assignment)with
  |Fields.SandboxMode|Fields.ApprovalPolicy=>
    match Schema.encode_value (Model.subject_kind(Activity.assignment_subject assignment))

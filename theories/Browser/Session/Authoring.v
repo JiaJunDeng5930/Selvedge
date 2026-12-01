@@ -718,6 +718,11 @@ Definition skills_loaded ticket outcome state:=
  keep(SS.with_authoring(set SS.skill_catalogs(map(Resource.settle ticket admitted))(SS.authoring_state state))state).
 Definition step snapshot input state:option result:=match input with
 |Input.ApplyAssignment owner assignment=>Some(apply_field snapshot owner assignment state)
+|Input.ApplyWorkflowNode owner assignment target=>
+ let updated:=apply_field snapshot owner assignment state in
+ Some(match result_error updated with
+ |Some _=>updated
+ |None=>append updated (changed (result_state updated) [focus target]) end)
 |Input.RejectDuplicateWorkflowNodeName owner index name=>
  let draft:=SS.current_draft state owner in
  let edited:=Draft.with_body (Draft.contents draft) draft in

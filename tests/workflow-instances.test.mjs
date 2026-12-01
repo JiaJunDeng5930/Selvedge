@@ -812,13 +812,23 @@ test('workflows can be authored and started in place from the browser', { timeou
   assert.equal(await save.isEnabled(), false);
   const longExit = 'finish-renamed-with-a-long-label-that-wraps-across-several-lines-even-on-a-tablet-screen';
   await exitName.fill(longExit);
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await editor.getByRole('button', { name: '添加任务', exact: true }).click();
   const node = editor.getByRole('region', { name: '任务 3', exact: true });
   const model = node.getByRole('combobox', { name: '模型', exact: true });
   await node.getByText('请选择用于创建对话的模型。', { exact: true }).waitFor();
+  await model.and(page.locator(':focus')).waitFor();
+  assert.ok(await model.evaluate(select => {
+    const port = select.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+    const box = select.getBoundingClientRect();
+    return box.top >= port.top - 1 && box.bottom <= port.bottom + 1;
+  }), 'Adding a task reveals the model selector before asking the user to choose one');
   assert.equal(await save.isEnabled(), false);
   const modelLabel = await model.getByRole('option', { name: /interactive-fixture/ }).innerText();
   await model.selectOption({ label: modelLabel });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   assert.equal(await editor.getByRole('region', { name: '连线 1', exact: true })
     .getByRole('combobox', { name: '来源节点' }).getByRole('option', { name: longExit }).count(), 0);
   await editor.getByRole('region', { name: '连线 1', exact: true })

@@ -105,11 +105,25 @@ Definition first_request := Selvedge.Kernel.Domain.first_request.
 Definition named_title (item:Selvedge.Features.Domain.title_state) :=
  match item with
  | Selvedge.Features.Domain.Named title=>Some title | _=>None end.
+Fixpoint first_spoken_title (messages : list message) : option string :=
+ match messages with
+ | [] => None
+ | SpeechTranscript _ _ _ UserSpeaker _ text :: rest =>
+   let title := Titles.normalize text in
+   if String.eqb title "" then first_spoken_title rest else Some title
+ | _ :: rest => first_spoken_title rest
+ end.
 Definition task_title (id:N) (task:task) (features:Selvedge.Features.Domain.state) :=
  let named:=match IndexedRegistry.Slots.find (IndexedRegistry.key id)
    (Selvedge.Features.Domain.feature_titles features) with
    | Some item=>named_title item | None=>None end in
  match named with Some title=>title | None=>
  let request:=Titles.preview (first_request (task_history task)) in
- if String.eqb request "" then String.append "Task #" (Selvedge.Features.Domain.decimal_text id) else request
+ if String.eqb request "" then
+   let number := Selvedge.Features.Domain.decimal_text id in
+   match first_spoken_title (task_history task) with
+   | Some title => ("语音 · " ++ title ++ " · #" ++ number)%string
+   | None => ("Task #" ++ number)%string
+   end
+ else request
  end.

@@ -163,7 +163,12 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
    let fields := [("key",JString (fresh_key prefix nodes));("kind",JString kind)] in
    let entry := JObject (fields ++ if String.eqb kind "task" then
      [("profile",JString "");("creation",JString "once")] else [])%list in
-   form_action node_panel ("add-" ++ kind) ("添加" ++ node_kind_label kind) (set_graph (nodes ++ [entry])%list edges) in
+   let action := set_graph (nodes ++ [entry])%list edges in
+   let target := part (part node_panel (row_number (List.length nodes))) "profile" in
+   let action := if String.eqb kind "task" then option_map (fun input => match input with
+     | Input.ApplyAssignment owner value => Input.ApplyWorkflowNode owner value target
+     | _ => input end) action else action in
+   form_action node_panel ("add-" ++ kind) ("添加" ++ node_kind_label kind) action in
  let targets := List.app (map (fun '(index,node) =>
    ("node/" ++ show_natural (N.of_nat index),
     node_kind_label (value_or "task" (string_field "kind" node)) ++ " · " ++ value_or "" (string_field "key" node)))
