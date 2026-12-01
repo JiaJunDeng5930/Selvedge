@@ -63,7 +63,7 @@ async function openProjectTask(fixture, name, directory, createWorktree = false)
     .getByRole('button', { name: '项目', exact: true }).click();
   await fixture.page.getByRole('main').getByRole('button', { name, exact: true }).click();
   await fixture.page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
-  await fixture.page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await fixture.page.getByRole('button', { name: '发送新对话', exact: true }).waitFor();
 }
 
 async function repository(directory) {
@@ -164,7 +164,7 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   await pending.release();
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Create this independent Task after the newer conversation request.');
   const created = commandResponse(page, 'create');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const { reply } = await (await created).json();
   assert.equal(reply.ok, true, JSON.stringify(reply));
   assert.equal((await command({ op: 'read', task_id: reply.result.task_id })).task.work_id, null,
@@ -271,7 +271,7 @@ test('late Side creation cannot reopen a side after newer navigation or Work cre
   assert.equal(await page.getByRole('complementary', { name: 'Side conversation', exact: true }).count(), 0);
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('The newer Work still owns this editor.');
   const receipt = commandResponse(page, 'create_work_task');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const { reply } = await (await receipt).json();
   assert.equal(reply.ok, true, JSON.stringify(reply));
   assert.equal((await command({ op: 'read', task_id: reply.result.task_id })).task.work_id, newer.work_id);
@@ -407,7 +407,7 @@ test('a verified Local choice creates a real managed Git worktree', { timeout: 6
   await sourceNote.getByText('沿用项目的工作目录 · 服务端 · 新建临时工作树', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Start in the verified Git worktree.');
   const creation = commandResponse(page, 'create_worktree_task');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const { reply } = await (await creation).json();
   assert.equal(reply.ok, true, JSON.stringify(reply));
   const taskId = reply.result.task_id;
@@ -440,7 +440,7 @@ test('a captured Git worktree submission survives another Project form taking ov
   await environment.waitFor({ state: 'hidden' });
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Start the captured Git worktree.');
   const preference = await holdNextCommand(t, page, 'update_project');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   await preference.started;
 
   await page.getByRole('navigation', { name: 'Global navigation', exact: true })

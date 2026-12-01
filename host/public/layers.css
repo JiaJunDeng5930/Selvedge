@@ -883,6 +883,20 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
   align-items: center;
   column-gap: var(--layer-gap, .5rem) !important;
 }
+@media (max-width: 32rem) {
+  [data-semantic-key="workspace-collection"] div:has(> select[data-semantic-key="workspace-machine-picker"]),
+  [data-semantic-key="project-directory-input"] > div:has(> [data-semantic-key="directory"]) {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: .2rem !important;
+  }
+  [data-semantic-key="project-directory-input"] {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    justify-content: flex-start !important;
+  }
+  [data-semantic-key="project-directory-input"] > div { flex: 0 0 100% !important; }
+}
 [data-semantic-key="shared-explanation"] {
   border-block-start: 1px solid var(--selvedge-border);
   padding-block-start: .5rem !important;

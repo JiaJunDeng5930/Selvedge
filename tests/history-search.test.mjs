@@ -504,7 +504,7 @@ test('A search result opens and highlights a deep visible match while later repl
   await focusedControl.waitFor();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await focusedControl.evaluate(isInViewport), true, 'Tab reveals the focused control in the matched message');
-  await page.getByRole('button', { name: 'Return to latest', exact: true }).click();
+  await page.getByRole('button', { name: '返回最新消息', exact: true }).click();
   await atLatest();
 });
 

@@ -53,7 +53,11 @@ Definition project_page snapshot s parent project :=
      (information parent "workspace-roots-label" Information.FieldLabel "默认工作目录"::
       WorkspaceDetails.workspace_directory_details parent "工作目录" workspace)];
   page_region parent Composition.ProjectGuidance Composition.BodyPosition
-   [read_only parent "guidance" "项目指引"(value_or "尚未设置"(project_instructions project))];
+   (match project_instructions project with
+    |Some instructions=>[Node(part parent "guidance")"project-guidance" "阅读项目指引" Roles.Content ContentDisclosure
+       [Node(part parent "guidance/text")"guidance-text" "" Roles.Content (EmbeddedMarkdown instructions) []]]
+    |None=>[read_only parent "guidance" "项目指引" "尚未设置"]
+    end);
   page_region parent Composition.ProjectTasks Composition.BodyPosition
    (information parent "project/conversations" Information.GroupTitle "项目中的对话" ::
     match option_map current_tasks (Projection.project_members snapshot id) with
@@ -124,6 +128,8 @@ Definition card_conversation (task_at:N->option Read.task) parent value activity
    |None=>[open_conversation(Unavailable "关联的对话不可用") []]
    end
  end.
+Definition board_card_key parent id := part parent ("card/"++show_natural id).
+Definition card_open_key parent id := part (board_card_key parent id) "open".
 Definition card_node snapshot s board_parent targets :=
  let task_at:=Read.board_task_lookup snapshot in
  let activity:=Read.card_activity_from task_at (Read.board_instance_lookup snapshot) in
@@ -131,8 +137,8 @@ Definition card_node snapshot s board_parent targets :=
  let face_of:=card_face_from snapshot s activity (fun id=>bind (project_at id) Read.observe_project) in
  fun parent value=>
  let id:=Read.card_id value in
- let key:=part parent("card/"++show_natural id)in
- let action_parent:=part board_parent("card/"++show_natural id)in
+ let key:=board_card_key parent id in
+ let action_parent:=board_card_key board_parent id in
  let face:=face_of value in
  let title:=Read.card_title value in
  let status:=Model.card_status face in
@@ -143,7 +149,8 @@ Definition card_node snapshot s board_parent targets :=
  let card_activity:=fst activity in
  Node key "card" title Roles.Card(CardContent face)
    ([Node(part key "movement")"movement"("Move "++title)Roles.Content(card_movement_control snapshot s board_parent targets value)[];
-     declared key Roles.Button(secondary "open"("打开 "++title)(Input.OpenInformation(State.CardDetails id)(part key "open")));
+     declared action_parent Roles.Button(secondary "open"("打开 "++title)
+       (Input.OpenInformation(State.CardDetails id)(card_open_key board_parent id)));
      declared action_parent Roles.Button(secondary "more" "卡片操作"(Input.OpenObjectActions(CardActions id)(part action_parent "more")))] ++
      (if String.eqb card_activity "" then [] else
        [information key "card/activity" Information.Description card_activity]) ++
@@ -158,13 +165,13 @@ Definition board_toolbar snapshot s parent (empty_working:bool) :=
    match bind(State.now s)(count_working snapshot selection)with
    |Some count=>" · "++show_natural count
    |None=>""end) in
- [board_group parent "view-choices" ViewChoices
+ [board_group parent "search-area" SearchArea
+   [Node(part parent "search")"board-search" "搜索卡片"Roles.Field
+     (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[]];
+  board_group parent "view-choices" ViewChoices
    [tab "all" "全部卡片";tab "assigned" "分配给我";tab "unassigned" "未分配";
     tab "working" working;
     declared parent Roles.Button(secondary "filters" "筛选卡片"(Input.OpenBoard State.BoardFilters(part parent "filters")))];
-  board_group parent "search-area" SearchArea
-   [Node(part parent "search")"board-search" "搜索卡片"Roles.Field
-     (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[]];
   board_group parent "secondary-actions" SecondaryActions
    [declared parent Roles.Button(secondary "settings" "看板设置"(Input.OpenBoard State.BoardSettings(part parent "settings")));
     Node(part parent "archive-destination")"board/archive" "归档卡片"Roles.Section
@@ -177,12 +184,21 @@ Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :
    match Read.find_card id snapshot with
    |Some card=>
      let key:=part parent "board-save-receipt" in
-     let caption:="「"++Read.card_title card++"」已保存。" in
+     let archived:=Read.card_archived card in
+     let completed:=match Read.ticket_instance snapshot id with
+       |Some instance=>String.eqb (text "state" instance) "completed"
+       |None=>false end in
+     let stage:=BoardDomain.stage_label(Read.card_stage card) in
+     let caption:="「"++Read.card_title card++"」"++
+       (if archived then "已归档。" else if completed then "工作流已完成，卡片当前位于「"++stage++"」。"
+        else "已保存。") in
      let excluded:=value_or false (option_map (fun rows=>negb(existsb (fun row=>N.eqb id(Read.card_id row)) rows)) cards) in
      [region parent "board-save-receipt" "" Roles.Section
        (information key "board-save-status" Information.Status
-         (caption++if excluded then "当前筛选未显示这张卡片。" else "") ::
-        if excluded then [declared key Roles.Button(secondary "view-saved-card" "查看已保存的卡片"
+         (caption++if excluded && negb archived then "当前筛选未显示这张卡片。" else "") ::
+        if archived then [declared key Roles.Button(secondary "open-archive" "查看归档卡片"
+          (Input.OpenBoard State.ArchivedCards(part key "open-archive")))]
+        else if excluded then [declared key Roles.Button(secondary "view-saved-card" "查看已保存的卡片"
           (Input.OpenInformation(State.CardDetails id)(part key "view-saved-card")))] else [])]
    |None=>[]end
  else []

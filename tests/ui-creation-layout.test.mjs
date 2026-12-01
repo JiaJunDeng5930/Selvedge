@@ -14,7 +14,7 @@ test('creation controls stay together above the draft at desktop and mobile size
     { width: 740, height: 390 }, { width: 320, height: 620 }];
   const main = page.getByRole('main');
   const input = main.getByRole('combobox', { name: 'Task', exact: true });
-  const start = main.getByRole('button', { name: 'Start task', exact: true, disabled: false });
+  const start = main.getByRole('button', { name: '发送新对话', exact: true, disabled: false });
   const workspace = creationEnvironmentTrigger(page);
   const menu = page.getByRole('dialog', { name: '工作环境', exact: true });
   const message = 'Keep the task draft in place while I check its settings.';
@@ -146,7 +146,7 @@ test('an explicit send shows the captured new message in a temporary conversatio
     const main = page.getByRole('main');
     const reader = main.getByRole('region', { name: 'Conversation', exact: true });
     const draft = page.getByRole('combobox', { name: 'Task', exact: true });
-    const send = page.getByRole('button', { name: 'Start task', exact: true });
+    const send = page.getByRole('button', { name: '发送新对话', exact: true });
     const status = page.getByRole('status').filter({ hasText: '正在提交消息…' });
     await draft.fill(prefix);
     await send.and(page.locator(':enabled')).waitFor();
@@ -265,7 +265,7 @@ test('a refused new conversation restores its draft and a late receipt respects 
   const main = page.getByRole('main');
   const reader = main.getByRole('region', { name: 'Conversation', exact: true });
   const draft = main.getByRole('combobox', { name: 'Task', exact: true });
-  const send = main.getByRole('button', { name: 'Start task', exact: true });
+  const send = main.getByRole('button', { name: '发送新对话', exact: true });
   await draft.fill(refused);
   await send.click();
   await reader.getByText(refused, { exact: true }).waitFor();

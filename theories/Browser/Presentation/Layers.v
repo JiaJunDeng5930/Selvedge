@@ -231,9 +231,7 @@ Definition card_details snapshot s id parent occurrence query :=match Read.find_
  (match bind(Read.card_task card)(fun task=>find_task task snapshot)with
   |Some entry=>[group_title (part parent "conversation") "关联对话";
     Navigation.task_entry_tree_with
-      (fun task _=>Input.OpenCollectionConversation task
-        (part (part (part "/main" (Selvedge.Features.Domain.stage_name (Read.card_stage card)))
-          ("card/"++show_natural id)) "open"))
+      (fun task _=>Input.OpenCollectionConversation task (Collections.card_open_key "/main" id))
       (State.location(State.navigation_state s))[] parent(TaskTree entry [])]
   |None=>Collections.card_conversation (fun task=>Read.find_task task snapshot) parent card "" end)++
  [region parent "card-detail-actions" "卡片操作" Roles.Toolbar

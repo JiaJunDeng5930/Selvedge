@@ -69,7 +69,7 @@ test('opening conversation details preserves the desktop reading position and co
   const readingAtTail = await reading.boundingBox();
   await reading.hover({ position: { x: 4, y: 100 } });
   await page.mouse.wheel(0, -160);
-  const latest = page.getByRole('button', { name: 'Return to latest', exact: true });
+  const latest = page.getByRole('button', { name: '返回最新消息', exact: true });
   await latest.waitFor();
   const [latestBounds, readingBounds, dockBounds] = await Promise.all([
     latest.boundingBox(), reading.boundingBox(), composer.boundingBox(),
@@ -153,7 +153,7 @@ test('reading follows new output after the reader scrolls back to the bottom', a
   await reading.getByText('Paragraph 30 of the first reply.', { exact: true }).waitFor();
   await atBottom();
   await reading.press('Home');
-  await page.getByRole('button', { name: 'Return to latest', exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回最新消息', exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelector('[data-reading-root]').scrollTop <= 2);
   await reading.hover();
   await page.mouse.wheel(0, await reading.evaluate(node => node.scrollHeight));
@@ -214,7 +214,7 @@ test('a small wheel movement from the latest reply keeps the reader near the lat
   await reading.hover({ position: { x: 5, y: 120 } });
   const before = await reading.evaluate(root => root.scrollTop);
   await page.mouse.wheel(0, -wheelDistance);
-  await page.getByRole('button', { name: 'Return to latest', exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回最新消息', exact: true }).waitFor();
   const after = await reading.evaluate(async root => {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return root.scrollTop;
@@ -264,7 +264,7 @@ test('expanding recent tool output keeps the reader at the end and scrolls indep
   await page.mouse.wheel(0, 80);
   await page.waitForFunction(() => document.querySelector('[data-tool-output]').scrollTop > 0);
   await stdout.press('PageUp');
-  const latest = page.getByRole('button', { name: 'Return to latest', exact: true });
+  const latest = page.getByRole('button', { name: '返回最新消息', exact: true });
   assert.equal(await latest.count(), 0);
   assert.equal(await atBottom(), true);
 });

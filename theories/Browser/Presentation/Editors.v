@@ -40,7 +40,7 @@ Definition submit_label snapshot draft e :=match Draft.contents draft with
  if Observe.delivery_responding(Observe.delivery_task snapshot e)
  then Observe.delivery_label Fields.Steer else "发送"
 |_=>match e with
-|NewTask _=>"Start task"|Message _=>"发送"|Identity.Project None=>"创建项目"|Identity.Project(Some _)=>"保存"|Card None=>"创建卡片"
+|NewTask _=>"发送新对话"|Message _=>"发送"|Identity.Project None=>"创建项目"|Identity.Project(Some _)=>"保存"|Card None=>"创建卡片"
 |CardForConversation _=>"添加卡片"
 |WorkflowDefinition None _=>"创建工作流"|WorkflowDefinition (Some _) _=>"保存"|WorkflowStart _=>"启动工作流"
 |TaskGraph None _=>graph_creation_label|TaskGraph(Some _) _=>"保存"|Fork _=>"创建分支"|Card(Some _)=>"保存"
@@ -312,7 +312,7 @@ Definition composer_view snapshot (s:Session.state) e parent :=
     |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert
         [information parent "speech-message" Information.Status notice]] end))%list
-  ([ServiceControls.file_picker e parent s "Attach files";
+  ([ServiceControls.file_picker e parent s "添加附件";
     ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech]++
    ServiceControls.active_speech_controls e parent speech)%list
   tools assessment commit feedback)end.

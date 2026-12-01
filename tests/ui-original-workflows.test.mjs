@@ -47,7 +47,7 @@ test('a Project task keeps its readable context and its primary and supporting a
     .getByText('Harbour 海港', { exact: true }).waitFor();
 
   const message = page.getByRole('combobox', { name: 'Task', exact: true });
-  const commit = page.getByRole('button', { name: 'Start task', exact: true });
+  const commit = page.getByRole('button', { name: '发送新对话', exact: true });
   const supporting = page.getByLabel('Supporting controls', { exact: true });
   await supporting.waitFor();
   assert.equal(await commit.isDisabled(), true, 'An empty draft must not start a Task');

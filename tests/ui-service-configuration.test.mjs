@@ -387,7 +387,16 @@ test('Context settings show seconds and offer reset only for a changed value', {
   await firstPath.waitFor();
   assert.equal(await saveSkills.isDisabled(), true);
   await firstPath.fill('skills/团队/SKILL.md');
-  await button(skills, '撤销编辑').click();
+  const tasksSection = dialog.getByRole('radio', { name: '任务', exact: true });
+  await tasksSection.click();
+  await dialog.getByRole('status').filter({ hasText: '前往「任务」将丢弃这些修改。' }).waitFor();
+  assert.equal(await tasksSection.getAttribute('aria-checked'), 'false');
+  await button(dialog, '留在当前设置').click();
+  assert.equal(await firstPath.inputValue(), 'skills/团队/SKILL.md');
+  await tasksSection.click();
+  await button(dialog, '丢弃修改并切换').click();
+  await dialog.getByRole('radio', { name: '任务', exact: true, checked: true }).waitFor();
+  await dialog.getByRole('radio', { name: '扩展', exact: true }).click();
   await firstPath.waitFor({ state: 'hidden' });
   assert.equal(Object.hasOwn(JSON.parse(await readFile(configuration, 'utf8')), 'skills'), false);
   await button(skills, '添加路径').click();

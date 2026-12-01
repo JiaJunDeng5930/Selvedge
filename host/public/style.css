@@ -391,15 +391,12 @@ button[data-activity-destination] > svg { flex: none; }
 }
 #browser-notices::backdrop { pointer-events: none; background: transparent; }
 #voice-draft-recovery:not([hidden]) {
-  position: absolute;
-  inset-block-start: min(12dvh, 4rem);
-  inset-inline: 1rem;
-  max-inline-size: 29rem;
+  order: -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: .4rem;
-  margin-inline: auto;
+  margin: .4rem .55rem 0;
   padding: .6rem;
   color: var(--selvedge-text);
   background: var(--selvedge-surface);
@@ -1099,8 +1096,7 @@ dialog[data-semantic-key="side-conversation"] {
     overflow-wrap: anywhere;
   }
   & code { font-family: ui-monospace, monospace; font-size: .8125em; }
-  & pre { overflow-x: auto; }
-  & code > span { display: inline-block; white-space: nowrap; }
+  & code > span { white-space: normal; }
   & a { color: var(--selvedge-accent); text-underline-offset: .18em; }
   & button {
     font: inherit;
@@ -1202,7 +1198,7 @@ dialog[data-semantic-key="side-conversation"] {
   [data-voice-controls-body] { inset-inline-start: -46px; }
 }
 @container composer (inline-size < 21rem) {
-  [data-semantic-key="composer/actions"]:has([data-semantic-key="composer/delivery"]) {
+  [data-semantic-key="composer/actions"] {
     grid-template-columns: minmax(0, 1fr) auto;
     & > [data-semantic-key="composer/accessories"] { grid-area: 2 / 1; }
     & > [data-semantic-key="composer/tools"] {

@@ -87,7 +87,7 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   await page.setViewportSize({ width: 390, height: 700 });
   await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
   const message = main.getByRole('combobox', { name: 'Message', exact: true });
-  const returnLatest = main.getByRole('button', { name: 'Return to latest', exact: true });
+  const returnLatest = main.getByRole('button', { name: '返回最新消息', exact: true });
   await finalAnswer.waitFor();
   assert.equal(await fork.count(), 1);
   const timelineId = await timeline.getAttribute('id');

@@ -99,7 +99,7 @@ test('a passage keeps its place when an earlier widget in the same reply grows',
     const heading = Array.from(reader.querySelectorAll('h3')).find(node => node.textContent === '阅读段落 6');
     return Math.abs(heading.getBoundingClientRect().top - reader.getBoundingClientRect().top - 8) < 3;
   });
-  await page.getByRole('button', { name: 'Return to latest', exact: true }).waitFor();
+  await page.getByRole('button', { name: '返回最新消息', exact: true }).waitFor();
   const before = await offset();
   await source.evaluate(button => button.focus({ preventScroll: true }));
   await page.keyboard.press('Enter');

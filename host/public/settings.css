@@ -751,9 +751,15 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   align-items: center !important;
   justify-content: space-between !important;
   padding: 8px 11px !important;
-  margin-block-end: 18px;
   border: 1px solid var(--settings-rule) !important;
   border-radius: 7px !important;
+}
+[data-semantic-key="settings"] > [data-surface-role="dialog-header"]:has(> [data-semantic-key="draft-notice"]) {
+  flex-wrap: wrap !important;
+}
+[data-semantic-key="settings"] > [data-surface-role="dialog-header"] > [data-semantic-key="draft-notice"] {
+  flex: 1 0 100% !important;
+  min-inline-size: 0 !important;
 }
 :is([data-semantic-key="settings"], [data-semantic-key="settings-title-editor"], [data-semantic-key="settings-configuration-editor"]) button:is([data-semantic-key="remove-value"],
   [data-semantic-key="remove-item"], [data-semantic-key="remove-cloud"], [data-semantic-key="restore-default"]) {

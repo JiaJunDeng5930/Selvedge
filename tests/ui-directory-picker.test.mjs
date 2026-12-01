@@ -150,7 +150,7 @@ test('a local worktree picker checks the visited directory before selecting a pr
   await environment.waitFor();
   await page.keyboard.press('Escape');
   await environment.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Start task', exact: true, disabled: false }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true, disabled: false }).waitFor();
   assert.equal(gitChecks, 4, 'The selected primary reuses its verified Git result');
 });
 

@@ -38,14 +38,24 @@ test('the voice help opens the same conversation and leaves the guidance availab
   const forward = help.getByRole('link', { name: '打开本机语音入口', exact: true });
   const { port } = new URL(running.address);
   assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/?restore-draft=1#conversation=${task_id}`);
-  await help.getByRole('link', { name: '打开 Selvedge 支持', exact: true }).waitFor();
+  const supportPopup = help.waitForEvent('popup');
+  await help.getByRole('link', { name: '在看板申请语音入口', exact: true }).click();
+  const support = await supportPopup;
+  const request = support.getByRole('dialog', { name: '新建卡片', exact: true });
+  await request.getByRole('textbox', { name: '标题', exact: true }).waitFor();
+  assert.equal(await request.getByRole('textbox', { name: '标题', exact: true }).inputValue(), '申请语音入口');
+  assert.equal(new URL(support.url()).origin, new URL(help.url()).origin);
+  await request.getByRole('button', { name: '创建卡片', exact: true }).click();
+  await support.getByRole('main').getByRole('article', { name: '申请语音入口', exact: true }).waitFor();
+  await support.close();
   assert.match(await help.locator('code').textContent(),
     new RegExp(`ssh -N -L 127\\.0\\.0\\.1:${port}:127\\.0\\.0\\.1:${port} `));
   const entry = help.waitForEvent('popup');
   await forward.click();
   const forwarded = await entry;
   await forwarded.getByRole('main').getByRole('heading', { name: task.title, exact: true }).waitFor();
-  const recovery = forwarded.getByRole('complementary', { name: '继续编辑原来的草稿', exact: true });
+  const recovery = forwarded.getByRole('main').locator('[data-composer-dock]')
+    .getByRole('complementary', { name: '继续编辑原来的草稿', exact: true });
   await recovery.waitFor();
   assert.ok(!forwarded.url().includes(text));
   await recovery.getByRole('button', { name: '关闭提示', exact: true }).click();
@@ -87,7 +97,7 @@ test('a draft waits for dictation with the menu closed and sends the completed t
   const main = page.getByRole('main');
   const draft = main.getByRole('combobox', { name: 'Task', exact: true });
   const tools = main.locator('details[data-voice-controls]');
-  const send = main.getByRole('button', { name: 'Start task', exact: true });
+  const send = main.getByRole('button', { name: '发送新对话', exact: true });
   await draft.fill('Draft before the recording.');
   await send.and(page.locator(':enabled')).waitFor();
   await tools.locator('summary').click();

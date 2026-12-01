@@ -30,17 +30,23 @@ const updateStatus = document.getElementById('selvedge-update-status');
 const documentRelease = document.querySelector('meta[name="selvedge-release"]')?.content;
 const initialConversation = /^#conversation=(0|[1-9][0-9]*)$/u.exec(location.hash)?.[1];
 const recoveryUrl = new URL(location.href);
-if (recoveryUrl.searchParams.get('restore-draft') === '1') {
-  const recovery = document.getElementById('voice-draft-recovery');
-  const dismissRecovery = () => { recovery.hidden = true; };
-  recovery.hidden = false;
-  recovery.querySelector('button').addEventListener('click', dismissRecovery, { once: true });
+let draftRecovery = recoveryUrl.searchParams.get('restore-draft') === '1'
+  ? document.getElementById('voice-draft-recovery') : null;
+let voiceSupportPending = recoveryUrl.searchParams.get('voice-support') === '1';
+if (draftRecovery) {
+  const dismissRecovery = () => {
+    draftRecovery.remove();
+    draftRecovery = null;
+    const url = new URL(location.href);
+    url.searchParams.delete('restore-draft');
+    history.replaceState(history.state, '', url);
+  };
+  draftRecovery.querySelector('button').addEventListener('click', dismissRecovery, { once: true });
   surface.addEventListener('paste', event => {
-    if (event.target.matches('textarea[data-semantic-key="message"]') && event.clipboardData?.getData('text/plain'))
+    if (draftRecovery && draftRecovery.parentElement === event.target.parentElement &&
+        event.target.matches('textarea') && event.clipboardData?.getData('text/plain'))
       dismissRecovery();
   });
-  recoveryUrl.searchParams.delete('restore-draft');
-  history.replaceState(history.state, '', recoveryUrl);
 }
 let conversationLinkPending = initialConversation !== undefined;
 const updateSessionKey = 'selvedge-update-session';
@@ -635,6 +641,15 @@ function present(mode) {
   if (pageChanged) {
     refreshPageLayout(previousResults, offset, regions?.route_changed);
     synchronizeWorkflowViewport();
+  }
+  if (!streamed && draftRecovery) {
+    const view = initialConversation === undefined
+      ? 'main:has(> [data-page-region="creation-introduction"])'
+      : `[data-view="main-task/${initialConversation}"]`;
+    const composer = surface.querySelector(`${view} [data-composer-dock]`);
+    if (composer) appendPhysicalChild(composer, draftRecovery);
+    else appendPhysicalChild(notices, draftRecovery);
+    draftRecovery.hidden = !composer;
   }
   const freshness = String(sourceFresh);
   const freshnessChanged = surface.dataset.sourcesFresh !== freshness;
@@ -1550,6 +1565,12 @@ async function authenticate(effect) {
         if (conversationLinkPending) {
           conversationLinkPending = false;
           dispatch({ type: 'open_conversation_link', task_id: new JsonNumber(initialConversation) });
+        } else if (voiceSupportPending) {
+          voiceSupportPending = false;
+          const url = new URL(location.href);
+          url.searchParams.delete('voice-support');
+          history.replaceState(history.state, '', url);
+          dispatch({ type: 'open_voice_support' });
         }
       },
       notice(value) {

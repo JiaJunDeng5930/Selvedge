@@ -39,6 +39,7 @@ Definition decode_runtime value:option Input.input:=
    task<-natural_field "task_id" value;;
    Some(Input.ReopenCollectionConversation(fst origin)task(snd origin))
  |"open_conversation_link"=>option_map Input.OpenConversationLink(natural_field "task_id" value)
+ |"open_voice_support"=>Some Input.OpenVoiceSupport
  |"browser_history_forward"=>task<-natural_field "task_id" value;;trigger<-string_field "trigger" value;;
    Some(Input.OpenHistoryResult task (natural_field "message_index" value) trigger)
  |"directories_completed"=>ticket<-natural_field "ticket" value;;outcome<-Services.decode_outcome(fun value=>Some value)value;;Some(Input.DirectoriesCompleted ticket outcome)

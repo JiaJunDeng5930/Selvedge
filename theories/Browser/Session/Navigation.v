@@ -494,6 +494,7 @@ Definition step snapshot input state:option result:=match input with
  |Input.SubmitHistorySearch after=>Some(submit_search after state)
  |Input.OpenHistoryResult task index trigger=>Some(open_history_result snapshot task index trigger state)
  |Input.ReturnToHistorySearch=>Some(return_to_history_search snapshot state)
+ |Input.FocusHistoryQuery target=>Some(changed state [Attend target])
  |Input.OpenCollectionConversation task trigger=>Some(open_collection_conversation snapshot task trigger state)
  |Input.ReturnToCollection=>Some(return_to_collection snapshot state)
  |Input.RestoreCollection source trigger=>Some(restore_collection snapshot source trigger state)

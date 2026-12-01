@@ -55,12 +55,12 @@ Inductive input :=
 | NavigationExpanded(value:bool) | TaskListVisible(value:bool)
 | WriteHistoryQuery(query:string) | ChooseHistoryScope(project:bool)(scope:option N)
 | SubmitHistorySearch(after:N) | OpenHistoryResult(task:N)(index:option N)(trigger:string)
-| ReturnToHistorySearch
+| ReturnToHistorySearch | FocusHistoryQuery(target:string)
 | OpenCollectionConversation(task:N)(trigger:string)
 | ReturnToCollection
 | RestoreCollection(source:route)(trigger:string)
 | ReopenCollectionConversation(source:route)(task:N)(trigger:string)
-| OpenConversationLink(task:N)
+| OpenConversationLink(task:N) | OpenVoiceSupport
 | ReadTimeline(task generation:N)(intent:State.reading_intent)
 | FollowLatest(task:N) | SetDisclosure(task group occurrence:N)(expanded:bool)
 | CardPlaced(id revision observed_at:N)(status:string)(before:option N)

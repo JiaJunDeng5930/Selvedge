@@ -292,7 +292,7 @@ Definition task_timeline_tail snapshot s view parent task :=
 Definition task_latest_action s task parent : list (node Input.input) :=
  if SessionNavigation.return_latest s task then
  [page_region parent Composition.LatestAction Composition.BodyPosition
-   [declared parent Roles.Button(secondary "latest" "Return to latest"(Input.FollowLatest task))]]
+   [declared parent Roles.Button(secondary "latest" "返回最新消息"(Input.FollowLatest task))]]
  else [].
 Definition task_timeline snapshot s view parent task :=
  let id:=task_id task in
@@ -409,6 +409,14 @@ Definition history_page snapshot s parent :=
     history_scope true(State.project_filter search)project_choices parent;
     history_scope false(State.work_filter search)work_choices parent;
     declared parent Roles.PrimaryButton submit]++reconnect);
+  region parent "history-query-summary" "" Roles.Section
+   (match page with
+    |None=>[]
+    |Some _=>[information parent "history-query-keyword" Information.Description
+       ("关键词 · "++State.keyword search);
+      declared parent Roles.Button(secondary "history-query-edit" "修改搜索条件"
+        (Input.FocusHistoryQuery(part parent "history/query")))]
+    end);
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
    (if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
     match page with

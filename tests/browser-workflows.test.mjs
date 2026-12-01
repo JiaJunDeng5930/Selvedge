@@ -9,7 +9,7 @@ import { taskIdle } from './support.mjs';
 async function submitTask(page) {
   const receipt = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const response = await receipt;
   assert.equal(response.status(), 200);
   const { reply } = await response.json();
@@ -21,7 +21,7 @@ async function projectTask(page) {
   await page.getByRole('navigation', { name: 'Task tree', exact: true })
     .getByRole('button', { name: 'Acceptance Project', exact: true }).click();
   await page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
-  await page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).waitFor();
 }
 
 async function projectWorkspaceFixture(t) {
@@ -180,7 +180,7 @@ test('Project task creation distinguishes restored workspace inheritance from an
   await project.getByText(root, { exact: true }).waitFor();
   await page.getByText('Use the Project acceptance instructions.', { exact: true }).waitFor();
   await page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
-  const start = page.getByRole('button', { name: 'Start task', exact: true });
+  const start = page.getByRole('button', { name: '发送新对话', exact: true });
   await start.waitFor();
   assert.equal(await start.isDisabled(), true, 'An empty Task remains a passive draft');
   assert.equal(await page.locator('button[data-logical-key="composer/workspace"]').isVisible(), true);
@@ -270,7 +270,7 @@ test('ordered image content and the active composer survive responsive navigatio
   const tasks = page.getByRole('button', { name: '打开对话列表', exact: true });
   await tasks.waitFor();
   const composerActions = [
-    page.getByLabel('Attach files', { exact: true }),
+    page.getByLabel('添加附件', { exact: true }),
     page.locator('summary[aria-label="Voice"]'),
     page.getByRole('button', { name: '发送', exact: true }),
   ];

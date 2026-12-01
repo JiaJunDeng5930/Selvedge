@@ -69,6 +69,52 @@ test('a card can select a workflow entrance as soon as an unpin is published', {
   await details.getByText(`${name} · start`, { exact: true }).waitFor();
 });
 
+test('closing a completed workflow returns focus to the same card in its new lane', { timeout: 60000 }, async t => {
+  const fixture = await browserFixture(t);
+  const { command, page, profile } = fixture;
+  const workflow = 'Close workflow at the finished card';
+  await command({ op: 'create_workflow', name: workflow,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'work', kind: 'task', profile, creation: 'once' },
+      { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'begin', source: 'start', target: 'work' },
+      { key: 'complete', source: 'work', target: 'finish' }] });
+  const title = 'Review the acceptance notes';
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  await board.getByRole('heading', { name: '卡片看板', exact: true }).waitFor();
+  await page.setViewportSize({ width: 640, height: 740 });
+  await board.getByRole('button', { name: '新建卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  await editor.getByRole('textbox', { name: '标题', exact: true }).fill(title);
+  await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  const card = board.getByRole('button', { name: `打开 ${title}`, exact: true });
+  await card.click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText('选择工作流入口', { exact: true }).click();
+  await details.getByRole('button', { name: `选择 ${workflow} · start`, exact: true }).click();
+  await details.getByRole('button', { name: '启动工作流实例', exact: true }).click();
+  const work = await requestFor(fixture, title);
+  await details.getByRole('button', { name: /^实例 #\d+ · 进行中$/ }).click();
+  const instance = page.getByRole('dialog', { name: /^实例 #\d+$/ });
+  await instance.waitFor();
+  fixture.finish(work.index, { text: 'Reviewed the acceptance notes.' });
+  await instance.getByText('已完成', { exact: true }).first().waitFor();
+  await instance.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await details.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await card.and(page.locator(':focus')).waitFor();
+  assert.equal(await card.evaluate(button => button.closest('[data-board-stage]').dataset.boardStage), 'done');
+  await board.getByRole('status').filter({ hasText: /工作流已完成，卡片当前位于「已完成」/ }).waitFor();
+  await card.click();
+  await details.getByRole('button', { name: '归档卡片', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const archive = board.getByRole('status').filter({ hasText: `「${title}」已归档。` });
+  await archive.waitFor();
+  assert.doesNotMatch(await archive.textContent(), /当前筛选未显示/);
+  await board.getByRole('button', { name: '查看归档卡片', exact: true }).click();
+  await page.getByRole('dialog', { name: '归档卡片', exact: true }).getByText(title, { exact: true }).waitFor();
+});
+
 test('a ticket waits for every exit, with a fresh reviewer and a reused implementer', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { command, page, profile } = fixture;

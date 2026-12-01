@@ -568,21 +568,23 @@ Definition catalog_status parent services :=
  | Failed _ _ reason => [information parent "load-error" Information.Status reason; load "重新加载设置"]
  | Loaded _ _ _ => []
  end.
-Definition draft_notice parent section view :=
- match Configuration.current_draft view with
- | Some draft =>
-   let path := Configuration.draft_path draft in
-   let owner := section_for path in
-   if (Configuration.has_unsaved_work view || Configuration.pending view) && negb (same_section section owner) then
-     let id := part parent "draft-notice" in
-     [named_region parent "draft-notice" ""
-       (if Configuration.pending view then
-         [note id "description" ("正在保存「" ++ fst (copy path) ++ "」，请稍候。")]
-        else [note id "description" ("「" ++ fst (copy path) ++ "」有未保存的修改。");
-          button id "return-to-edit" "返回编辑" true (Services.SelectSettingsSection owner);
-          button id "discard-other-draft" "丢弃未保存的修改" true Services.CancelConfigurationEdit])]
-   else []
- | None => []
+Definition draft_notice parent services :=
+ let view := service_configuration services in
+ match Services.requested_settings_section services with
+ |Some target =>
+   let id := part parent "draft-notice" in
+   let saving := Configuration.pending view in
+   let dirty := Configuration.has_unsaved_work view in
+   let destination := "「" ++ section_label target ++ "」" in
+   let message := if saving then "正在保存。保存结束后可以前往" ++ destination ++ "。"
+     else if dirty then "有未保存的修改。前往" ++ destination ++ "将丢弃这些修改。"
+     else "可以前往" ++ destination ++ "。" in
+   [named_region parent "draft-notice" ""
+     [information id "description" Information.Status message;
+      button id "keep-editing" "留在当前设置" true Services.KeepEditingSettings;
+      button id "discard-and-switch" (if dirty then "丢弃修改并切换" else "切换设置") (negb saving)
+        Services.DiscardSettingsAndSwitch]]
+ |None => []
  end.
 
 Definition navigation parent current : list (node Input.input) :=
@@ -641,10 +643,9 @@ Definition archived_conversations snapshot parent services :=
  end.
 
 Definition content snapshot root parent section services speech :=
- let view := service_configuration services in
  let id := part parent ("settings-content/" ++ settings_section_name section) in
  let design := section_design section in
- let status := (catalog_status id services ++ draft_notice id section view)%list in
+ let status := catalog_status id services in
  let header := page_heading id services section in
  (* The primary collection shares the page heading and its controls. *)
  let body := match section, primary_group design, section_groups design with
@@ -672,11 +673,11 @@ Definition view snapshot s :=
       (LayerRegion (LayerBehavior ModalDialog false (State.generation (State.navigation_state s))
         (part root "close") (Services.settings_focus_target trigger) "/main" trigger
         (Input.ServiceInput Services.CloseSettings) true true))
-      [dialog_header root
-         [named_region root "settings-identity" ""
+       [dialog_header root
+         ([named_region root "settings-identity" ""
            [declared root Roles.Button (secondary "close" "关闭设置" (Input.ServiceInput Services.CloseSettings));
             title root Navigation.settings_label];
-          compact_navigation root section];
+          compact_navigation root section] ++ draft_notice root services);
        dialog_body root (navigation body section ++ [content snapshot root body section services (State.speech_state s)])]]
  end.
 

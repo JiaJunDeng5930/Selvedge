@@ -28,12 +28,12 @@ async function editorFixture(t) {
 test('a disconnect guards both a new draft and an already open confirmation', { timeout: 60000 }, async t => {
   const fixture = await editorFixture(t);
   const { page, running } = fixture;
-  const submit = page.getByRole('button', { name: 'Start task', exact: true });
+  const submit = page.getByRole('button', { name: '发送新对话', exact: true });
   await submit.waitFor();
   const draft = page.getByRole('combobox', { name: 'Task', exact: true });
   const text = 'Keep this draft while the service is disconnected.';
   await draft.fill(text);
-  await page.getByRole('button', { name: 'Start task', exact: true, disabled: false }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true, disabled: false }).waitFor();
   await draft.focus();
   const editor = await draft.elementHandle();
   const position = await draft.boundingBox();
@@ -46,7 +46,7 @@ test('a disconnect guards both a new draft and an already open confirmation', { 
     if (request.url().endsWith('/api/browser/command') && request.method() === 'POST') commands++;
   });
   running.disconnect();
-  await page.getByRole('button', { name: 'Start task', exact: true, disabled: true }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true, disabled: true }).waitFor();
   assert.equal(commands, 0, 'The disabled Submit control must not dispatch a command');
   const notice = page.getByRole('region', { name: '服务连接', exact: true });
   await notice.getByText('无法连接到 Selvedge，正在自动重试。', { exact: true }).waitFor();

@@ -165,6 +165,10 @@ dialog[data-semantic-key="task-navigation"] [data-workspace-sidebar] {
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] {
   justify-content: space-between !important;
 }
+dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="collection"] {
+  mask-image: linear-gradient(to bottom, transparent, black .45rem);
+  padding-block-start: .45rem !important;
+}
 
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] h2 {
   margin: 0;
@@ -260,6 +264,20 @@ dialog[data-semantic-key="work-overview"] {
     border-block-start: 1px solid var(--selvedge-border) !important;
     border-start-start-radius: 0 !important;
     border-start-end-radius: 0 !important;
+  }
+}
+[data-workspace-sidebar] [data-surface-role="compact-work-scope"],
+dialog[data-semantic-key="work-overview"] [data-semantic-key="work-choice"] {
+  block-size: auto !important;
+  padding-block: .25rem !important;
+  & :is([data-overflow-label], [data-single-line-content]) {
+    inline-size: auto !important;
+    overflow: visible !important;
+    overflow-wrap: anywhere;
+    white-space: normal !important;
+    mask-image: none !important;
+    animation: none !important;
+    text-align: start;
   }
 }
 

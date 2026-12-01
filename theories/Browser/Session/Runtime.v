@@ -218,13 +218,20 @@ Definition decode_stream_observation namespace source:=
 Definition apply_stream_observation event state:=match event with
  |Some event=>let '(streams,_) :=Streams.step Streams.browser_configuration event(SS.stream_state state)in Authoring.keep(SS.with_streams streams state)
  |None=>Authoring.fail state "The stream observation is not valid."end.
-Definition core namespace snapshot lagged input state:Authoring.result:=match input with
-|Input.NewCard stage trigger=>let owner:=Identity.Card None in
+Definition open_new_card snapshot title stage trigger state :=
+ let owner:=Identity.Card None in
  let discarded:=Authoring.discard_editor owner state in
  let state:=Authoring.result_state discarded in
- let draft:=Draft.Draft(SS.next_layer state)(Draft.new_card (Identity.BoardCard None) "" stage None)Draft.Editing "" None in
+ let draft:=Draft.Draft(SS.next_layer state)(Draft.new_card (Identity.BoardCard None) title stage None)Draft.Editing "" None in
  Authoring.append discarded(Authoring.adopt_navigation snapshot
-   (Navigation.edit_object snapshot owner trigger(SS.save_draft draft state)))
+   (Navigation.edit_object snapshot owner trigger(SS.save_draft draft state))).
+Definition core namespace snapshot lagged input state:Authoring.result:=match input with
+|Input.NewCard stage trigger=>open_new_card snapshot "" stage trigger state
+|Input.OpenVoiceSupport=>
+ let visited:=Navigation.visit snapshot NavigationIdentity.Board state in
+ let current:=Authoring.result_state (Authoring.adopt_navigation snapshot visited) in
+ open_new_card snapshot "申请语音入口" Selvedge.Features.Domain.Backlog
+   (NavigationIdentity.key_part "/main" "card/new") current
 |Input.BeginTask project=>begin_task snapshot project state
 |Input.BeginVoiceNew owner=>begin_new_voice snapshot owner state
 |Input.SpeechInput(Speech.TaskCreated ticket task)=>voice_created snapshot ticket task state
@@ -271,7 +278,7 @@ Definition retire_namespace namespace state:=
  if String.eqb namespace(DocumentState.retention_namespace(SS.document_retention state))then Authoring.keep state else
  let previous:=SS.service_state state in
  let services:=Services.Services(Services.connection previous)(Services.settings_return previous)(Services.settings_section previous)
-   (Services.theme previous)(Services.next_ticket previous)
+   None(Services.theme previous)(Services.next_ticket previous)
    [] Resource.Dormant Resource.Dormant ""(Services.model_preference previous)(Services.storage_problem previous)
    [] Resource.Dormant Resource.Dormant [] Configuration.initial "" in
  let stopped:=Speech.speech_step Speech.Cancel(SS.speech_state state)in

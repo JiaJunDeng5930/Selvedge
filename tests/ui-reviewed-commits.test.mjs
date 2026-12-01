@@ -144,7 +144,7 @@ test('conversation and board controls distinguish same-name configurations and e
   await page.keyboard.press('Escape');
   await picker.waitFor({ state: 'hidden' });
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Run the ordinary reviewed task.');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const ordinary = await observed(() => requests.find(request => JSON.stringify(request.input).includes('Run the ordinary reviewed task.')),
     'The ordinary Task must reach the actual provider HTTP boundary');
   assert.equal(ordinary.model, 'image-fixture');

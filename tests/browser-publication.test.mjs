@@ -191,7 +191,7 @@ test('a stale browser confirms creation while synchronization waits and opens th
   page.on('request', request => { if (creates(request)) submissions++; });
   const response = page.waitForResponse(response => creates(response.request()));
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill(prompt);
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const receipt = await (await response).text();
   const { reply } = JSON.parse(receipt);
   assert.equal(reply.ok, true, receipt);
