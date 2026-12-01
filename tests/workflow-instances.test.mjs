@@ -330,18 +330,28 @@ test('large-type workflow views share a readable name and expose history without
     }
     await main.getByRole('button', { name: '节点与连线', exact: true }).click();
     await requireWholeName(names[1]);
-    for (const action of ['编辑工作流', '启动工作流', '运行记录', '归档工作流']) {
-      assert.ok(await main.getByRole('button', { name: action, exact: true }).evaluate(button => {
-        const toolbar = button.closest('[data-workflow-actions]').getBoundingClientRect();
-        const rect = button.getBoundingClientRect();
-        const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-        return rect.left >= toolbar.left - 1 && rect.right <= toolbar.right + 1 && button.contains(target);
-      }), action);
+    const actions = main.getByRole('button', { name: '工作流操作', exact: true });
+    if (width === 420) {
+      await actions.waitFor();
+      await main.getByRole('button', { name: '编辑工作流', exact: true }).waitFor({ state: 'hidden' });
+      const firstNode = main.locator('[data-workflow-selected] [data-semantic-key="workflow-relationship"]').first();
+      assert.ok((await firstNode.boundingBox()).y < 500, 'The node list begins in the first screen');
     }
-    await main.getByRole('button', { name: '运行记录', exact: true }).click();
+    const openHistory = main.getByRole('button', { name: '运行记录', exact: true });
+    assert.ok(await openHistory.evaluate(button => {
+      const toolbar = button.closest('[data-workflow-actions]').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return rect.left >= toolbar.left - 1 && rect.right <= toolbar.right + 1 && button.contains(target);
+    }));
+    await openHistory.click();
     const history = page.getByRole('dialog', { name: '运行记录', exact: true });
     await history.waitFor();
     await history.getByRole('button', { name: '关闭面板', exact: true }).click();
+    if (width === 420) await actions.click();
+    for (const action of ['编辑工作流', '启动工作流', '归档工作流'])
+      await main.getByRole('button', { name: action, exact: true }).waitFor();
+    if (width === 420) await actions.click();
     await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
   }
 });

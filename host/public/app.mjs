@@ -1076,6 +1076,22 @@ function codeStep(entry, input) {
   renderCode(entry, browser('code_step', { state: entry.state, input }));
 }
 
+function alignDraftLines(event) {
+  const input = event.target;
+  if (event.isComposing || !(input instanceof HTMLTextAreaElement) ||
+      !input.matches('[data-composer-dock] > textarea')) return;
+  requestAnimationFrame(() => {
+    if (!input.isConnected || input.scrollHeight <= input.clientHeight) return;
+    const style = getComputedStyle(input);
+    if (style.getPropertyValue('--align-draft-lines').trim() !== '1') return;
+    const line = parseFloat(style.lineHeight);
+    const position = Math.min(input.scrollHeight - input.clientHeight, Math.round(input.scrollTop / line) * line);
+    if (Math.abs(position - input.scrollTop) > 1) input.scrollTop = position;
+  });
+}
+for (const event of ['input', 'keyup', 'compositionend', 'scrollend'])
+  surface.addEventListener(event, alignDraftLines, true);
+
 const readingKey = node => node.dataset.taskId;
 const readingTop = node => node.getBoundingClientRect().top + node.clientTop;
 const atReadingBottom = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1;

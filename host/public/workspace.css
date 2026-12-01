@@ -85,10 +85,22 @@ main:has(> :is([data-page-region="project-entries"], [data-page-region="project-
   [data-page-region="project-entries"] [data-navigation-owner] {
     display: grid !important;
     grid-template-columns: auto minmax(0, 1fr);
+    column-gap: .25rem !important;
+    row-gap: 0 !important;
+    padding-block: .125rem;
+    border-block-end: 1px solid var(--selvedge-border);
+    & > [data-navigation-slot="title"] {
+      & :is([data-overflow-label], [data-single-line-content]) { word-break: keep-all; }
+    }
     & > [data-navigation-slot="auxiliary"] {
       grid-column: 2;
       inline-size: auto !important;
-      justify-self: end;
+      justify-self: start;
+      gap: .125rem !important;
+      & > button {
+        inline-size: max(44px, 1.5rem) !important;
+        min-block-size: max(44px, 1.5rem) !important;
+      }
     }
   }
 }
@@ -467,7 +479,7 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
     & > [data-board-group="secondary-actions"] { margin-inline-start: 0; }
     & > [data-board-group="view-choices"] {
       display: flex !important;
-      flex: 0 1 min(10rem, 100%) !important;
+      flex: 0 1 min(11rem, 100%) !important;
       flex-wrap: nowrap !important;
       & > :is([data-semantic-key="board/view"], [data-semantic-key="board/working"]) {
         display: none !important;
@@ -477,7 +489,11 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
         flex: 1 !important;
         min-inline-size: 0 !important;
         & > span { display: none !important; }
-        & > select { inline-size: 100% !important; min-inline-size: 0 !important; }
+        & > select {
+          inline-size: 100% !important;
+          min-inline-size: 0 !important;
+          white-space: nowrap !important;
+        }
       }
     }
   }
@@ -1020,6 +1036,43 @@ dialog[data-semantic-key="card-details"] {
 }
 [data-workflow-actions] button {
   min-block-size: max(36px, 2.25rem) !important;
+}
+[data-workflow-zoom="reading-actions"] { display: none; }
+@container workspace-browse (inline-size < 16rem) {
+  [data-semantic-key="workspace-browse-heading"]:has(+ [data-page-region="task-graph-entries"]
+    [data-workflow-reading]:not([data-workflow-reading-actions])) > [data-page-region="collection-actions"] {
+    display: none !important;
+  }
+  [data-workflow-reading] [data-workflow-actions] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-inline: .25rem;
+    & > [data-workflow-zoom="reading-actions"] {
+      display: inline-flex;
+      align-items: center;
+      padding-inline: .45em;
+      border: 1px solid var(--selvedge-border);
+      border-radius: .375rem;
+      background: var(--selvedge-surface);
+      color: var(--selvedge-text);
+      font: inherit;
+      white-space: nowrap;
+      cursor: pointer;
+      &:hover, &[aria-expanded="true"] { background: var(--selvedge-hover); }
+    }
+    & > [data-semantic-key="workflow-actions"] {
+      flex: 1 1 auto !important;
+      min-inline-size: 0 !important;
+      inline-size: auto !important;
+    }
+  }
+  [data-workflow-reading]:not([data-workflow-reading-actions]) [data-workflow-actions]
+    [data-semantic-key^="workflow/"] > button:not([data-semantic-key="workflow-history"]) {
+    display: none !important;
+  }
+  [data-workflow-reading][data-workflow-reading-actions] [data-workflow-actions]
+    > [data-semantic-key="workflow-actions"] { flex-basis: 100% !important; }
 }
 [data-semantic-key="workflow-relationships"],
 [data-workflow-zoom="diagram"],

@@ -1452,7 +1452,8 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
         control "actions" "操作" "显示工作流操作";
         control "list" "节点与连线" "节点与连线";
         control "diagram" "画布" "返回工作流画布"];
-     DOM.Element (key++"/actions")%string "div" [("data-workflow-actions","")] [] [] empty toolbars;
+     DOM.Element (key++"/actions")%string "div" [("data-workflow-actions","")] [] [] empty
+       (control "reading-actions" "工作流操作" "工作流操作" :: toolbars);
      node_name_panel (key++"/node-name")%string [("data-workflow-node-detail","")];
      DOM.Element canvas "div" [("data-workflow-canvas","");("role","region");("aria-label",label);("tabindex","0")]
        [] [] empty [DOM.Element (canvas++"/plane")%string "div" [("data-workflow-plane","")] [] [] empty
@@ -1477,6 +1478,13 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");
       DOM.Element (key++"/controls")%string "div" [("data-voice-controls-body","")]
        (styles++[("flex-wrap","wrap");("block-size","auto")]) [] empty children]
+  else if String.eqb(S.semantic_key value)"composer/accessories" then
+   element (role_tag role) [] [] empty
+    (children ++ [DOM.Element (key++"/draft-size")%string "label" [("data-draft-expansion","")] [] [] empty
+     [DOM.Element (key++"/draft-size/input")%string "input"
+       [("type","checkbox");("role","switch");("aria-label","展开草稿")] [] [] empty [];
+      DOM.Element (key++"/draft-size/expand")%string "span" [("aria-hidden","true")] [] [] empty [DOM.Text "展开草稿"];
+      DOM.Element (key++"/draft-size/contract")%string "span" [("aria-hidden","true")] [] [] empty [DOM.Text "收起草稿"]]])%list
   else element (if String.eqb(S.semantic_key value)"choice-consequences" then "span" else role_tag role)
    [] [] empty children
  |S.ActivityRow _|S.WorkspaceMember _ _ _

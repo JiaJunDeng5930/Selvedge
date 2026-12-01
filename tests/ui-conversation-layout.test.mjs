@@ -31,14 +31,42 @@ test('a large-type reply leaves space for the source message and keeps its contr
   await page.setViewportSize({ width: 420, height: 720 });
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   const composer = page.getByRole('combobox', { name: 'Message', exact: true });
-  const reply = '收到。我会先核对发布前清单，再补一句需要组里确认的事项。';
+  const reply = '我会先确认发布前清单中的消息权限，再写下一句后续处理和需要同事确认的事项。';
   await composer.fill(reply);
   assert.equal(await composer.inputValue(), reply);
-  assert.ok(await composer.evaluate(input => {
+  const compactHeight = await composer.evaluate(input => {
     const dock = input.closest('[data-composer-dock]').getBoundingClientRect();
     const reader = input.closest('main').querySelector('[data-reading-root]').getBoundingClientRect();
-    return reader.height >= dock.height + 100;
-  }));
+    const style = getComputedStyle(input);
+    const lines = (input.clientHeight - parseFloat(style.paddingBlockStart)
+      - parseFloat(style.paddingBlockEnd)) / parseFloat(style.lineHeight);
+    return { height: input.clientHeight, reader: reader.height, dock: dock.height, lines };
+  });
+  assert.ok(compactHeight.reader > compactHeight.dock);
+  assert.ok(Math.abs(compactHeight.lines - 2) < 0.06, 'The compact draft displays two complete lines');
+  const composerId = await composer.getAttribute('id');
+  await page.waitForFunction(id => {
+    const input = document.getElementById(id);
+    const lineHeight = parseFloat(getComputedStyle(input).lineHeight);
+    return input.scrollTop > 0 && Math.abs(input.scrollTop / lineHeight - Math.round(input.scrollTop / lineHeight)) < 0.04;
+  }, composerId);
+  for (let line = 0; line < 5; line++) await composer.press('ArrowUp');
+  await page.waitForFunction(id => document.getElementById(id).scrollTop <= 1, composerId);
+  const tools = page.locator('[data-semantic-key="composer/tools"]');
+  for (const identity of ['permissions', 'model', 'delivery']) {
+    const value = tools.locator(`[data-semantic-key="composer/${identity}"] [data-summary-role="principal"]`);
+    await value.waitFor();
+    assert.ok(await value.evaluate(label => label.scrollWidth <= label.clientWidth + 1));
+  }
+  await tools.getByText('正常发送', { exact: true }).waitFor();
+  await page.getByText('展开草稿', { exact: true }).click();
+  const expand = page.getByRole('switch', { name: '展开草稿', exact: true });
+  assert.equal(await expand.isChecked(), true);
+  assert.ok(await composer.evaluate(input => input.clientHeight > 170 && input.scrollHeight <= input.clientHeight + 1));
+  assert.equal(await composer.inputValue(), reply);
+  await page.getByText('收起草稿', { exact: true }).click();
+  assert.equal(await expand.isChecked(), false);
+  assert.equal(await composer.evaluate(input => input.clientHeight), compactHeight.height);
   const send = page.getByRole('button', { name: '发送', exact: true });
   assert.ok(await send.evaluate(button => {
     const rect = button.getBoundingClientRect();
