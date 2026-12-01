@@ -17,12 +17,16 @@ async function assertConversationActivity(card, caption) {
   assert.ok(statusId && (await action.getAttribute('aria-describedby'))?.split(/\s+/).includes(statusId));
 }
 
-test('the large-type board opens views and filters without scrolling the toolbar sideways', async t => {
-  const { page, command } = await browserFixture(t);
+test('the large-type touch board shows the full query and opens views and filters', async t => {
+  const { browser, running, command } = await browserFixture(t);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch: true, isMobile: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
   const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
   const query = '发布前检查';
   const title = `${query}清单`;
   await command({ op: 'create_card', title, task_id, priority: 'urgent' });
+  await page.goto(running.url);
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   const board = page.getByRole('main');
   await board.getByRole('heading', { name: '卡片看板', exact: true }).waitFor();

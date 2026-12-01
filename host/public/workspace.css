@@ -607,6 +607,14 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
     }
   }
 }
+@media (pointer: coarse) and (min-height: 481px) {
+  @container workspace-browse (inline-size < 27rem) {
+    #surface [data-page-region="board-controls"]
+      :is(input[data-semantic-key="board-search"], select[data-semantic-key="board-view-picker"], select[data-board-stage-jump]) {
+      font-size: max(16px, .75rem) !important;
+    }
+  }
+}
 [data-semantic-key="board/working-empty"] {
   flex: none;
   align-self: flex-start;
