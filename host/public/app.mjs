@@ -486,6 +486,11 @@ function dispatch(input) {
     namespace: publication.namespace, now: BigInt(Math.floor(Date.now() / 1000)),
     displayed_generation: publication.displayed_generation, native_displayed_generation: publication.native_displayed_generation,
     semantic_lagged: publicationEvent('semantic_pending') });
+  const collection = decision.effects.find(effect => effect.type === 'push_collection_conversation');
+  const position = collection ? {
+    page: surface.querySelector('[data-measure-region="main"] > main')?.scrollTop ?? 0,
+    board: boardTrack?.scrollLeft ?? 0,
+  } : undefined;
   state = decision.state;
   const retainedFiles = new Set(decision.file_handles);
   for (const handle of files.keys()) if (!retainedFiles.has(handle)) files.delete(handle);
@@ -505,7 +510,7 @@ function dispatch(input) {
   if (decision.publication_event !== 'keep')
     render(decision.native_stream ? 'stream' : 'region');
   synchronizeConversationHistory(decision.visible_history_tasks);
-  for (const effect of decision.effects) execute(effect).catch(fatal);
+  for (const effect of decision.effects) execute(effect, effect === collection ? position : undefined).catch(fatal);
   return decision;
 }
 function retryFocus() {
@@ -1794,7 +1799,7 @@ function configurationReply(reply) {
   if (reply?.ok !== true) throw new Error(reply?.error?.message ?? 'Configuration request failed');
   return reply.result;
 }
-async function execute(effect) {
+async function execute(effect, collectionPosition) {
   const namespace = publication.namespace;
   const current = () => publication.namespace === namespace;
   const emit = input => { if (current()) dispatch(input); };
@@ -1895,12 +1900,25 @@ async function execute(effect) {
       const entry = { selvedgeSearchResult: { namespace, task_id: effect.task_id,
         message_index: effect.message_index, trigger: effect.trigger } };
       if (history.state?.selvedgeSearchResult?.namespace !== namespace) {
+        history.replaceState(null, '');
         history.pushState(entry, '');
       } else history.replaceState(entry, '');
       return;
     }
     case 'leave_history_result': {
       if (history.state?.selvedgeSearchResult?.namespace === namespace) history.back();
+      return;
+    }
+    case 'push_collection_conversation': {
+      const payload = stringifyJson({ route: effect.route, task_id: effect.task_id, trigger: effect.trigger });
+      const current = history.state?.selvedgeCollectionConversation;
+      if (current?.namespace === namespace && current.payload === payload) return;
+      history.replaceState({ selvedgeCollectionSource: { namespace, payload, position: collectionPosition } }, '');
+      history.pushState({ selvedgeCollectionConversation: { namespace, payload } }, '');
+      return;
+    }
+    case 'leave_collection_conversation': {
+      if (history.state?.selvedgeCollectionConversation?.namespace === namespace) history.back();
       return;
     }
     case 'follow_latest': {
@@ -2010,6 +2028,21 @@ function selectionChanged() {
 document.addEventListener('selectionchange', selectionChanged);
 
 window.addEventListener('popstate', event => {
+  const source = event.state?.selvedgeCollectionSource;
+  if (source?.namespace === publication.namespace) {
+    const origin = parseJson(source.payload);
+    const restored = dispatch({ ...origin, type: 'browser_collection_back' });
+    if (restored?.handled && restored.error === null) {
+      surface.querySelector('[data-measure-region="main"] > main')?.scrollTo(0, source.position.page);
+      boardTrack?.scrollTo({ left: source.position.board, behavior: 'instant' });
+    }
+    return;
+  }
+  const conversation = event.state?.selvedgeCollectionConversation;
+  if (conversation?.namespace === publication.namespace) {
+    dispatch({ ...parseJson(conversation.payload), type: 'browser_collection_forward' });
+    return;
+  }
   const result = event.state?.selvedgeSearchResult;
   if (result?.namespace === publication.namespace) dispatch({ ...result, type: 'browser_history_forward' });
   else dispatch({ type: 'browser_history_back' });

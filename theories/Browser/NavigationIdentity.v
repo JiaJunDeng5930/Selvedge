@@ -50,6 +50,8 @@ Definition decode_navigation_panel name := match name with "global" => Some Glob
 Inductive route := Start | GraphConversation (work : option N) (trigger : string)
 | Conversation (task : N) | Projects | ProjectHome (id:N)
 | Board | Graphs | HistorySearch | SharedUI (work:N) (task:option N).
+Definition collection_source source :=
+ match source with ProjectHome _ | Board => true | _ => false end.
 Definition encode_route r :=
   let pair name id := JObject [("kind",JString name);("id",optional_id id)] in
   match r with

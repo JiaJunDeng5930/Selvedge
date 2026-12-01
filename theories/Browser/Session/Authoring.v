@@ -332,6 +332,9 @@ Definition adopt_navigation snapshot decision:=
    [("task_id",number task);("message_index",match index with Some id=>number id|None=>JNull end);
     ("trigger",JString trigger)]]
  |Navigation.LeaveHistoryResult=>changed state[emit "leave_history_result"[]]
+ |Navigation.PushCollectionConversation source task trigger=>changed state[emit "push_collection_conversation"
+   [("route",encode_route source);("task_id",number task);("trigger",JString trigger)]]
+ |Navigation.LeaveCollectionConversation=>changed state[emit "leave_collection_conversation"[]]
  |Navigation.FollowTaskLatest task=>match find(fun view=>N.eqb task(NavigationIdentity.task_view_task view))(Navigation.visible_task_views state)with
    |Some view=>changed state[emit "follow_latest"[("key",JString(NavigationIdentity.task_view_key view "timeline"))]]|None=>keep state end
  |Navigation.LocateHistoryMessage task index query=>locate_history_message snapshot task index query state end))

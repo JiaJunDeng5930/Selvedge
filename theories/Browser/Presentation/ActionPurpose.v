@@ -51,6 +51,7 @@ Definition describe snapshot state input:P.purpose:=match input with
 |Input.BeginGraphConversation=>P.CreateItem|Input.ReturnToGraphSetup=>P.NamedAction
 |Input.OpenEditor owner trigger=>P.DialogTrigger(editor_purpose owner)(panel_open trigger state)
 |Input.Navigate route=>P.NavigateTo(route_symbol route)
+|Input.OpenCollectionConversation task _=>P.NavigateTo(route_symbol(Conversation task))
 |Input.OpenObjectActions subject _=>P.MoreActions(match State.layers(State.navigation_state state)with
  |layer::_=>match State.layer_panel layer with State.ObjectActionsPanel actual=>if Identity.object_subject_eq_dec subject actual then true else false|_=>false end|[]=>false end)
 |Input.MenuAction subject key trigger=>match ObjectActions.resolve snapshot state subject key with
@@ -97,6 +98,7 @@ Definition describe snapshot state input:P.purpose:=match input with
 |Input.TaskListVisible _=>P.ToggleNavigation(State.desktop_task_list_visible(State.navigation_state state))
 |Input.ToggleProjectGroup project=>P.ProjectDisclosure project
 |Input.ReturnToHistorySearch=>P.ActivityBack
+|Input.ReturnToCollection=>P.NavigateTo "chevron-left"
 |Input.FollowLatest _=>P.Latest
 |Input.CopyPath _=>P.CopyPath
 |Input.RemoveAttachment _ _|Input.ActivityWorkspaceChange _ (Input.RemoveDirectory _)=>P.RemoveValue

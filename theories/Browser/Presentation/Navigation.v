@@ -77,7 +77,8 @@ Definition task_status_actions task notice :=
   |NoticePaused=>"已暂停"|NoticeWaiting=>"等待审批"|NoticeStopped=>"已停止"
   |NoticeFailure=>"执行出错"|NoticeRunning=>"运行中"|NoticeArchived=>"已归档" end in
  status ++ " · " ++ String.concat "、" (ObjectActions.task_status_labels task).
-Definition task_row current key (task:Read.task) (disclosure:option bool) : node Input.input :=
+Definition navigate_task task (_:string) := Input.Navigate(Conversation task).
+Definition task_row_with open_task current key (task:Read.task) (disclosure:option bool) : node Input.input :=
  let id:=task_id task in
  let selected:=task_selected current task in
  let toggle:=match disclosure with None=>[]|Some expanded=>
@@ -88,27 +89,29 @@ Definition task_row current key (task:Read.task) (disclosure:option bool) : node
  Node key "task-entry" (task_title task) Roles.Section
   (TaskRow id(task_status task)notice selected)
   (toggle ++ [declared key(Roles.NavigationEntry selected)
-     (secondary "open"(task_title task)(Input.Navigate(Conversation id)))] ++
+     (secondary "open"(task_title task)(open_task id(part key "open")))] ++
    match notice with
    |None=>[]
    |Some status=>[declared key Roles.Button
       (secondary task_status_action_key (task_status_actions task status)
         (Input.OpenObjectActions(TaskActions id)(part key task_status_action_key)))]
    end)%list.
+Definition task_row := task_row_with navigate_task.
 Definition with_task_branches (header:node Input.input) branches : node Input.input :=
  let 'Node key semantic label role meaning controls:=header in
  Node key semantic label role meaning (controls ++ branches)%list.
-Fixpoint task_entry_tree current collapsed parent (tree:task_tree) : node Input.input :=
+Fixpoint task_entry_tree_with open_task current collapsed parent (tree:task_tree) : node Input.input :=
  let 'TaskTree task children:=tree in
  let id:=task_id task in
  let key:=part parent("task/"++show_natural id)in
  let expanded:=negb(existsb(N.eqb id)collapsed)in
  let disclosure:=match children with []=>None|_=>Some expanded end in
- with_task_branches (task_row current key task disclosure)
+ with_task_branches (task_row_with open_task current key task disclosure)
    (match disclosure with
     |Some true=>[Node(part key "children")"task-children" "Subtasks" Roles.NavigationCollection
-      (TaskChildren id)(List.rev (map(task_entry_tree current collapsed key) children))]
+      (TaskChildren id)(List.rev (map(task_entry_tree_with open_task current collapsed key) children))]
     |_=>[]end).
+Definition task_entry_tree := task_entry_tree_with navigate_task.
 
 Record task_row_projection := TaskRowProjection {
   previous_row_controls : list (node Input.input);

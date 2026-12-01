@@ -145,12 +145,22 @@ test('narrow board search brings a matching card into view again after opening i
   }, title);
   await search.fill(title);
   await assertCardInView();
-  await page.getByRole('article', { name: title, exact: true })
-    .getByRole('button', { name: '打开对话', exact: true }).click();
-  await page.locator(`main[data-view="main-task/${task_id}"], main [data-view="main-task/${task_id}"]`).waitFor();
-  await visitBoard();
-  assert.equal(await search.inputValue(), title);
-  await assertCardInView();
+  const open = page.getByRole('article', { name: title, exact: true })
+    .getByRole('button', { name: '打开对话', exact: true });
+  await open.click();
+  const reader = page.locator(`main[data-view="main-task/${task_id}"], main [data-view="main-task/${task_id}"]`);
+  await reader.waitFor();
+  await page.goBack();
+  const verifyReturn = async () => {
+    await open.and(page.locator(':focus')).waitFor();
+    assert.equal(await search.inputValue(), title);
+    await assertCardInView();
+  };
+  await verifyReturn();
+  await page.goForward();
+  await reader.waitFor();
+  await reader.getByRole('button', { name: '返回看板', exact: true }).click();
+  await verifyReturn();
 });
 
 test('enabling board automation includes existing eligible cards and disabling preserves active conversations', async t => {

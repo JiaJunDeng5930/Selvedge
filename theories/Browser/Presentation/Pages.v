@@ -247,17 +247,24 @@ Definition fork_history_control view :=
   [declared parent Roles.Button(Control key (ObjectActions.action_label action) Secondary
     (Input.OpenEditor owner(part parent key))(approval_availability action))]
  |_=>[]end.
-Definition search_return_controls s view parent :=
- match view,State.search_return(SessionNavigation.search_state s)with
- |PrimaryTask _,Some _=>[declared parent Roles.Button
+Definition conversation_return_controls s view parent :=
+ match view with
+ |SideTask _=>[]
+ |PrimaryTask _=>match State.search_return(SessionNavigation.search_state s),
+    State.collection_return(State.navigation_state s) with
+  |Some _,_=>[declared parent Roles.Button
       (secondary "return-to-search" "返回搜索结果" Input.ReturnToHistorySearch)]
- |_,_=>[]end.
+  |None,Some(ProjectHome _,_)=>[declared parent Roles.Button
+      (secondary "return-to-collection" "返回项目" Input.ReturnToCollection)]
+  |None,Some(Board,_)=>[declared parent Roles.Button
+      (secondary "return-to-collection" "返回看板" Input.ReturnToCollection)]
+  |_,_=>[]end end.
 Definition task_title_region snapshot task parent : node Input.input :=
  page_region parent Composition.ConversationTitle Composition.HeadingPosition
    (title parent(task_title task)::worktree_feedback snapshot(task_id task)parent).
 Definition task_header snapshot s view parent task hide_details :=
  page_region parent Composition.ConversationHeader Composition.HeadingPosition
-   (search_return_controls s view parent ++
+   (conversation_return_controls s view parent ++
     [task_title_region snapshot task parent;task_actions_with_details snapshot s task parent hide_details]).
 Definition timeline_tail snapshot s view parent task has_history :=
  let context:=document_context snapshot s in
@@ -316,7 +323,7 @@ Definition conversation_page_with_details snapshot s view parent hide_details :=
    [region parent "conversation-unavailable" "" Roles.Section
      ([title parent "Conversation unavailable";
       information parent "conversation-unavailable-message" Information.Description "This task no longer exists."]++
-       search_return_controls s view parent)]]
+       conversation_return_controls s view parent)]]
  |Some task=>[Node(part parent "conversation")"conversation" ""Roles.Section(PageContext(Some view))
   (task_contents snapshot s view parent task hide_details)]end.
 Definition conversation_page snapshot s view parent := conversation_page_with_details snapshot s view parent false.

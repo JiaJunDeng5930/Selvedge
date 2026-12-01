@@ -55,7 +55,8 @@ Record navigation := Navigation {
   navigation_intent : navigation_visibility;
   desktop_task_list_visible : bool;
   generation : N;
-  layers : list layer
+  layers : list layer;
+  collection_return : option (route * string)
 }.
 Definition side_task n:=fold_right(fun layer rest=>match layer_panel layer with
 |SideConversationPanel task=>Some task|_=>rest end)None(layers n).
@@ -189,7 +190,7 @@ Definition pending_ticket_start card state :=
 Definition pending_search state:=existsb(fun pending=>match purpose pending with
  |SearchSubmission _ _ _ _=>true|_=>false end)(awaiting(authoring_state state)).
 Definition initial := State
-  (Navigation Start None [] AutomaticNavigation true 0 [])
+  (Navigation Start None [] AutomaticNavigation true 0 [] None)
   (Authoring [] 0 [] (Search "" None None None None None) [] [] false None)
   Services.initial Speech.initial [] [] Selvedge.Interaction.Interactive.State.initial
   BoardFilter.empty DocumentState.initial_retention [] [] None 0.

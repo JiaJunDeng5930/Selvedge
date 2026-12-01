@@ -55,7 +55,8 @@ Definition project_page snapshot s parent project :=
    (information parent "project/conversations" Information.GroupTitle "项目中的对话" ::
     match option_map current_tasks (Projection.project_members snapshot id) with
     |Some []=>[information parent "tasks-empty" Information.Description "这个项目还没有对话。"]
-    |Some values=>map(task_entry_tree(State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(List.rev(forest values))
+    |Some values=>map(task_entry_tree_with Input.OpenCollectionConversation
+       (State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(List.rev(forest values))
     |None=>[information parent "tasks-unavailable" Information.Description "对话列表不可用。"]end)].
 Definition elapsed_label seconds:=
  if N.ltb seconds 60 then "刚刚"else if N.ltb seconds 3600 then show_natural(N.div seconds 60)++"分钟前"
@@ -110,7 +111,8 @@ Definition card_conversation (task_at:N->option Read.task) parent value activity
  |Some task=>
    let open_conversation availability description:=
     Node(part parent identity)identity "打开对话" Roles.Button
-      (Activate(Control identity "打开对话" Secondary (Input.Navigate(Conversation task)) availability))
+      (Activate(Control identity "打开对话" Secondary
+        (Input.OpenCollectionConversation task (part parent identity)) availability))
       description in
    match task_at task with
    |Some _=>[open_conversation Available (if String.eqb activity "" then [] else

@@ -6,6 +6,28 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { browserFixture } from './fixtures/browser.mjs';
 import { taskIdle } from './support.mjs';
 
+test('a project conversation returns to its project and the opened row', async t => {
+  const { page, command } = await browserFixture(t);
+  const name = 'Release documentation';
+  const { project_id } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo', settings: { project_id } });
+  const { task } = await command({ op: 'read', task_id });
+  const main = page.getByRole('main');
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '项目', exact: true }).click();
+  await main.getByRole('button', { name, exact: true }).click();
+  const row = main.getByRole('button', { name: task.title, exact: true });
+  const returnToProject = main.getByRole('button', { name: '返回项目', exact: true });
+  await row.click();
+  await returnToProject.waitFor();
+  await page.goBack();
+  await row.and(page.locator(':focus')).waitFor();
+  await page.goForward();
+  await returnToProject.click();
+  await row.and(page.locator(':focus')).waitFor();
+  await main.getByRole('heading', { name, exact: true }).waitFor();
+});
+
 test('a Project task keeps its readable context and its primary and supporting actions', async t => {
   const { page, command, root } = await browserFixture(t);
   const workspace = path.join(root, 'Long path '.repeat(10).trim(), 'Original project workspace');

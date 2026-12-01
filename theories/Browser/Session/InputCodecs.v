@@ -33,6 +33,11 @@ Definition decode_runtime value:option Input.input:=
      then Input.Completed ticket(inr body)else Input.CompletionUnknown ticket reason)
  |"native_failed"=>option_map Input.NativeFailed(string_field "error" value)
  |"browser_history_back"=>Some Input.ReturnToHistorySearch
+ |"browser_collection_back"=>origin<-NavigationCodec.decode_collection_return value;;
+   Some(Input.RestoreCollection(fst origin)(snd origin))
+ |"browser_collection_forward"=>origin<-NavigationCodec.decode_collection_return value;;
+   task<-natural_field "task_id" value;;
+   Some(Input.ReopenCollectionConversation(fst origin)task(snd origin))
  |"open_conversation_link"=>option_map Input.OpenConversationLink(natural_field "task_id" value)
  |"browser_history_forward"=>task<-natural_field "task_id" value;;trigger<-string_field "trigger" value;;
    Some(Input.OpenHistoryResult task (natural_field "message_index" value) trigger)

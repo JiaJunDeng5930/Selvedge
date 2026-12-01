@@ -218,7 +218,11 @@ Definition card_details snapshot s id parent :=match Read.find_card id snapshot 
    (Input.ServiceInput(Services.OpenPreview file(part parent("preview/"++asset_id file))))))(Read.card_attachments card)++
  (match bind(Read.card_task card)(fun task=>find_task task snapshot)with
   |Some entry=>[group_title (part parent "conversation") "关联对话";
-    Navigation.task_entry_tree(State.location(State.navigation_state s))[] parent(TaskTree entry [])]
+    Navigation.task_entry_tree_with
+      (fun task _=>Input.OpenCollectionConversation task
+        (part (part (part "/main" (Selvedge.Features.Domain.stage_name (Read.card_stage card)))
+          ("card/"++show_natural id)) "open"))
+      (State.location(State.navigation_state s))[] parent(TaskTree entry [])]
   |None=>Collections.card_conversation (fun task=>Read.find_task task snapshot) parent card "" end)++
  [region parent "card-detail-actions" "卡片操作" Roles.Toolbar
    (detail_action_nodes snapshot s(CardActions id)parent

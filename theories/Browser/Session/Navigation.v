@@ -22,7 +22,8 @@ Inductive effect := Attend (target:string) | EnsureDraft (owner:editor)
 | CancelEditor (owner:editor)
 | Issue (command:State.public_command)(purpose:State.pending_purpose)
 | LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N)
-| PushHistoryResult(task:N)(index:option N)(trigger:string) | LeaveHistoryResult.
+| PushHistoryResult(task:N)(index:option N)(trigger:string) | LeaveHistoryResult
+| PushCollectionConversation(source:route)(task:N)(trigger:string) | LeaveCollectionConversation.
 Record result := Result {
  result_state:State.state;
  result_effects:list effect;
@@ -93,7 +94,7 @@ Definition visit snapshot destination state :=
  if route_allowed snapshot destination then
  let navigation:=route_scope snapshot destination(State.navigation_state state)in
  let navigation:=after_visit(set State.location(fun _=>destination)
-   (set State.layers(fun _=>[])navigation))in
+   (set State.layers(fun _=>[])(set State.collection_return(fun _=>None)navigation)))in
  let state:=set_search_return None(State.with_navigation navigation state)in
  let state:=match destination with
  |Conversation task=>new_visit task state
@@ -109,6 +110,39 @@ Definition visit snapshot destination state :=
   |_=>NavigationIdentity.key_part "/main" "heading"end in
  changed state(List.app draft_effects [Attend attention])
  else refuse "The requested destination is no longer available."state.
+
+Definition open_collection_conversation snapshot task trigger state :=
+ let source:=State.location(State.navigation_state state) in
+ let opened:=visit snapshot (Conversation task) state in
+ if collection_source source then
+   match result_error opened with
+   |Some _=>opened
+   |None=>
+     let state:=result_state opened in
+     let navigation:=set State.collection_return(fun _=>Some(source,trigger))(State.navigation_state state) in
+     changed (State.with_navigation navigation state)
+       (result_effects opened++[PushCollectionConversation source task trigger])%list
+   end
+ else opened.
+Definition restore_collection snapshot source trigger state :=
+ if collection_source source &&
+    negb (Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state)))) then
+   let restored:=visit snapshot source state in
+   match result_error restored with
+   |None=>changed (result_state restored) [Attend trigger]
+   |Some _=>restored
+   end
+ else keep state.
+Definition return_to_collection snapshot state :=
+ match State.collection_return(State.navigation_state state) with
+ |Some(source,trigger)=>
+   let restored:=restore_collection snapshot source trigger state in
+   match result_error restored with
+   |None=>changed (result_state restored) (LeaveCollectionConversation::result_effects restored)
+   |Some _=>restored
+   end
+ |None=>keep state
+ end.
 
 Definition request_key request:=match request with
  |Activity.PropertyActivity kind=>match kind with Model.ProjectProperty=>"project"|Model.WorkspaceProperty=>"workspace"|Model.PermissionsProperty=>"permissions"|Model.ModelProperty=>"model"|Model.DeliveryProperty=>"delivery"end
@@ -458,6 +492,12 @@ Definition step snapshot input state:option result:=match input with
  |Input.SubmitHistorySearch after=>Some(submit_search after state)
  |Input.OpenHistoryResult task index trigger=>Some(open_history_result snapshot task index trigger state)
  |Input.ReturnToHistorySearch=>Some(return_to_history_search snapshot state)
+ |Input.OpenCollectionConversation task trigger=>Some(open_collection_conversation snapshot task trigger state)
+ |Input.ReturnToCollection=>Some(return_to_collection snapshot state)
+ |Input.RestoreCollection source trigger=>Some(restore_collection snapshot source trigger state)
+ |Input.ReopenCollectionConversation source task trigger=>
+   Some (if Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state))) then
+     open_collection_conversation snapshot task trigger state else keep state)
  |Input.ReadTimeline task generation intent=>Some(read_current task generation intent state)
  |Input.FollowLatest task=>Some(follow_latest task state)
  |Input.SetDisclosure task group occurrence expanded=>Some(disclose task group occurrence expanded state)

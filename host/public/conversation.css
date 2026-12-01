@@ -265,11 +265,11 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-[data-workspace-heading]:has(> [data-semantic-key="return-to-search"]) > [data-page-region="conversation-title"] {
+[data-workspace-heading]:has(> :is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"])) > [data-page-region="conversation-title"] {
   flex-basis: 5rem !important;
   min-inline-size: 0 !important;
 }
-[data-semantic-key="return-to-search"] { flex: none !important; }
+:is([data-semantic-key="return-to-search"], [data-semantic-key="return-to-collection"]) { flex: none !important; }
 [data-semantic-key="conversation-empty"], [data-semantic-key="conversation-unavailable"] {
   margin-block-start: .75rem;
   overflow-wrap: anywhere;
