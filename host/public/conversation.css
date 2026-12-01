@@ -647,6 +647,11 @@ button[data-tool-call-toggle] {
   animation: task-tool-spin 820ms linear infinite;
 }
 [data-tool-failed] { display: grid; color: var(--selvedge-danger); }
+[data-tool-approval-denied] {
+  color: var(--selvedge-muted);
+  font-size: var(--rich-support-size);
+  line-height: 1.2;
+}
 [data-task-history-panel] {
   display: grid;
   grid-template-rows: 1fr;

@@ -182,20 +182,32 @@ Definition task_details snapshot s id parent :=match Projection.task_details_obs
 |None=>match Read.find_task id snapshot with
  |Some _=>[information parent "details-unavailable" Information.Status "暂时无法读取这条对话的详情。"]
  |None=>[read_only parent "missing" "任务不可用" "这条对话已不存在"]end end.
-Definition card_details snapshot s id parent :=match Read.find_card id snapshot with
+Definition card_details snapshot s id parent occurrence query :=match Read.find_card id snapshot with
 |None=>[information parent "missing" Information.Description "这张卡片已不存在。"]
 |Some card=>
  let face:=Collections.card_face snapshot s card in
  let '(workflow,entrances):=Collections.ticket_workflow_controls snapshot s parent card in
  let configured:=Read.ticket_workflow snapshot id in
- let launch:=match configured with Some _=>ticket_workflow_launch snapshot s parent id|None=>[]end in
+ let launch:=match configured with
+ |Some binding=>if Collections.binding_archived snapshot binding then
+    [information parent "workflow-retired" Information.Status "当前工作流已归档。请选择其他入口，或先恢复该工作流。"]
+   else ticket_workflow_launch snapshot s parent id
+ |None=>[]end in
  let choices:=match entrances with
  |[]=>[]
  |_=>let '(destination,caption):=match configured with
        |Some value=>("workflow-entrances/"++show_natural (value_or 0%N (natural_field "workflow_id" value))
                      ++"/"++text "entrance" value,"更改工作流入口")
        |None=>("workflow-entrances","选择工作流入口")end in
-     [Node (part parent destination) "workflow-entrances" caption Roles.Section ContentDisclosure entrances] end in
+     let normalized:=BoardFilter.lower_text (BoardFilter.trim query) in
+     let matching:=filter (fun item=>BoardFilter.contains normalized
+       (BoardFilter.lower_text (node_label item))) entrances in
+     let body:=match matching with
+       |[]=>[information parent "workflow-entrance-empty" Information.Status "没有匹配的工作流入口。"]
+       |_=>matching end in
+     [Node (part parent destination) "workflow-entrances" caption Roles.Section ContentDisclosure
+       (Node (part parent "workflow-entrance-search") "workflow-entrance-search" "搜索工作流名称或入口" Roles.Field
+          (SearchChoices query (fun value=>option_map (Input.ActivitySearch occurrence) (as_string value))) [] :: body)] end in
  ([read_only parent "title" "标题"(Model.card_title face);
    read_only parent "description" "描述"(Model.card_description face);
    read_only parent "stage" "看板列"(Selvedge.Features.Domain.stage_label(Read.card_stage card))]++
@@ -370,15 +382,16 @@ Definition behavior s capacity layer :=
   |_=>negb beside end in
  LayerBehavior kind beside(State.layer_occurrence layer)(State.layer_initial_attention layer)
   (State.layer_trigger layer)"/main"(anchor s layer) Input.ClosePanel dismissal dismissal.
-Definition information_panel snapshot (s:State.state) kind parent :=match kind with
+Definition information_panel snapshot s kind parent occurrence query :=match kind with
 |State.TaskDetails task=>task_details snapshot s task parent
 |State.TaskContext task=>context_facts snapshot task parent
-|State.CardDetails card=>card_details snapshot s card parent
+|State.CardDetails card=>card_details snapshot s card parent occurrence query
 |State.WorkflowInstanceDetails instance=>
  match Read.find_workflow_instance snapshot instance with
  |Some value=>Collections.workflow_instance_details snapshot parent value
  |None=>[information parent "instance-loading" Information.Status "正在读取实例…"] end
 |State.WorkflowHistory workflow=>Collections.workflow_history snapshot parent workflow
+|State.ArchivedWorkflowDefinitions=>Collections.archived_workflow_contents snapshot parent
 |State.ConversationRelays=>Collections.relay_contents snapshot s parent
 |State.PropertySource e request=>
  match Observation.property_for_request snapshot s e request with
@@ -416,7 +429,7 @@ Definition side_content snapshot s task parent hide_details :=
 Definition panel_title panel := match panel with
  |State.EditorPanel owner=>Editors.editor_title owner
  |State.SideConversationPanel _=>"Side conversation"
- |State.NavigationPanel GlobalMenu=>"Global navigation"
+ |State.NavigationPanel GlobalMenu=>"全局导航"
  |State.NavigationPanel WorkOverview=>Navigation.conversation_scope_label|State.NavigationPanel TasksDrawer=>"Task tree"
  |State.ObjectActionsPanel subject=>ObjectActions.menu_label subject
  |State.CardDecisionPanel _ decision=>card_decision_title decision
@@ -425,6 +438,7 @@ Definition panel_title panel := match panel with
  |State.InformationPanel(State.CardDetails _)=>"卡片详情"
  |State.InformationPanel(State.WorkflowInstanceDetails instance)=>Collections.workflow_instance_label instance
  |State.InformationPanel(State.WorkflowHistory _)=>"运行记录"
+ |State.InformationPanel State.ArchivedWorkflowDefinitions=>"已归档工作流"
  |State.InformationPanel State.ConversationRelays=>"对话转发"
  |State.InformationPanel(State.PropertySource e _)=>Activities.configuration_source_label
  |State.BoardSettingsPanel=>"看板设置"|State.BoardFiltersPanel=>"筛选卡片"
@@ -450,7 +464,7 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
      dialog_body parent [Navigation.task_navigation snapshot s]]
   |State.ObjectActionsPanel subject=>menu_nodes snapshot s subject(State.layer_occurrence layer)(State.layer_trigger layer)parent
   |State.CardDecisionPanel card decision=>card_choice_nodes snapshot s card decision(State.layer_occurrence layer)(State.layer_query layer)parent
-  |State.InformationPanel kind=>information_panel snapshot s kind parent
+  |State.InformationPanel kind=>information_panel snapshot s kind parent (State.layer_occurrence layer) (State.layer_query layer)
   |State.BoardSettingsPanel=>board_settings snapshot s parent
   |State.BoardFiltersPanel=>board_filters snapshot s(State.layer_occurrence layer)(State.layer_query layer)parent
   |State.ArchivedCardsPanel=>
@@ -498,12 +512,12 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
       declared parent Roles.Button(secondary "close" "关闭任务详情" Input.ClosePanel)]; dialog_body parent content]
   |State.BoardFiltersPanel=>
     [dialog_header parent [title parent (panel_title panel);
-      declared parent Roles.Button(secondary "filters/clear" "清除筛选" Input.BoardClear);
-      declared parent Roles.Button(secondary "close" "Close panel" Input.ClosePanel)];
-     dialog_body parent content]
+      declared parent Roles.Button(secondary "close" "关闭筛选" Input.ClosePanel)];
+     dialog_body parent (declared parent Roles.Button(secondary "filters/clear" "清除筛选" Input.BoardClear)::content)]
   |State.InformationPanel(State.TaskContext _)
   |State.InformationPanel(State.CardDetails _)|State.InformationPanel(State.WorkflowInstanceDetails _)|State.BoardSettingsPanel
-  |State.InformationPanel(State.WorkflowHistory _)|State.InformationPanel State.ConversationRelays
+  |State.InformationPanel(State.WorkflowHistory _)|State.InformationPanel State.ArchivedWorkflowDefinitions
+  |State.InformationPanel State.ConversationRelays
   |State.ArchivedCardsPanel=>[dismissible_heading parent (panel_title panel);dialog_body parent content]
   |_=>if Model.modal_layer behavior then [dialog_body parent content] else content end in
   let semantic:=match panel with
@@ -521,6 +535,7 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
     |State.InformationPanel(State.CardDetails _)=>"card-details"
     |State.InformationPanel(State.WorkflowInstanceDetails _)=>"workflow-instance-details"
     |State.InformationPanel(State.WorkflowHistory _)=>"workflow-history"
+    |State.InformationPanel State.ArchivedWorkflowDefinitions=>"archived-workflows"
     |State.InformationPanel State.ConversationRelays=>"conversation-relays"
     |State.BoardSettingsPanel=>"board-settings"
     |State.BoardFiltersPanel=>"board-filters"

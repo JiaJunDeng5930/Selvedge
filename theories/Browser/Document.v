@@ -68,15 +68,20 @@ Definition task_tool_observation (face:S.task_tool_face) :=
 Definition task_history_status key (face:option S.task_tool_face) :=
  DOM.Element (key++"/status")%string "span" [("data-tool-status","")] [] [] empty
  (match face with
- |Some value=>
-   if S.task_tool_running value then
+ |Some value=>match S.task_tool_status value with
+   |S.ToolRunning=>
     [DOM.Element (key++"/running")%string "span" [("data-tool-running","");("role","status");("aria-label","正在运行")] [] [] empty
      [DOM.Element "" "span" [("data-tool-spinner","");("aria-hidden","true")] [] [] empty [];
       DOM.Element (key++"/time")%string "time" ([("data-tool-elapsed","");("aria-hidden","true")]++task_tool_observation value)
        [] [] empty []]]
-   else if S.task_tool_failed value then
+   |S.ToolFailed=>
     [DOM.Element "" "span" [("data-tool-failed","");("role","img");("aria-label","调用失败")] [] [] empty (glyph "task-alert")]
-   else []
+   |S.ToolApprovalFailed=>
+    [DOM.Element "" "span" [("data-tool-failed","");("role","img");("aria-label","审批失败")] [] [] empty (glyph "task-alert")]
+   |S.ToolApprovalDenied=>
+    [DOM.Element "" "span" [("data-tool-approval-denied","")] [] [] empty
+      [DOM.Text "审批已拒绝 · 未执行"]]
+   |S.ToolQuiet=>[]end
  |None=>[]end).
 Definition agent_attribution key role : list DOM.node :=
  match role with
@@ -654,7 +659,7 @@ Definition card_part {A} (describe:A->C.purpose) (more:bool) (values:list(S.node
    |_=>rest end
  |_=>rest end)[]values.
 Definition task_notice_content notice := match notice with
- |S.NoticeRunning=>("running","play-triangle","运行中")
+ |S.NoticeRunning=>("running","spinner","运行中")
  |S.NoticeWaiting=>("waiting","clock","等待审批")
  |S.NoticeFailure=>("failure","warning","执行出错")
  |S.NoticePaused=>("paused","pause-bars","已暂停")
@@ -975,7 +980,10 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  else face_children purpose current_area role(Model.control_label action)children
  |S.WorkChoice _ _ _,_=>artwork "columns"++children
  |S.TaskRow _ _ _ _,C.NavigateTo _=>
-   [navigation_title (key++"/title-slot")%string (Model.control_label action) children]
+   match S.node_children value,children with
+   |heading::_::[], heading_node::identity::[]=>
+     [navigation_title (key++"/title-slot")%string (S.node_label heading) [heading_node];identity]
+   |_,_=>[navigation_title (key++"/title-slot")%string (Model.control_label action) children] end
  |S.TaskRow _ _ _ _,C.MoreActions _=>
    match status_action with Some(_,symbol,_)=>glyph symbol|None=>[]end
  |_,_=>match linked_status with
@@ -1008,7 +1016,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    else element (text_tag info) ([("tabindex","-1")] ++
    match info with Information.Status=>[("role","status")]|_=>[]end) [] empty
    (if single_line then ControlContent.single_line_content [DOM.Text label]
-    else if String.eqb (S.semantic_key value) "full-path"
+    else if existsb (String.eqb (S.semantic_key value)) ["full-path";"project-path-description"]
     then directory_path_parts "" label else [DOM.Text label])
  |S.ReadOnly text=>if String.eqb (S.semantic_key value) "workflow-instance-dot" then
    DOM.Element key "span" (attrs++[("aria-hidden","true")])
@@ -1145,7 +1153,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        ("data-model-effort-range","");("aria-valuetext",nth selected labels "");
        ("data-effort-labels",TextJson.render_json(JArray(map JString labels)))]++
       disabled(Nat.ltb 0 last))
-     (if Nat.ltb 0 last then [event key generation "change" "value" Gesture.Change] else []) empty []]]
+     (if Nat.ltb 0 last then [event key generation "change" "value" Gesture.Change] else []) empty []];
+  DOM.Element (key++"/effort-labels")%string "div" [("data-model-effort-labels","");("aria-hidden","true")] [] [] empty
+    (map(fun text=>DOM.Element "" "span" [] [] [] empty [DOM.Text text])labels)]
  |S.ReceiveFile owner enabled _=>
  (* The native chooser remains the real input target. A label presents its
     paperclip face without exposing the browser's filename widget. *)
@@ -1161,7 +1171,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    ("justify-content","center");("gap","6px");("border-radius","6px");
    ("min-inline-size","32px");("min-block-size","32px");("flex","none");
    ("opacity",if enabled then "1"else"0.4");("cursor",if enabled then "pointer"else"default")]) [] empty
- ((artwork "paperclip" ++ (if icon_only then []else[DOM.Text label])) ++
+ ((artwork "paperclip" ++
+    (if icon_only then [DOM.Element (key++"/formats")%string "span" [("data-image-picker-formats","")] [] [] empty
+       [DOM.Text "PNG / JPEG / GIF / WebP"]] else [DOM.Text label])) ++
  [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++
    (if images_only then [("accept",String.concat "," Images.mime_types)] else [])++
    (if enabled then [("aria-description",advice)] else [("aria-description","附件暂不可用")])++disabled enabled)
@@ -1435,8 +1447,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
           DOM.Element (key++"/target")%string "select" [("data-workflow-target","");("aria-label","定位工作流")] [] [] empty
            (map (fun '(target,name)=>DOM.Element (key++"/target/"++target)%string "option"
               [("value",target)] [] [] empty [DOM.Text name]) targets)];
-        control "out" "−" "缩小画布"; control "in" "+" "放大画布"; control "fit" "适应" "适应工作流";
-        control "all" "总览" "查看所有工作流";
+        control "out" "−" "缩小画布"; control "in" "+" "放大画布"; control "fit" "适应画布" "适应工作流";
+        control "all" "全部工作流" "查看所有工作流";
+        control "actions" "操作" "显示工作流操作";
         control "list" "节点与连线" "节点与连线";
         control "diagram" "画布" "返回工作流画布"];
      DOM.Element (key++"/actions")%string "div" [("data-workflow-actions","")] [] [] empty toolbars;
@@ -1457,9 +1470,8 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
         map (fun '(target,name)=>DOM.Element (key++"/"++target)%string "option"
           [("value",target)] [] [] empty [DOM.Text name]) targets)]
  |S.Region=>if voice_disclosure then
-   let live:=existsb(fun child=>match S.node_meaning child with
-    |S.InformationText Information.Status=>true
-    |_=>String.eqb(S.semantic_key child)"speech/transcript" end)(S.node_children value)in
+   let live:=existsb(fun child=>existsb(String.eqb(S.semantic_key child))
+     ["speech/status";"speech/transcript"])(S.node_children value)in
    DOM.Element key "details" (attrs++[("data-voice-controls","")]++(if live then [("open","")]else[]))
      [("min-inline-size","0")] [] empty
     [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");

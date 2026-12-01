@@ -11,7 +11,8 @@ Open Scope string_scope.
 Open Scope list_scope.
 Definition work_json (id : N) (value : Selvedge.Features.Domain.work) := JObject [
  ("work_id", number id); ("name", JString (Selvedge.Features.Domain.work_name value));
- ("source", JString (Selvedge.Features.Domain.work_ui_source value)); ("revision", number (Selvedge.Features.Domain.work_ui_revision value))].
+ ("source", JString (Selvedge.Features.Domain.work_ui_source value)); ("revision", number (Selvedge.Features.Domain.work_ui_revision value));
+ ("archived", JBool (Selvedge.Features.Domain.work_archived value))].
 Definition stage_name := Selvedge.Features.Domain.stage_name.
 Definition priority_name := Selvedge.Features.Domain.priority_name.
 Definition owner_name := Selvedge.Features.Domain.owner_name.

@@ -10,7 +10,7 @@ Local Definition step_entries item := match item with
 
 Theorem progress_is_not_a_settled_result : forall owner id operation tool stage position current,
  settled_result (Evidence None current
-   (Some (position, Codec.message_json owner (FunctionProgress id operation tool stage))) None None) = None.
+   (Some (position, Codec.message_json owner (FunctionProgress id operation tool stage))) None None None) = None.
 Proof. intros; destruct stage; reflexivity. Qed.
 Local Definition section_entries item := match item with
  | Speech message => [message]

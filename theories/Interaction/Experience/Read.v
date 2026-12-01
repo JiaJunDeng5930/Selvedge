@@ -61,9 +61,10 @@ Definition guidance_instructions guidance :=
  match Guidance.json guidance with JNull=>None|value=>string_field "instructions" value end.
 Definition project_instructions value := guidance_instructions(project_guidance value).
 
-Record work := ObservedWork { work_id : N; work_name : string; work_source : string }.
+Record work := ObservedWork { work_id : N; work_name : string; work_source : string; work_archived : bool }.
 Definition observe_work value := id<-natural_field "work_id" value;;
- name<-string_field "name" value;;source<-string_field "source" value;;Some(ObservedWork id name source).
+ name<-string_field "name" value;;source<-string_field "source" value;;
+ archived<-bool_field "archived" value;;Some(ObservedWork id name source archived).
 Definition works snapshot := list_field observe_work "works" snapshot.
 Definition find_work id snapshot := bind(World.find_work id snapshot)observe_work.
 

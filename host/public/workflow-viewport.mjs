@@ -173,7 +173,7 @@ export function installWorkflowViewport(surface) {
     workspace.dataset.workflowFrame = current.frame;
     workspace.toggleAttribute('data-workflow-reading', !all && current.reading);
     workspace.toggleAttribute('data-workflow-focused-canvas', !all && !current.reading &&
-      parseFloat(getComputedStyle(document.documentElement).fontSize) >= 24);
+      !current.showActions && parseFloat(getComputedStyle(document.documentElement).fontSize) >= 24);
     if (!all && current.reading) {
       closePreview();
       viewport.scrollTop = 0;
@@ -215,7 +215,7 @@ export function installWorkflowViewport(surface) {
     const height = Math.min(viewport.clientHeight, innerHeight - viewport.getBoundingClientRect().top);
     const contentWidth = group.scrollWidth;
     const contentHeight = group.scrollHeight;
-    const clearance = shortLandscape.matches ? inset / 2 : inset;
+    const clearance = shortLandscape.matches || width <= 360 ? inset / 2 : inset;
     const normalScale = width >= 900 ? 1.4 : 1;
     current.scale = clamp(Math.min(normalScale,
       (width - 2 * clearance) / contentWidth, (height - 2 * clearance) / contentHeight));
@@ -363,7 +363,12 @@ export function installWorkflowViewport(surface) {
       fit(workspace);
       const next = direction === 'list' ? 'diagram' : 'list';
       workspace.querySelector(`[data-workflow-zoom="${next}"]`).focus({ preventScroll: true });
+    } else if (direction === 'actions') {
+      view(workspace.querySelector(viewportSelector)).showActions = true;
+      fit(workspace);
+      workspace.querySelector('[data-workflow-actions] [data-semantic-key="edit-workflow"]:not([hidden])')?.focus({ preventScroll: true });
     } else if (direction === 'fit' || direction === 'all') {
+      view(workspace.querySelector(viewportSelector)).showActions = false;
       fit(workspace, direction === 'all');
     }
     else {

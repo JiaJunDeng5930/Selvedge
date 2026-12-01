@@ -29,6 +29,7 @@ Inductive task_notice := NoticeRunning | NoticeWaiting | NoticeFailure
  | NoticePaused | NoticeStopped | NoticeArchived.
 
 
+Inductive tool_status := ToolQuiet | ToolRunning | ToolFailed | ToolApprovalDenied | ToolApprovalFailed.
 Record task_tool_face := TaskToolFace {
   task_tool_task : N;
   task_tool_call : string;
@@ -36,9 +37,10 @@ Record task_tool_face := TaskToolFace {
   task_tool_argument : string;
   task_tool_symbol : string;
   task_tool_icon : option string;
-  task_tool_running : bool;
-  task_tool_failed : bool
+  task_tool_status : tool_status
 }.
+Definition task_tool_running face :=
+ match task_tool_status face with ToolRunning=>true|_=>false end.
 Inductive task_history_card :=
 | TaskProcessCard (running : bool) (latest : option task_tool_face)
 | TaskToolGroupCard (latest : task_tool_face)

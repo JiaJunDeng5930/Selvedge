@@ -367,7 +367,8 @@ Definition navigation_membership_fields entry :=
 Definition navigation_world_changed before after :=
  world_fields_changed ["works";"projects"] before after ||
  existsb (fun '(old, current) => negb (Json.equal
-   (navigation_membership_fields old) (navigation_membership_fields current)))
+   (navigation_membership_fields old) (navigation_membership_fields current)) ||
+   changed_fields ["title"] old current)
    (World.changed_task_rows (prepared_world before) (prepared_world after)).
 Definition changed_navigation_rows before after :=
  let columns:=["title";"status";"working";"awaitingHuman";"execution_failed"] in
@@ -586,7 +587,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
    route_changed || creation_changed before context ||
    main_local context incoming || history_connection_changed || negb online ||
    state_changed ["board"] before context ||
-   section_changed "authoring" ["search"] before context in
+   section_changed "authoring" ["search";"last_board_save"] before context in
  let nav:=invalidate || resized || (snapshot && navigation_world_changed before context) ||
    negb(Json.equal(navigation_without_layers before)(navigation_without_layers context)) ||
    state_changed ["collapsed_projects";"collapsed_tasks"] before context in

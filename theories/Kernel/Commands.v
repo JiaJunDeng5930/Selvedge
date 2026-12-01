@@ -147,7 +147,9 @@ Definition command_declarations : list command_declaration := [
   DeclareCommand BoardChange TaskExcluded (WireCommand "configure_ticket_workflow"
     (card_identity ++ [u32 (req "workflow_id" KNatural); req "entrance" KText]));
   DeclareCommand BoardChange TaskExcluded (WireCommand "start_ticket_workflow" (card_identity ++ [opt "browser_launch_id" KText]));
-  DeclareCommand KernelChange TaskExcluded (WireCommand "restore_task" task_identity)
+  DeclareCommand KernelChange TaskExcluded (WireCommand "restore_task" task_identity);
+  DeclareCommand WorkChange TaskExcluded (WireCommand "set_work_archived" [u32 (req "work_id" KNatural); req "archived" KBool]);
+  DeclareCommand TaskGraphChange TaskExcluded (WireCommand "set_workflow_archived" [u32 (req "workflow_id" KNatural); req "archived" KBool])
 ].
 Definition command_specs := map declared_schema command_declarations.
 Definition task_command_allowed (name : string) :=

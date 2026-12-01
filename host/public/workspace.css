@@ -184,7 +184,8 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
 
 [data-page-region="history-results"]
   [data-semantic-key="result"] > button[data-semantic-key="open"]:has(> [data-semantic-key="result-speaker"]) {
-  padding-inline-start: 1.375rem !important;
+  padding-inline-start: 1rem !important;
+  border-inline-start: .2rem solid var(--selvedge-border) !important;
   border-block-start: 1px solid var(--selvedge-border) !important;
   border-radius: 0 !important;
 }
@@ -344,8 +345,11 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
 }
 @container board-controls (max-width: 305px) {
   [data-page-region="board-controls"] > [data-board-group="search"] {
-    flex-basis: 100% !important;
-    max-inline-size: 100% !important;
+    flex: 1 1 min(8rem, 100%) !important;
+  }
+  [data-board-group="view-choices"] > button {
+    min-block-size: 40px !important;
+    padding-inline: .4em !important;
   }
 }
 [data-board-group="view-choices"] > [data-semantic-key="filters"] {
@@ -418,12 +422,28 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
   scrollbar-width: thin;
   padding-block: 2px .375rem !important;
 }
+[data-semantic-key="board-save-receipt"] {
+  flex: none !important;
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  gap: .2rem .55rem !important;
+  padding: .35rem .55rem !important;
+  border-inline-start: 2px solid var(--selvedge-accent) !important;
+}
+[data-semantic-key="board-save-status"] { overflow-wrap: anywhere; }
 /* When the toolbar wraps or the keyboard opens, the page can scroll
    past the controls to a lane tall enough to read and operate a card. */
 main:has(> [data-page-region="board-stages"]) { overflow-y: auto !important; }
-@media (max-width: 700px) {
-  main:has(input[data-semantic-key="board-search"]:not(:placeholder-shown))
-    [data-semantic-key="board-scope"] { display: none !important; }
+@media (max-width: 700px), (max-height: 480px) {
+  [data-page-region="board-stages"]:has([data-card-id]) {
+    min-block-size: min(82dvh, 22rem) !important;
+  }
+  [data-board-stage-jump], [data-board-scroll] {
+    min-block-size: max(44px, 1.5rem);
+    block-size: max(44px, 1.5rem);
+    font-size: .8rem;
+  }
+  [data-board-scroll] { inline-size: max(44px, 1.5rem); }
 }
 [data-page-region="board-stages"]:focus-visible {
   outline: 2px solid var(--selvedge-focus);
@@ -706,6 +726,8 @@ dialog[data-semantic-key="card-details"] {
 [data-workflow-zoom]:is([data-workflow-zoom="in"], [data-workflow-zoom="out"]) {
   min-inline-size: 36px;
 }
+[data-workflow-zoom="all"] { margin-inline-start: .5em; }
+[data-workflow-workspace]:not([data-workflow-focused-canvas]) [data-workflow-zoom="actions"] { display: none; }
 [data-workflow-viewport-controls] > button:hover {
   background: var(--selvedge-hover);
 }
@@ -899,9 +921,22 @@ main:has([data-workflow-focused-canvas]) > [data-semantic-key="workspace-browse-
   [data-workflow-canvas] { grid-area: 3 / 1; }
 }
 @media (max-width: 440px) {
-  [data-workflow-viewport-controls] { flex-wrap: wrap; }
-  [data-workflow-selection] { flex-basis: 100%; }
-  [data-workflow-actions] button { min-block-size: 44px !important; }
+  [data-workflow-viewport-controls] {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) minmax(0, auto);
+    gap: .25rem;
+    padding: .25rem;
+  }
+  [data-workflow-selection] { grid-column: 1 / 4; margin-inline-end: 0; }
+  [data-workflow-focused-canvas] [data-workflow-selection] { grid-column: 1 / 3; }
+  [data-workflow-zoom="actions"] { grid-column: 3; grid-row: 1; }
+  [data-workflow-zoom="all"] { grid-column: 4; grid-row: 1; margin-inline-start: 0; }
+  [data-workflow-viewport-controls] > button { padding-inline: .375em; white-space: normal; }
+  [data-workflow-actions] [data-semantic-key^="workflow/"]:not([hidden]) {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+  }
+  [data-workflow-actions] button { min-block-size: 44px !important; flex-shrink: 0 !important; }
 }
 @media (max-width: 440px) and (max-height: 720px) {
   main:has(> [data-page-region="task-graph-entries"] > [data-workflow-workspace]) {

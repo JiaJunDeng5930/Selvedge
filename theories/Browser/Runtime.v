@@ -317,7 +317,7 @@ Definition code_document env physical_view state : DOM.document :=
  let view:=CodeBlock.observe state in let who:=CodeBlock.identity state in
  DOM.Document
  (DOM.Element (Observation.physical_target physical_view (DocumentPublication.target_key who DocumentPublication.Toolbar)) "div"
- [("role","toolbar");("aria-label","Code actions")] (NativeAppearance.role_properties env Roles.Toolbar) [] (JObject[])
+ [("role","toolbar");("aria-label","代码操作")] (NativeAppearance.role_properties env Roles.Toolbar) [] (JObject[])
  (map(fun control=>DOM.Element (Observation.physical_target physical_view (String.append(CodeSource.key who)(match control with CodeBlock.CopyControl=>"/copy"|CodeBlock.WrapControl=>"/wrap" end))) "button"
  (([("type","button");("aria-label",CodeBlock.control_label view control);("title",CodeBlock.control_label view control)]++
  (match control with CodeBlock.WrapControl=>[("aria-pressed",Document.flag(CodeBlock.presented_wrap view))]
@@ -328,7 +328,8 @@ Definition code_document env physical_view state : DOM.document :=
   |_=>Roles.Button end))
  [DOM.Binding "click" "activate" (DOM.CodeTarget(CodeBlock.encode_input(CodeBlock.control_input control)))]
  (JObject[]) (Document.glyph(match control with CodeBlock.WrapControl=>"wrap-lines"|CodeBlock.CopyControl=>
- match CodeBlock.presented_copy view with CodeBlock.Idle=>"copy-sheets"|CodeBlock.Pending _=>"spinner"|CodeBlock.Feedback _ true=>"check"|CodeBlock.Feedback _ false=>"warning"end end)))CodeBlock.controls))
+ match CodeBlock.presented_copy view with CodeBlock.Idle=>"copy-sheets"|CodeBlock.Pending _=>"spinner"|CodeBlock.Feedback _ true=>"check"|CodeBlock.Feedback _ false=>"warning"end end) ++
+ [DOM.Text (CodeBlock.control_label view control)])%list)CodeBlock.controls))
  "" 0 false [] [].
 Definition code_body_styles state := DOM.properties_json [
  ("white-space",if CodeBlock.wrap state then "pre-wrap" else "pre");

@@ -80,6 +80,8 @@ Definition handlers : G.handler_table handler := {|
  G.handle_configure_title_settings := fun payload context value => Selvedge.Features.TitleRuntime.handle_configure_title_settings payload (option_map Tasks.native_owner context) value;
  G.handle_create_work := fun payload context value => Selvedge.Features.Work.handle_create_work payload (option_map Tasks.native_owner context) value;
  G.handle_rename_work := fun payload context value => Selvedge.Features.Work.handle_rename_work payload (option_map Tasks.native_owner context) value;
+ G.handle_set_work_archived := fun p _ => Work.set_archived (G.set_work_archived_work_id p) (G.set_work_archived_archived p);
+ G.handle_set_workflow_archived := fun p _ => Workflow.set_archived (G.set_workflow_archived_workflow_id p) (G.set_workflow_archived_archived p);
  G.handle_create_work_task := fun payload context value => Selvedge.Features.Worktree.handle_create_work_task payload (option_map Tasks.native_owner context) value;
  G.handle_list_works := fun payload caller value => Selvedge.Features.Work.handle_list_works payload caller value;
  G.handle_read_work := fun payload caller value => Selvedge.Features.Work.handle_read_work payload caller value;

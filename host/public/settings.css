@@ -582,32 +582,29 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   white-space: nowrap !important;
   overflow-wrap: normal !important;
 }
-/* A narrower document uses the same preview and label columns for every option. */
+/* Keep the selection and the rest of General within reach at enlarged text sizes. */
 @container settings-content (inline-size < 25rem) {
   [data-semantic-key="settings"] [data-semantic-key="theme-options"] {
-    grid-template-columns: max-content minmax(0, 1fr);
-  }
-  [data-semantic-key="settings"] [data-semantic-key="theme-options"] > button {
-    grid-column: 1 / -1;
-    display: grid !important;
-    grid-template-columns: subgrid;
+    grid-template-columns: minmax(0, 1fr) minmax(4.5em, 1.4fr) minmax(0, 1fr);
   }
   [data-semantic-key="theme-options"] > button > span:not([aria-hidden="true"]) {
-    grid-column: 1 / -1;
-    grid-template: "sample label" auto / 1fr 1fr;
-    grid-template-columns: subgrid;
-    align-items: center;
-    column-gap: inherit !important;
+    display: block !important;
   }
-  [data-semantic-key="theme-choice-label"] {
-    text-align: start !important;
-    white-space: normal !important;
-    overflow-wrap: break-word !important;
+  [data-semantic-key="theme-options"] > button[aria-checked="true"] > span::before { content: none !important; }
+  [data-semantic-key="theme-options"] > button {
+    padding: .4em .125em !important;
+    border-color: var(--selvedge-border) !important;
+    min-block-size: 44px !important;
   }
-}
-[data-semantic-key="settings"] [data-semantic-key="theme-options"] > button[aria-checked="true"] {
-  color: var(--selvedge-text) !important;
-  font-weight: 600 !important;
+  [data-semantic-key="theme-options"] > button[aria-checked="true"] {
+    --control-rest-background: var(--selvedge-selection) !important;
+    border-color: var(--selvedge-accent) !important;
+    color: var(--selvedge-text) !important;
+  }
+  [data-semantic-key="theme-options"] :is([data-semantic-key="theme-sample-light"], [data-semantic-key="theme-sample-dark"]) {
+    display: none !important;
+  }
+  [data-semantic-key="theme-choice-label"] { white-space: normal !important; }
 }
 /* The same workspace sample uses both palettes. The selection belongs to
    the settings control, so its outline uses the current window palette. */

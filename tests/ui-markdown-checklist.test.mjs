@@ -48,7 +48,7 @@ test('interactive answer sections keep a readable outline and each source contro
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    if (width === 390) await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+    if (width === 390) await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
     const geometry = await heading.evaluate(node => {
       const before = node.previousElementSibling.getBoundingClientRect();
       const title = node.getBoundingClientRect();
@@ -119,11 +119,11 @@ test('interactive answer sections keep a readable outline and each source contro
 
   const detail = panels.nth(1);
   const footer = detail.locator('[data-semantic-key="interactive-markdown/source-controls"]');
-  const codeActions = detail.getByRole('toolbar', { name: 'Code actions', exact: true });
+  const codeActions = detail.getByRole('toolbar', { name: '代码操作', exact: true });
   await footer.getByRole('button', { name: '重置本区', exact: true }).waitFor();
   assert.equal(await codeActions.isVisible(), false);
   await timeline.locator('.code-block:has(code[data-language="text"])')
-    .getByRole('button', { name: 'Copy code', exact: true }).waitFor();
+    .getByRole('button', { name: '复制代码', exact: true }).waitFor();
   const reveal = footer.getByRole('button', { name: '展开源码', exact: true });
   await reveal.hover();
   const help = button => button.evaluate(node => getComputedStyle(node, '::after').content);
@@ -135,9 +135,9 @@ test('interactive answer sections keep a readable outline and each source contro
   assert.ok(await hide.evaluate(node => node === document.activeElement));
   assert.equal(await hide.getAttribute('aria-expanded'), 'true');
   assert.equal(await help(hide), '"收起源码"');
-  const wrap = codeActions.getByRole('button', { name: 'Wrap code', exact: true });
+  const wrap = codeActions.getByRole('button', { name: '代码换行', exact: true });
   await wrap.click();
-  assert.equal(await codeActions.getByRole('button', { name: 'Unwrap code', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await codeActions.getByRole('button', { name: '取消换行', exact: true }).getAttribute('aria-pressed'), 'true');
   const sourceAfterPreview = await detail.evaluate(block =>
     block.querySelector('.code-toolbar').getBoundingClientRect().top >=
     block.querySelector('.interactive-markdown-target').getBoundingClientRect().bottom);

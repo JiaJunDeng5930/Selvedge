@@ -37,13 +37,19 @@ test('the voice help opens the same conversation and leaves the guidance availab
   await help.getByText(/未发送的草稿留在原标签页/).waitFor();
   const forward = help.getByRole('link', { name: '打开本机语音入口', exact: true });
   const { port } = new URL(running.address);
-  assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/#conversation=${task_id}`);
+  assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/?restore-draft=1#conversation=${task_id}`);
+  await help.getByRole('link', { name: '打开 Selvedge 支持', exact: true }).waitFor();
   assert.match(await help.locator('code').textContent(),
     new RegExp(`ssh -N -L 127\\.0\\.0\\.1:${port}:127\\.0\\.0\\.1:${port} `));
   const entry = help.waitForEvent('popup');
   await forward.click();
   const forwarded = await entry;
   await forwarded.getByRole('main').getByRole('heading', { name: task.title, exact: true }).waitFor();
+  const recovery = forwarded.getByRole('complementary', { name: '继续编辑原来的草稿', exact: true });
+  await recovery.waitFor();
+  assert.ok(!forwarded.url().includes(text));
+  await recovery.getByRole('button', { name: '关闭提示', exact: true }).click();
+  await recovery.waitFor({ state:'hidden' });
   assert.ok(await forward.isVisible(), 'The guidance stays open while the user tries the link');
   await forwarded.close();
   await help.close();

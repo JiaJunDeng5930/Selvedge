@@ -193,8 +193,9 @@ dialog[data-semantic-key="workflow-instance-details"] {
 [data-semantic-key="directory-path-value"] {
   display: block;
   max-inline-size: 100%;
-  white-space: break-spaces !important;
-  overflow-wrap: anywhere !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: normal !important;
+  overflow-x: auto !important;
   font-family: ui-monospace, monospace;
   user-select: text;
 }
@@ -204,7 +205,15 @@ dialog[data-semantic-key="workflow-instance-details"] {
 }
 [data-semantic-key="full-path"] {
   max-block-size: 2lh;
-  overflow-y: auto;
+  overflow: auto;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+}
+[data-semantic-key="project-path-description"] {
+  overflow: auto !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  white-space: normal !important;
 }
 :is([data-page-region="project-guidance"] [data-semantic-key="value"],
     details[data-semantic-key="project-guidance"] [data-semantic-key="value"]) {
@@ -636,6 +645,16 @@ dialog[data-semantic-key="model-picker"] {
   z-index: 1;
   pointer-events: none;
 }
+[data-model-effort-labels] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .125rem .45rem;
+  grid-column: 1 / -1;
+  color: var(--selvedge-muted);
+  font-size: .75em;
+  line-height: 1.25;
+}
 [data-effort-marks] > span {
   inline-size: .34rem;
   block-size: .34rem;
@@ -910,6 +929,9 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 [data-semantic-key="board-filters"] > [data-surface-role="dialog-body"] {
   gap: .5rem !important;
 }
+[data-semantic-key="board-filters"] [data-semantic-key="filters/clear"] {
+  align-self: flex-start !important;
+}
 [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] {
   display: grid !important;
   grid-template-columns: 4em minmax(0, 1fr);
@@ -932,7 +954,7 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 @media (max-width: 29rem) {
   [data-semantic-key="board-filters"] > [data-surface-role="dialog-header"] {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: .25rem !important;
   }
   [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] {
@@ -1050,7 +1072,7 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 [data-semantic-key="card-options"] > [data-editor-options-body] {
   gap: .25rem;
 }
-[data-semantic-key="card-options"] [data-semantic-key="card-option-pair"] {
+[data-semantic-key="card-option-pair"] {
   display: grid !important;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: .5rem !important;

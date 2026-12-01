@@ -372,6 +372,16 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
    |_=>state end
   else state in
  let foreground:=Navigation.foreground_current navigation layer state in
+ let state:=if foreground && current then
+   match SS.location(SS.navigation_state state), Draft.contents captured with
+   |NavigationIdentity.Board,Draft.CardBody (Identity.BoardCard existing) _ _ _ _ _=>
+     let id:=match existing with Some card=>Some card|None=>natural_field "card_id" reply end in
+     match id with
+      |Some card=>SS.with_authoring(set SS.last_board_save
+        (fun _=>Some(SS.BoardSaveReceipt card navigation))(SS.authoring_state state))state
+      |None=>state end
+   |_,_=>state end
+  else state in
  if foreground && current then match Draft.contents captured with
  |Draft.NewTaskBody _ _ _ _ _ _=>match natural_field "task_id" reply with
    |Some task=>adopt_navigation snapshot(match SS.location(SS.navigation_state state)with

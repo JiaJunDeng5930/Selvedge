@@ -1,6 +1,15 @@
 import { stringifyJson } from './json-tokens.mjs';
 // Physical audio resources are keyed by the extracted operation ticket. No task or
 // draft policy, account credentials, or final-history writes live in this adapter.
+const voiceEvents = new Map([
+  ['input_audio_buffer.speech_started', 'speech_started'],
+  ['input_audio_buffer.speech_stopped', 'speech_stopped'],
+  ['output_audio_buffer.started', 'audio_started'],
+  ['output_audio_buffer.stopped', 'audio_stopped'],
+  ['output_audio_buffer.cleared', 'audio_stopped'],
+  ['response.done', 'response_done'],
+]);
+
 export class AudioRuntime {
   constructor({ emit, request, createTask, field, browserId, limits, mediaDevices = globalThis.navigator?.mediaDevices,
     MediaRecorder = globalThis.MediaRecorder, RTCPeerConnection = globalThis.RTCPeerConnection,
@@ -8,6 +17,7 @@ export class AudioRuntime {
     Object.assign(this, { emit, request, createTask, field, browserId, limits, mediaDevices, MediaRecorder,
       RTCPeerConnection, Audio, EventSource, fetch });
     this.resources = new Map();
+    this.capabilityRequest = 0;
     this.disposed = false;
   }
   url(path) {
@@ -16,16 +26,14 @@ export class AudioRuntime {
   current(entry) { return !this.disposed && this.resources.get(entry.ticket) === entry && !entry.controller.signal.aborted; }
   observe(type, values = {}) { if (!this.disposed) this.emit(type, values); }
   async capabilities() {
+    const observation = ++this.capabilityRequest;
     this.observe('MicrophoneAvailable', { available: typeof this.mediaDevices?.getUserMedia === 'function' });
     try {
       const body = await this.request('/api/audio/capabilities');
-      this.observe('Capabilities', { connections: body.connections });
-      if (body.connections.length === 0) this.observe('CapabilitiesFailed', {
-        reason: '连接 ChatGPT 后即可使用听写和语音。',
-      });
+      if (observation === this.capabilityRequest) this.observe('Capabilities', { connections: body.connections });
     } catch (error) {
       // DEFENSE: The authenticated capabilities request may fail after account removal or a network disconnect.
-      this.observe('CapabilitiesFailed', { reason: error.message });
+      if (observation === this.capabilityRequest) this.observe('CapabilitiesFailed', { reason: error.message });
     }
   }
   accountChanged(error) {
@@ -161,6 +169,11 @@ export class AudioRuntime {
           entry.sessionReady = true;
           this.ready(entry);
         } else if (message.type === 'error') this.fail(entry, new Error(message.error?.message ?? message.message ?? 'Voice service error'));
+        else {
+          const observed = voiceEvents.get(message.type);
+          if (entry.ready && observed && (message.type !== 'response.done' || message.response?.status !== 'completed'))
+            this.observe('VoiceObserved', { ticket: entry.ticket, observed });
+        }
       };
       entry.channel.onerror = () => this.fail(entry, new Error('Voice data channel failed'));
       entry.channel.onclose = () => this.fail(entry, new Error('Voice data channel ended'));

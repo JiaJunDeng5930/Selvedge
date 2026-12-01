@@ -29,6 +29,19 @@ const announcements = document.getElementById('announcements');
 const updateStatus = document.getElementById('selvedge-update-status');
 const documentRelease = document.querySelector('meta[name="selvedge-release"]')?.content;
 const initialConversation = /^#conversation=(0|[1-9][0-9]*)$/u.exec(location.hash)?.[1];
+const recoveryUrl = new URL(location.href);
+if (recoveryUrl.searchParams.get('restore-draft') === '1') {
+  const recovery = document.getElementById('voice-draft-recovery');
+  const dismissRecovery = () => { recovery.hidden = true; };
+  recovery.hidden = false;
+  recovery.querySelector('button').addEventListener('click', dismissRecovery, { once: true });
+  surface.addEventListener('paste', event => {
+    if (event.target.matches('textarea[data-semantic-key="message"]') && event.clipboardData?.getData('text/plain'))
+      dismissRecovery();
+  });
+  recoveryUrl.searchParams.delete('restore-draft');
+  history.replaceState(history.state, '', recoveryUrl);
+}
 let conversationLinkPending = initialConversation !== undefined;
 const updateSessionKey = 'selvedge-update-session';
 const files = new Map();
@@ -545,8 +558,16 @@ function refreshPageLayout(previous, offset, routeChanged) {
   const track = surface.querySelector('[data-page-region="board-stages"]');
   const query = surface.querySelector('[data-semantic-key="board-search"]')?.value.trim() ?? '';
   if (track && (track !== boardTrack || query !== boardQuery) && track.scrollWidth > track.clientWidth) {
-    const lane = track.querySelector('[data-board-stage]:has([data-card-id])');
-    if (lane) track.scrollLeft += lane.getBoundingClientRect().left - track.getBoundingClientRect().left - track.clientLeft;
+    const lanes = Array.from(track.children);
+    const firstOccupied = lanes.findIndex(lane => lane.querySelector('[data-card-id]'));
+    if (firstOccupied >= 0) {
+      const edge = track.getBoundingClientRect().left + track.clientLeft;
+      const available = track.scrollWidth - track.clientWidth;
+      const anchors = lanes.slice(0, firstOccupied + 1).map(lane =>
+        track.scrollLeft + lane.getBoundingClientRect().left - edge);
+      // Starting at the clamped offset can expose a preceding lane's add button alone.
+      track.scrollLeft = anchors.findLast(left => left <= available + 1) ?? 0;
+    }
   }
   boardQuery = query;
   const firstLane = track?.firstElementChild ?? null;
@@ -1460,7 +1481,7 @@ const audioEventNames = {
   Capabilities: 'audio_capabilities', CapabilitiesFailed: 'audio_capabilities_failed',
   MicrophoneAvailable: 'audio_microphone_available',
   Refresh: 'audio_refresh', Captured: 'audio_captured', Transcribed: 'audio_transcribed',
-  TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', LiveText: 'voice_text',
+  TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', VoiceObserved: 'voice_observed', LiveText: 'voice_text',
   Failed: 'audio_failed', Ended: 'audio_ended', Released: 'audio_released',
 };
 const audio = new AudioRuntime({
@@ -1749,7 +1770,7 @@ async function completeCommand(effect) {
   }
 }
 
-async function settled(type, ticket, work) {
+async function settled(type, ticket, work, diagnostic = error => error.message) {
   const namespace = publication.namespace;
   try {
     const value = await work();
@@ -1757,7 +1778,7 @@ async function settled(type, ticket, work) {
   }
   catch (error) {
     // DEFENSE: Network and browser resource operations fail through their matching completion ticket.
-    if (publication.namespace === namespace) dispatch({ type, ticket, ok: false, error: error.message });
+    if (publication.namespace === namespace) dispatch({ type, ticket, ok: false, error: diagnostic(error) });
   }
 }
 function assessCommand(effect) {
@@ -1837,7 +1858,7 @@ async function execute(effect, collectionPosition) {
         const body = await request(`/api/board/attachments?name=${encodeURIComponent(file.name)}`,
           { method: 'POST', body: file, signal: controller.signal });
         return body.result;
-      });
+      }, error => typeof error.body?.error?.code === 'string' ? error.body.error.code : error.message);
       transfers.delete(ticketKey(effect.ticket)); return;
     }
     case 'abort_upload': transfers.get(ticketKey(effect.ticket))?.abort(); return;

@@ -576,8 +576,11 @@ Definition draft_notice parent section view :=
    if (Configuration.has_unsaved_work view || Configuration.pending view) && negb (same_section section owner) then
      let id := part parent "draft-notice" in
      [named_region parent "draft-notice" ""
-       [note id "description" ("正在编辑「" ++ fst (copy path) ++ "」（" ++ section_label owner ++ "）。");
-        button id "return-to-edit" "返回编辑" true (Services.SelectSettingsSection owner)]]
+       (if Configuration.pending view then
+         [note id "description" ("正在保存「" ++ fst (copy path) ++ "」，请稍候。")]
+        else [note id "description" ("「" ++ fst (copy path) ++ "」有未保存的修改。");
+          button id "return-to-edit" "返回编辑" true (Services.SelectSettingsSection owner);
+          button id "discard-other-draft" "丢弃未保存的修改" true Services.CancelConfigurationEdit])]
    else []
  | None => []
  end.
@@ -614,15 +617,26 @@ Definition archived_conversations snapshot parent services :=
  search :: match Read.tasks snapshot with
  | None => [information parent "archive-unavailable" Information.Status "暂时无法读取已归档会话。"]
  | Some tasks =>
-   let rows := rev (filter (fun task => Read.task_archived task &&
-     BoardFilter.contains query (BoardFilter.lower_text (Read.task_title task))) tasks) in
+   let archived:=filter Read.task_archived tasks in
+   let counts:=Navigation.title_counts archived in
+   let rows := rev (filter (fun task=>
+     BoardFilter.contains query (BoardFilter.lower_text (Read.task_title task))) archived) in
    match rows with
    | [] => [information parent "archive-empty" Information.Status
        (if String.eqb query "" then "还没有已归档会话。" else "没有匹配该标题的已归档会话。")]
    | _ => [Node id "archived-list" "已归档会话" Roles.Section Region
        (map (fun task =>
-         declared id Roles.Button (secondary ("archived/" ++ show_natural (Read.task_id task))
-           (Read.task_title task) (Input.OpenArchivedConversation (Read.task_id task)))) rows)]
+         let key:="archived/"++show_natural(Read.task_id task) in
+         let title:=Read.task_title task in
+         let action:=Input.OpenArchivedConversation (Read.task_id task) in
+         match Navigation.task_identity_hint counts task with
+         |None=>declared id Roles.Button (secondary key title action)
+         |Some hint=>
+           let caption:=title++" · "++hint in
+           Node (part id key) key caption Roles.Button (Activate (secondary key caption action))
+             [information (part id key) "task-visible-title" Information.OptionLabel title;
+              information (part id key) "task-identity" Information.Description hint]
+         end) rows)]
    end
  end.
 

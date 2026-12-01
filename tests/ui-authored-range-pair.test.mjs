@@ -56,7 +56,7 @@ test('a range and adjacent number editor share one compact view only for the sam
   const viewport = page.viewportSize();
   for (const width of [viewport.width, 390, 320]) {
     await page.setViewportSize({ width, height: viewport.height });
-    if (width < 500) await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+    if (width < 500) await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
     const [slider, number, separateSlider, separateNumber] = await Promise.all(
       [range, quantity, budget, price].map(field => field.boundingBox()));
     assert.ok(slider && number && separateSlider && separateNumber);

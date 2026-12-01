@@ -5,11 +5,11 @@ Theorem cancelling_speech_releases_the_owned_operation state:
  Speech.speech_effects(Speech.speech_step Speech.Cancel state)=Speech.release state /\
  Speech.current(Speech.speech_state(Speech.speech_step Speech.Cancel state))=Speech.Idle.
 Proof. split;reflexivity. Qed.
-Theorem late_transcript_cannot_replace_the_active_recording connections selected next current ticket target text notice live login microphone:
+Theorem late_transcript_cannot_replace_the_active_recording connections selected next current ticket target text notice live login microphone capabilities:
  N.eqb ticket current=false ->
  Speech.speech_step(Speech.Transcribed ticket text)
-  (Speech.Speech connections selected next(Speech.Transcribing current target)notice live login microphone)=
- Speech.keep(Speech.Speech connections selected next(Speech.Transcribing current target)notice live login microphone).
+  (Speech.Speech connections selected next(Speech.Transcribing current target)notice live login microphone capabilities)=
+ Speech.keep(Speech.Speech connections selected next(Speech.Transcribing current target)notice live login microphone capabilities).
 Proof. intro Different. cbn[Speech.speech_step Speech.current]. rewrite Different. reflexivity. Qed.
 Theorem busy_speech_cannot_authorize state trigger:
  Speech.free state=false -> Speech.speech_step(Speech.Authorize trigger)state=Speech.keep state.

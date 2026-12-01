@@ -24,7 +24,7 @@ test('a long command can be reviewed while its decision stays visible and accept
   });
   await page.setViewportSize({ width: 420, height: 720 });
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
-  await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+  await page.getByRole('button', { name: '全局导航', exact: true }).click();
   await page.getByRole('button', { name: '搜索对话', exact: true }).click();
   const query = page.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
   await query.fill(title);
@@ -88,5 +88,8 @@ test('a long command can be reviewed while its decision stays visible and accept
   }, await result.getAttribute('id'));
   await page.getByRole('button', { name: '查看处理记录', exact: true }).click();
   await page.getByRole('button', { name: '已拒绝', exact: true }).waitFor();
+  const blockedCall = page.locator('[data-tool-call-toggle]').filter({ hasText: '审批已拒绝 · 未执行' });
+  await blockedCall.waitFor();
+  assert.equal(await blockedCall.getByRole('img', { name: '调用失败', exact: true }).count(), 0);
   assert.equal(decisions, 1);
 });

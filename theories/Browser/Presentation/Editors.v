@@ -293,7 +293,7 @@ Definition composer_view snapshot (s:Session.state) e parent :=
    (visible_obstruction_code (Observe.action_obstruction (UX.assessment_outcome assessment))) with
  |Busy reason=>Busy reason
  |normal=>match Speech.submission_obstruction e speech with
-   |Some reason=>Unavailable reason|None=>normal end end in
+   |Some _=>Unavailable ""|None=>normal end end in
  let label:=if submitting then status else submit_label snapshot(Session.current_draft s e)e in
  let commit:=Control "submit" label Primary(Input.Submit e(part parent "submit"))availability in
  let '(failed, files):=partition (fun item=>match node_role item with Roles.Alert=>true|_=>false end)
@@ -314,7 +314,7 @@ Definition composer_view snapshot (s:Session.state) e parent :=
         [information parent "speech-message" Information.Status notice]] end))%list
   ([ServiceControls.file_picker e parent s "Attach files";
     ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech]++
-   ServiceControls.dictation_controls e parent speech)%list
+   ServiceControls.active_speech_controls e parent speech)%list
   tools assessment commit feedback)end.
 
 (** Product sections reference the shared parameter declaration; they do not
@@ -356,9 +356,14 @@ Definition card_editor snapshot s e parent (target:Identity.card_subject) :=
  let stage:=match target with Identity.BoardCard _=>[Fields.CardStage]|_=>[]end in
  let pair key fields:=Node(part parent key)"card-option-pair" "" Roles.Content Region
    (field_nodes snapshot s e parent fields)in
+ let destination:=match target with
+  |Identity.BoardCard None=>[pair "destination" [Fields.CardStage;Fields.CardProject]]
+  |_=>[] end in
  let details:=List.app
-   [pair "classification" (List.app stage [Fields.CardPriority]);
-    pair "ownership" [Fields.CardOwner;Fields.CardProject]]
+   (match target with
+    |Identity.BoardCard None=>[pair "classification" [Fields.CardPriority];pair "ownership" [Fields.CardOwner]]
+    |_=>[pair "classification" (List.app stage [Fields.CardPriority]);pair "ownership" [Fields.CardOwner;Fields.CardProject]]
+    end)
    (field_nodes snapshot s e parent [Fields.CardLabels]) in
  let assistance:=match target with
   |Identity.BoardCard None=>match Draft.contents(Session.current_draft s e)with
@@ -366,9 +371,10 @@ Definition card_editor snapshot s e parent (target:Identity.card_subject) :=
       |_=>[Fields.AssistedCapture] end
   |_=>[]end in
  let content:=Node(part parent "card-content")"card-content" "" Roles.Content Region
-   (field_nodes snapshot s e parent ([Fields.CardDescription;Fields.CardAttachments]++assistance)) in
- (source++field_nodes snapshot s e parent [Fields.CardTitle]++
- [content;editor_options parent "card-options" "更多卡片选项" details])%list.
+   (field_nodes snapshot s e parent [Fields.CardDescription;Fields.CardAttachments]) in
+ (source++field_nodes snapshot s e parent [Fields.CardTitle]++[content]++destination++
+ field_nodes snapshot s e parent assistance++
+ [editor_options parent "card-options" "更多卡片选项" details])%list.
 Definition fork_editor snapshot s e parent task :=
  let source:=value_or ("对话 #"++show_natural task)(option_map task_title(find_task task snapshot)) in
  [read_only parent "fork-source" "来源对话" source;

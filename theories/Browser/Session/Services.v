@@ -287,8 +287,14 @@ Definition upload_file_problem e f :=
    if existsb (String.eqb (file_mime f)) ["";"application/octet-stream"] || passive_mime (file_mime f)
    then None else Some upload_image_problem
  |_=>None end.
+Definition upload_repair reason :=
+ if String.eqb reason upload_image_problem || String.eqb reason upload_size_problem then Some reason else
+ match reason with
+ |"invalid_png"=>Some "PNG 图片无法读取。请重新导出，或换一张图片。"
+ |"png_pixel_limit"=>Some "PNG 图片像素过多。请缩小图片后上传。"
+ |_=>None end.
 Definition upload_can_retry reason :=
- negb (existsb (String.eqb reason) [upload_image_problem;upload_size_problem]).
+ match upload_repair reason with None=>true|Some _=>false end.
 Definition begin_upload e f s := let t:=next_ticket s in
   let r:=UploadRequest e f in
   let updated:=with_next (N.succ t) s in

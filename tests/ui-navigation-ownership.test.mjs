@@ -139,10 +139,10 @@ async function sendSide(page, question) {
 test('late Work creation cannot replace newer creation, navigation, or sidebar visibility choices', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command } = fixture;
-  const scope = page.getByRole('button', { name: '对话范围 · 全部对话', exact: true });
+  const scope = page.getByRole('button', { name: '对话范围 · 未归档对话', exact: true });
   const menu = page.getByRole('menu', { name: '对话范围', exact: true });
   await scope.click();
-  await menu.getByRole('menuitemradio', { name: '全部对话', exact: true, checked: true })
+  await menu.getByRole('menuitemradio', { name: '未归档对话', exact: true, checked: true })
     .and(page.locator(':focus')).waitFor();
   await menu.getByText('0 个对话', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
@@ -150,7 +150,7 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   await scope.and(page.locator(':focus')).waitFor();
   await startWork(page, '产品调研', true);
   await page.getByRole('button', { name: '对话范围 · 产品调研', exact: true }).click();
-  await menu.getByRole('menuitemradio', { name: '全部对话', exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: '未归档对话', exact: true }).click();
   await scope.waitFor();
 
   const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
@@ -192,14 +192,14 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   assert.equal(await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).isVisible(), true,
     'Collapsing navigation while creation is pending keeps the selected conversation');
   assert.equal(await page.getByRole('navigation', { name: 'Task tree', exact: true }).isVisible(), false);
-  await page.getByRole('button', { name: 'Expand Task sidebar', exact: true }).click();
+  await page.getByRole('button', { name: '展开对话侧栏', exact: true }).click();
 
   pending = await holdNextCommand(t, page, 'create_work');
   editor = await requestWork(page);
   await pending.started;
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   await page.setViewportSize({ width: 450, height: 900 });
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).click();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).click();
   await page.getByRole('dialog', { name: '对话', exact: true }).waitFor();
   await pending.release();
   assert.equal(await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).isVisible(), true,
@@ -218,7 +218,7 @@ test('collapsed desktop navigation can search and start a conversation with the 
   await collapse.focus();
   await page.keyboard.press('Enter');
   const shortcuts = page.getByRole('navigation', { name: '快捷操作', exact: true });
-  const expand = shortcuts.getByRole('button', { name: 'Expand Task sidebar', exact: true });
+  const expand = shortcuts.getByRole('button', { name: '展开对话侧栏', exact: true });
   const create = shortcuts.getByRole('button', { name: '新建对话', exact: true });
   const search = shortcuts.getByRole('button', { name: '搜索对话', exact: true });
   const focused = page.locator(':focus');

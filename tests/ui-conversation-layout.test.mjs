@@ -285,7 +285,7 @@ test('conversation rows keep one resting dot and identify execution that needs a
   await idleEntry.locator('[data-task-marker]').click();
   await page.getByRole('combobox', { name: 'Message', exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 740 });
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).click();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: '对话', exact: true });
   await drawer.getByRole('button', { name: title, exact: true }).locator('[data-task-marker]').click();
   await drawer.waitFor({ state: 'hidden' });
@@ -296,7 +296,7 @@ test('conversation rows keep one resting dot and identify execution that needs a
     const notice = row.getByRole('button', { name: new RegExp('^' + caption + ' · ') });
     await notice.waitFor();
     assert.equal(await notice.locator('svg').count(), 1);
-    assert.match(await notice.getAttribute('data-help'), /^.+ · .*归档对话$/u);
+    assert.equal(await notice.getAttribute('data-help'), caption + ' · 查看操作');
     return notice;
   }
 
@@ -340,9 +340,9 @@ test('the status menu resumes a paused conversation and its archive restores the
   await command({ op: 'freeze', task_id });
   await paused.waitFor();
   assert.equal(await waiting.count(), 0);
-  const status = entry.locator('xpath=..').getByRole('button', { name: /^已暂停 · 恢复对话/u });
+  const status = entry.locator('xpath=..').getByRole('button', { name: '已暂停 · 查看操作', exact: true });
   await status.hover();
-  assert.match(await status.getAttribute('data-help'), /恢复对话、归档对话/u);
+  assert.equal(await status.getAttribute('data-help'), '已暂停 · 查看操作');
   await status.click();
   const actions = page.getByRole('menu', { name: '对话操作', exact: true });
   assert.deepEqual(await actions.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),

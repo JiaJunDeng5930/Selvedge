@@ -194,10 +194,14 @@ Definition invocation_face context task (invocation:TaskHistory.invocation) :=
        |Some remote,Some _=>(remote,"","plug",string_field "icon" tool)
        |_,_=>(name,"","task-tool",None) end
      |None=>(name,"","task-tool",None) end end in
- S.TaskToolFace task (TaskHistory.invocation_id invocation)
-   label argument symbol icon
-   (TaskHistory.invocation_running invocation)
-   (match TaskHistory.invocation_result invocation with Some result=>Audit.failed(snd result)|None=>false end).
+ let status:=match TaskHistory.invocation_approval invocation with
+ |Some TaskHistory.ApprovalDenied=>S.ToolApprovalDenied
+ |Some TaskHistory.ApprovalFailed=>S.ToolApprovalFailed
+ |None=>if TaskHistory.invocation_running invocation then S.ToolRunning else
+   match TaskHistory.invocation_result invocation with
+   |Some result=>if Audit.failed(snd result) then S.ToolFailed else S.ToolQuiet
+   |None=>S.ToolQuiet end end in
+ S.TaskToolFace task (TaskHistory.invocation_id invocation) label argument symbol icon status.
 
 Definition result_text (entry:TaskHistory.entry) :=
  let source:=snd entry in

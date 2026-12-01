@@ -46,6 +46,13 @@ export async function readBoardAttachment(home, id, { name } = {}) {
   return { attachment, data };
 }
 
+export class AttachmentImageError extends TypeError {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
 export async function saveBoardAttachment(home, name, stream, { signal } = {}) {
   signal?.throwIfAborted();
   boundary('effect.filename', { value: name });
@@ -64,14 +71,14 @@ export async function saveBoardAttachment(home, name, stream, { signal } = {}) {
   if (mime === 'image/png') {
     // DEFENSE: A compressed PNG inside the byte budget can advertise an unbounded decoded allocation.
     if (data.length < 33 || data.toString('ascii', 12, 16) !== 'IHDR') {
-      throw new TypeError('PNG 图片已损坏。请重新导出图片后上传。');
+      throw new AttachmentImageError('invalid_png', 'PNG 图片已损坏。请重新导出图片后上传。');
     }
     if (data.readUInt32BE(16) * data.readUInt32BE(20) > 16 * 1024 * 1024) {
-      throw new TypeError('PNG 图片像素过多。请缩小图片后上传。');
+      throw new AttachmentImageError('png_pixel_limit', 'PNG 图片像素过多。请缩小图片后上传。');
     }
     // DEFENSE: An uploaded file can have a PNG signature while its chunks or pixels are corrupt.
     try { PNG.sync.read(data); }
-    catch { throw new TypeError('PNG 图片已损坏。请重新导出图片后上传。'); }
+    catch { throw new AttachmentImageError('invalid_png', 'PNG 图片已损坏。请重新导出图片后上传。'); }
   }
   signal?.throwIfAborted();
   const root = await vault(home, { create: true });

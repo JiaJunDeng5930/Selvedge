@@ -462,7 +462,7 @@ Definition project_choice snapshot (s:State.state) {e} occurrence parent(subject
   (Choice SingleChoice(UX.alternative_selected alternative)description
     (Control "select"label Secondary(Input.ActivityAssignment occurrence e(Act.Assignment subject(UX.alternative_value alternative)))
       (domain_availability(UX.alternative_availability alternative))))
-  [information key "label" Information.OptionLabel label;information key "description" Information.Description description]end.
+  [information key "label" Information.OptionLabel label;information key "project-path-description" Information.Description description]end.
 Definition project_menu snapshot (s:State.state) e occurrence parent behavior:=
  let query:=match current_layer s occurrence with Some layer=>State.layer_query layer|None=>""end in
  let content:=match Observation.observe_property snapshot s e UX.ProjectProperty with

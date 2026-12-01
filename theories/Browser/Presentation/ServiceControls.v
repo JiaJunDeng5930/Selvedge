@@ -31,33 +31,48 @@ Definition speech_button parent id label (enabled:bool) event :=
  declared parent Roles.Button(Control("speech/"++id)label Secondary(Input.SpeechInput event)
   (if enabled then Available else Unavailable "音频功能正在使用中")).
 Definition speech_status parent text:node Input.input:=information parent "speech/status" Information.Status text.
-Definition dictation_controls owner parent (speech:Speech.speech) :=
+Definition active_voice_label phase (input_muted output_muted:bool) :=
+ match phase with
+ |Speech.ReadyToSpeak=>if input_muted then "麦克风已静音" else "可以说话"
+ |Speech.HearingSpeech=>if input_muted then "麦克风已静音" else "正在听你说话"
+ |Speech.ProcessingSpeech=>"正在处理刚才的话"
+ |Speech.PlayingReply=>if output_muted then "对方正在回复 · 扬声器已静音" else "对方正在说话"
+ end.
+Definition active_speech_controls owner parent (speech:Speech.speech) :=
  let cancel label:=speech_button parent "cancel-inline" label true Speech.Cancel in
  match Speech.current speech with
  |Speech.Acquiring _ origin _=>if same_editor owner origin then [cancel "开麦中 · 取消"] else []
  |Speech.Recording _ _=>[speech_button parent "finish" "录音中 · 停止" true Speech.FinishDictation]
  |Speech.Transcribing _ target=>if same_editor owner (Speech.target_editor target)
-   then [cancel "转写中 · 取消"] else []
+   then [speech_status parent "转写完成或取消后可发送草稿。";cancel "转写中 · 取消"] else []
  |Speech.Retained target _=>if same_editor owner (Speech.target_editor target)
    then [speech_button parent "insert-inline" "添加听写" true Speech.InsertTranscript] else []
+ |Speech.Voice _ task mic out phase=>if same_editor owner (Message task) then
+   [information parent "speech/call-status" Information.Status (active_voice_label phase mic out)] else []
  |_=>[]end.
 Definition begin_voice_availability speech realtime :=
  match Speech.microphone_available speech with
  |None=>Unavailable "正在检查麦克风是否可用。"
  |Some false=>Unavailable Speech.microphone_unavailable
- |Some true=>match Speech.eligible realtime speech with
-   |Some _=>Available
-   |None=>Unavailable (if realtime then "请选择支持实时语音的连接。" else "请选择支持听写的连接。")end
+ |Some true=>match Speech.capability_status speech with
+   |Speech.CheckingCapabilities=>Unavailable "正在检查音频连接。"
+   |Speech.FailedCapabilities=>Unavailable "无法检查音频连接，请刷新后重试。"
+   |Speech.CheckedCapabilities=>match Speech.eligible realtime speech with
+     |Some _=>Available
+     |None=>Unavailable (if realtime then "请选择支持实时语音的连接。" else "请选择支持听写的连接。")end
+   end
  end.
 Definition speech_controls s e revision parent (speech:Speech.speech) :=
  let draft:=match Draft.contents (State.current_draft s e) with
    |Draft.NewTaskBody message _ _ _ _ _ | Draft.MessageBody _ message _=>Draft.text_value message
    |_=>"" end in
  let free:=Speech.free speech in
- let choices:=match Speech.microphone_available speech,Speech.connections speech with
- |None,_|Some false,_=>[]
- |Some true,[]=>[Settings.sign_in_button (part parent "speech") speech]
- |Some true,values=>map(fun connection=>let selected:=match Speech.selected speech with Some selected=>String.eqb selected(Speech.connection_id connection)|None=>false end in
+ let choices:=match Speech.microphone_available speech, Speech.capability_status speech, Speech.connections speech with
+ |None,_,_|Some false,_,_=>[]
+ |Some true,Speech.CheckingCapabilities,_=>[information parent "speech/connection-status" Information.Status "正在检查音频连接…"]
+ |Some true,Speech.FailedCapabilities,_=>[information parent "speech/connection-status" Information.Status "无法检查音频连接，请刷新后重试。"]
+ |Some true,Speech.CheckedCapabilities,[]=>[Settings.sign_in_button (part parent "speech") speech]
+ |Some true,Speech.CheckedCapabilities,values=>map(fun connection=>let selected:=match Speech.selected speech with Some selected=>String.eqb selected(Speech.connection_id connection)|None=>false end in
    declared parent(if selected then Roles.SelectedButton else Roles.Button)
     (Control(String.append "speech/connection/"(Speech.connection_id connection))(Speech.connection_label connection)Secondary
       (Input.SpeechInput(Speech.Select(Speech.connection_id connection)))
@@ -83,7 +98,7 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
    speech_button parent "dismiss" "丢弃转写"true Speech.DismissTranscript]
  |Speech.CreatingTask _ _ _ _=>[speech_status parent "正在准备麦克风和语音对话…";cancel "取消语音对话"]
  |Speech.ConnectingVoice _ _=>[speech_status parent "正在连接语音…";cancel "取消语音对话"]
- |Speech.Voice _ _ input_muted output_muted=>[speech_status parent "语音已连接";
+ |Speech.Voice _ _ input_muted output_muted phase=>[speech_status parent (active_voice_label phase input_muted output_muted);
    speech_button parent "microphone"(if input_muted then "取消麦克风静音"else"麦克风静音")true Speech.ToggleInputMute;
    speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
    speech_button parent "end" "结束语音对话"true Speech.Cancel]end in
@@ -96,9 +111,8 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
         declared parent Roles.Button (secondary "copy-voice-draft" "复制文字草稿" (Input.CopyDraft draft))]) ++
       [
       Node(part parent "speech-microphone-help") "speech-microphone-help" "查看如何打开语音入口"
-        Roles.Content (ExternalLink ("/voice-help.html"++match e with
-          |Message task=>"?conversation="++show_natural task
-          |_=>""end)) []]
+        Roles.Content (ExternalLink ("/voice-help.html?draft="++(if String.eqb draft "" then "0" else "1")++
+          match e with |Message task=>"&conversation="++show_natural task|_=>""end)) []]
     |_=>[]end)(List.app activity(List.app
    (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
    (List.app(if String.eqb(Speech.live_text speech)""then[]else[read_only parent "speech-live" "语音"(Speech.live_text speech)])
@@ -123,14 +137,14 @@ Definition upload_node (connected:bool) parent (upload:resource Services.upload_
  let name:=file_name(Services.upload_file request) in
  Some(region parent("upload/"++show_natural ticket)"正在上传"Roles.Activity
   [read_only parent("upload/"++show_natural ticket++"/name")"正在上传"name;
-   information parent ("upload-wait/"++show_natural ticket) Information.Status "上传完成后即可发送。";
-   declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传"(Input.ServiceInput(Services.CancelUpload ticket)))])
+   declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传并移除附件"(Input.ServiceInput(Services.CancelUpload ticket)));
+   information parent ("upload-wait/"++show_natural ticket) Information.Status "附件上传完成后即可发送。移除附件后可以先发送文字。"])
 |Resource.Failed ticket request reason=>
  let retryable:=Services.upload_can_retry reason in
  let caption:=file_name(Services.upload_file request) in
  Some(region parent("upload/"++show_natural ticket)"上传失败"Roles.Alert
   ([read_only parent("upload-error/"++show_natural ticket)caption
-     (if retryable then "上传未完成。可以重试，或移除附件继续编辑。" else reason);
+     (value_or "上传未完成。可以重试，或移除附件继续编辑。" (Services.upload_repair reason));
     declared parent Roles.Button(secondary("remove-upload/"++show_natural ticket)"移除附件"(Input.ServiceInput(Services.CancelUpload ticket)))] ++
    (if retryable then [declared parent Roles.Button(Control("retry-upload/"++show_natural ticket)"重试上传" Secondary
      (Input.ServiceInput(Services.RetryUpload ticket))(if connected then Available else Unavailable "重新连接后重试上传"))] else []))%list)

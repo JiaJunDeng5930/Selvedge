@@ -37,7 +37,7 @@ Definition work_name_declaration := ArgumentDeclaration.Text
  (ArgumentDeclaration.TextConstraints 1 ArgumentDeclaration.maximum_natural 4096 false false false None).
 Definition work_creation_name_declaration := ArgumentDeclaration.Union
  [ArgumentDeclaration.Const (JString ""%string);work_name_declaration].
-Record work := Work { work_name : string; work_ui_source : string; work_ui_revision : N }.
+Record work := Work { work_name : string; work_ui_source : string; work_ui_revision : N; work_archived : bool }.
 Inductive graph_message := GraphOutput | GraphLiteral (text : string) | GraphConcat (parts : list graph_message).
 Record graph_action := GraphAction { action_target : string; action_message : graph_message }.
 Record graph_rule := GraphRule { rule_key : string; rule_source : string; rule_actions : list graph_action }.

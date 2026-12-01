@@ -152,6 +152,7 @@ Definition information_key panel := match panel with
  |State.CardDetails card=>"card-details/"++show_natural card
  |State.WorkflowInstanceDetails instance=>"workflow-instance-details/"++show_natural instance
  |State.WorkflowHistory workflow=>"workflow-history/"++show_natural workflow
+ |State.ArchivedWorkflowDefinitions=>"archived-workflows"
  |State.ConversationRelays=>"conversation-relays"
  |State.TaskContext task=>"task-context/"++show_natural task
  |State.PropertySource owner request=>"property-source/"++editor_key owner++"/"++request_key request end.
@@ -448,7 +449,8 @@ Definition step snapshot input state:option result:=match input with
  |Input.ActivitySearch occurrence query=>Some(modify_top occurrence(fun layer=>
    match State.layer_panel layer with
    |State.PropertyPanel _ (Activity.PropertyActivity Model.ModelProperty)
-   |State.CardDecisionPanel _ _|State.BoardFiltersPanel=>Some(set State.layer_query(fun _=>query)layer)
+   |State.CardDecisionPanel _ _|State.BoardFiltersPanel
+   |State.InformationPanel(State.CardDetails _)=>Some(set State.layer_query(fun _=>query)layer)
    |_=>None end)state)
  |Input.OpenEditor owner trigger=>Some(edit_object snapshot owner trigger state)
  |Input.BeginGraphConversation=>Some(begin_graph_conversation snapshot state)

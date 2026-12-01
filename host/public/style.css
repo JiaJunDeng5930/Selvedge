@@ -390,6 +390,30 @@ button[data-activity-destination] > svg { flex: none; }
   pointer-events: none;
 }
 #browser-notices::backdrop { pointer-events: none; background: transparent; }
+#voice-draft-recovery:not([hidden]) {
+  position: absolute;
+  inset-block-start: min(12dvh, 4rem);
+  inset-inline: 1rem;
+  max-inline-size: 29rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-inline: auto;
+  padding: .6rem;
+  color: var(--selvedge-text);
+  background: var(--selvedge-surface);
+  border: 1px solid var(--selvedge-border);
+  border-radius: .375rem;
+  pointer-events: auto;
+}
+#voice-draft-recovery > p { margin: 0; flex: 1 1 10rem; }
+#voice-draft-recovery button {
+  background: var(--selvedge-inset);
+  border: 1px solid var(--selvedge-border);
+  border-radius: .25rem;
+  padding: .35em .5em;
+}
 body:has(> #surface[data-viewport-clipped]) {
   & #announcements[role="alert"], & [data-semantic-key="connection-notice"] {
     inset-block-start: calc(var(--visible-top) + .5rem);
@@ -942,6 +966,7 @@ dialog[data-semantic-key="side-conversation"] {
   min-inline-size: 0 !important;
 }
 [data-semantic-key="composer/accessories"] {
+  flex-wrap: wrap !important;
   padding-inline-end: .3rem;
   border-inline-end: 1px solid var(--selvedge-border);
 }
@@ -956,6 +981,23 @@ dialog[data-semantic-key="side-conversation"] {
   padding: 0 !important;
   border-radius: 6px;
   color: var(--selvedge-muted);
+}
+[data-semantic-key="composer/accessories"] > [data-file-picker]:has([data-image-picker-formats]) {
+  display: inline-flex !important;
+  inline-size: max-content !important;
+  max-inline-size: 100%;
+  padding-inline: .25em !important;
+  text-align: start;
+}
+[data-image-picker-formats] {
+  font-size: .625em;
+  white-space: normal;
+  line-height: 1.2;
+}
+[data-semantic-key="composer/accessories"] > :is([data-semantic-key="speech/status"], [data-semantic-key="speech/call-status"]) {
+  flex: 1 1 7em;
+  min-inline-size: 0 !important;
+  font-size: .75em !important;
 }
 [data-voice-controls] { position: relative; flex: none !important; }
 [data-semantic-key="composer/accessories"] > :is([data-semantic-key="speech/finish"],
@@ -1053,6 +1095,8 @@ dialog[data-semantic-key="side-conversation"] {
     overflow-wrap: anywhere;
   }
   & code { font-family: ui-monospace, monospace; font-size: .8125em; }
+  & pre { overflow-x: auto; }
+  & code > span { display: inline-block; white-space: nowrap; }
   & a { color: var(--selvedge-accent); text-underline-offset: .18em; }
   & button {
     font: inherit;
@@ -1150,9 +1194,7 @@ dialog[data-semantic-key="side-conversation"] {
     flex: none !important;
     justify-content: center !important;
   }
-  [data-semantic-key="composer/permissions"] > :is([data-property-summary], svg:last-of-type) {
-    display: none !important;
-  }
+  [data-semantic-key="composer/permissions"] > svg:last-of-type { display: none !important; }
   [data-voice-controls-body] { inset-inline-start: -46px; }
 }
 @container composer (inline-size < 21rem) {
@@ -1185,9 +1227,18 @@ dialog[data-semantic-key="side-conversation"] {
     justify-content: center !important;
   }
   [data-semantic-key="composer/delivery"] > svg:first-child { display: block !important; }
-  [data-semantic-key="composer/delivery"] > :is([data-property-summary], svg:last-of-type) {
-    display: none !important;
+  [data-semantic-key="composer/delivery"] > svg:last-of-type { display: none !important; }
+}
+@container composer (inline-size < 28rem) {
+  :is([data-semantic-key="composer/permissions"], [data-semantic-key="composer/delivery"]) {
+    inline-size: fit-content !important;
+    max-inline-size: 100%;
+    padding-inline: .35em !important;
   }
+  :is([data-semantic-key="composer/permissions"], [data-semantic-key="composer/delivery"]) [data-property-summary] {
+    font-size: .75em !important;
+  }
+  [data-semantic-key="composer/tools"] { flex-wrap: wrap !important; }
 }
 /* Below the space for six touch targets, give settings their own row. */
 @container composer (inline-size < 17.25rem) {
@@ -1232,6 +1283,9 @@ main:has(> [data-page-region="creation-introduction"]) {
   & > :is([data-page-region="creation-introduction"], [data-page-region="composer-input"]) {
     flex: none !important;
   }
+}
+@media (max-width: 440px) {
+  main:has(> [data-page-region="creation-introduction"])::before { display: none; }
 }
 [data-semantic-key="creation/title"] {
   text-wrap: balance;

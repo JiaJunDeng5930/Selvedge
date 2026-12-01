@@ -446,7 +446,7 @@ test('Model profile edits keep focus in the editor, discard drafts, and persist 
   await page.setViewportSize({ width: 629, height: 588 });
 
   async function openProfile() {
-    await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+    await page.getByRole('button', { name: '全局导航', exact: true }).click();
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await settings.getByRole('radio', { name: '模型', exact: true }).click();
     await launch.click();

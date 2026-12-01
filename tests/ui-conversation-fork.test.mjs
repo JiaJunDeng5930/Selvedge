@@ -85,7 +85,7 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   await expectFocus(page, moreActions);
 
   await page.setViewportSize({ width: 390, height: 700 });
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
   const message = main.getByRole('combobox', { name: 'Message', exact: true });
   const returnLatest = main.getByRole('button', { name: 'Return to latest', exact: true });
   await finalAnswer.waitFor();
@@ -150,7 +150,7 @@ test('a conversation offers its fork at the end and Cancel restores the reading 
   const { task: parentTask } = await command({ op: 'read', task_id: parentId });
   await openTask(page, parentTask.title);
   await page.setViewportSize({ width: 390, height: 700 });
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
   await page.getByRole('main').getByRole('button', { name: '打开侧对话', exact: true }).click();
   const side = page.getByRole('dialog', { name: sideTask.title, exact: true });
   const sideFork = side.getByRole('region', { name: 'Conversation', exact: true }).getByRole('button', { name: forkActionLabel, exact: true });
@@ -179,7 +179,7 @@ test('the fork editor waits for a side conversation to return to its parent', { 
     .getByRole('button', { name: parent.title, exact: true }).first().click();
   await page.setViewportSize({ width: 390, height: 700 });
   const main = page.getByRole('main');
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
   await main.getByRole('button', { name: '打开侧对话', exact: true }).click();
   const side = page.getByRole('dialog', { name: sideTask.title, exact: true });
   const inherited = side.locator('details').filter({ hasText: '展开来源对话' });

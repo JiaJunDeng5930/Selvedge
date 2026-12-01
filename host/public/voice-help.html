@@ -19,12 +19,16 @@
       <p><a href="http://127.0.0.1:LOCAL_FORWARD_PORT/VOICE_ENTRY_FRAGMENT" target="_blank" rel="noopener noreferrer">打开本机语音入口</a>（新标签页）</p>
       <p>如果新标签页提示无法连接，请回到此页，按下方步骤建立转发后再试。</p>
       <p>如果还未转发，并且拥有 VPS 的 SSH 访问权限，请在电脑终端运行下面的命令。把最后一项替换成你连接这台 VPS 时使用的 SSH 地址或主机别名。</p>
-      <pre><code>ssh -N -L 127.0.0.1:LOCAL_FORWARD_PORT:SSH_FORWARD_DESTINATION:LOCAL_FORWARD_PORT &lt;SSH 地址或主机别名&gt;</code></pre>
+      <pre><code>ssh -N -L <span>127.0.0.1:LOCAL_FORWARD_PORT:SSH_FORWARD_DESTINATION:LOCAL_FORWARD_PORT</span> <span>&lt;SSH 地址或主机别名&gt;</span></code></pre>
       <button type="button" id="copy-command" hidden>复制转发命令</button>
       <p id="copy-result" role="status"></p>
       <p>保持命令运行，然后打开上方的本机地址。进入 Selvedge 后，点麦克风图标，选择听写或开始语音对话。</p>
     </section>
-    <p>没有 SSH 访问权限时，请联系部署方获取可用的 HTTPS 入口。</p>
+    <section aria-labelledby="voice-support">
+      <h2 id="voice-support">没有 SSH 访问权限</h2>
+      <p>可以通过 Selvedge 支持渠道请维护者协助确认可用的语音入口。</p>
+      <p><a href="https://github.com/JiaJunDeng5930/Selvedge/issues/new" target="_blank" rel="noopener noreferrer">打开 Selvedge 支持</a>（GitHub 新标签页）</p>
+    </section>
   </main>
 </body>
 </html>

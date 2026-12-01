@@ -336,7 +336,7 @@ test('Returning from a search hit restores its filtered results page and reading
   const search = page.getByRole('button', { name: '搜索对话', exact: true });
   const enterSearch = async () => {
     if (!(await search.isVisible()))
-      await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+      await page.getByRole('button', { name: '全局导航', exact: true }).click();
     await search.click();
   };
   await enterSearch();

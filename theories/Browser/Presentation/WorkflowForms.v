@@ -172,9 +172,17 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
    ("edge/" ++ show_natural (N.of_nat index),
     "连线 " ++ row_number index ++ " · " ++ value_or "未选来源" (string_field "source" edge) ++
     " → " ++ value_or "未选目标" (string_field "target" edge))) (indexed edges)) in
- [Node (part parent "workflow-editor-jump") "workflow-editor-jump" "定位节点或连线" Roles.Field
-   (WorkflowEditorJump targets) [];
-  text_field parent "name" "工作流名称" false value save;
+ let structure:=match edges with
+   |[edge]=> match string_field "source" edge,string_field "target" edge with
+      |Some source,Some target=> "当前路径 · "++source++" → "++target
+      |_,_=>"请为连线选择来源和目标。" end
+   |_=>show_natural(N.of_nat(List.length nodes))++" 个节点 · "++
+       show_natural(N.of_nat(List.length edges))++" 条连线"
+   end in
+ [text_field parent "name" "工作流名称" false value save;
+  information parent "workflow-structure" Information.Description structure;
+  Node (part parent "workflow-editor-jump") "workflow-editor-jump" "定位节点或连线" Roles.Field
+    (WorkflowEditorJump targets) [];
   region parent "workflow-nodes" "节点" Roles.Section
     (group_title node_panel "节点" :: map (node_fields snapshot work node_panel owner feedback nodes edges set_graph) (indexed nodes) ++
      flat_map add_node ["entrance";"task";"exit"])%list;

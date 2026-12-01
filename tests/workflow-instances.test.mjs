@@ -448,7 +448,7 @@ test('workflows can be authored and started in place from the browser', { timeou
       await launchPanel.getByRole('button', { name: '取消', exact: true }).click();
     }
     if (width === 844) {
-      const tasks = page.getByRole('button', { name: 'Open Task list', exact: true });
+      const tasks = page.getByRole('button', { name: '打开对话列表', exact: true });
       await tasks.waitFor();
       const frame = await canvas.boundingBox();
       assert.ok(frame.width >= 550);

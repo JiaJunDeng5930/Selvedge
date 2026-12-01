@@ -130,7 +130,7 @@ test('narrow board search brings a matching card into view again after opening i
   await command({ op: 'create_card', title, status: 'done', task_id });
   await page.setViewportSize({ width: 320, height: 568 });
   const visitBoard = async () => {
-    await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+    await page.getByRole('button', { name: '全局导航', exact: true }).click();
     await page.getByRole('button', { name: '卡片看板', exact: true }).filter({ visible: true }).click();
   };
   await visitBoard();
@@ -161,6 +161,38 @@ test('narrow board search brings a matching card into view again after opening i
   await reader.waitFor();
   await reader.getByRole('button', { name: '返回看板', exact: true }).click();
   await verifyReturn();
+});
+
+test('a renamed card remains accessible when the current query excludes it', async t => {
+  const { page, command } = await browserFixture(t);
+  const oldTitle = 'Prior release check';
+  const newTitle = 'Completed design review';
+  const { card_id } = await command({ op: 'create_card', title: oldTitle });
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  await search.fill(oldTitle);
+  await board.getByRole('article', { name: oldTitle, exact: true })
+    .getByRole('button', { name: '卡片操作', exact: true }).click();
+  await page.getByRole('menu', { name: '卡片操作', exact: true })
+    .getByRole('button', { name: '编辑卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑卡片', exact: true });
+  await editor.getByRole('textbox', { name: '标题', exact: true }).fill(newTitle);
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  const saved = board.getByRole('status').filter({ hasText: `「${newTitle}」已保存。当前筛选未显示这张卡片。` });
+  await saved.waitFor();
+  assert.equal(await search.inputValue(), oldTitle);
+  assert.equal((await command({ op: 'read_card', card_id })).title, newTitle);
+  await board.getByRole('button', { name: '查看已保存的卡片', exact: true }).click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText(newTitle, { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'hidden' });
+  await search.fill(newTitle);
+  await board.getByRole('article', { name: newTitle, exact: true }).waitFor();
+  await saved.waitFor({ state: 'hidden' });
 });
 
 test('enabling board automation includes existing eligible cards and disabling preserves active conversations', async t => {
@@ -537,12 +569,12 @@ test('card save shows whether a model will start, wait, or remain manual', async
   await page.getByText(`Task #${task_id}`, { exact: true }).waitFor({ state: 'attached' });
   await consequence(first, '只保存卡片。移到「待办」可自动排队。');
   assert.equal(assessments, assessed, 'Unrelated commits retain the board preview without a request');
-  const optionFields = ['状态', '优先级', '负责人', '所属项目']
+  const optionFields = ['状态', '所属项目']
     .map(name => first.getByRole('combobox', { name, exact: true }));
   await page.waitForFunction(ids => {
     const boxes = ids.map(id => document.getElementById(id)?.getBoundingClientRect());
     const beside = (first, second) => first && second && Math.abs(first.y - second.y) <= 1 && first.right <= second.left;
-    return beside(boxes[0], boxes[1]) && beside(boxes[2], boxes[3]);
+    return beside(boxes[0], boxes[1]);
   }, await Promise.all(optionFields.map(field => field.getAttribute('id'))));
   const upload = first.locator('input[type="file"]').and(first.getByLabel('添加附件', { exact: true }));
   const labels = first.getByRole('textbox', { name: '标签', exact: true });
@@ -678,7 +710,7 @@ test('the mobile card editor keeps real repairs visible and missing model choice
 
   await options.click();
   const stage = dialog.getByRole('combobox', { name: '状态', exact: true });
-  await stage.waitFor({ state: 'hidden' });
+  await stage.waitFor({ state: 'visible' });
   await description.fill('Review this step and keep the details in the card.\n'.repeat(18));
   const assisted = dialog.getByRole('checkbox', { name: '用模型整理标题和描述', exact: true });
   const model = dialog.getByRole('combobox', { name: '整理用的模型', exact: true });
@@ -711,7 +743,7 @@ test('the mobile card editor keeps real repairs visible and missing model choice
   await page.keyboard.press('Tab');
   const focused = locator => locator.evaluate(element => element === document.activeElement);
   assert.equal(await focused(description), true);
-  for (let index = 0; index < 4 && !(await focused(model)); index++) await page.keyboard.press('Tab');
+  for (let index = 0; index < 5 && !(await focused(model)); index++) await page.keyboard.press('Tab');
   assert.equal(await focused(model), true, 'Tab reaches the required model selector');
   await page.keyboard.press('i');
   assert.equal(await model.inputValue(), 'interactive');

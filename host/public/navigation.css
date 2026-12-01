@@ -71,7 +71,7 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
     display: none;
   }
   [data-surface-role="compact-header"] > button:not([data-surface-role="compact-work-scope"]) {
-    --compact-nav-width: max(44px, min(3rem, 16vw));
+    --compact-nav-width: max(44px, min(2.25rem, 14vw));
     flex: 0 0 var(--compact-nav-width) !important;
     inline-size: var(--compact-nav-width) !important;
     min-inline-size: var(--compact-nav-width) !important;
@@ -89,14 +89,15 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
 }
 [data-workspace-navigation="shortcuts"] > button { flex-shrink: 0 !important; }
 
-@media (min-height: 30rem) {
-  [data-workspace-navigation="collection"] { scroll-padding-block-start: 3rem; }
-  [data-workspace-navigation="collection"] > [data-semantic-key="task-creation"] {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
-    background: var(--selvedge-navigation) !important;
-  }
+[data-workspace-sidebar] > [data-semantic-key="task-creation"] {
+  flex: none !important;
+  padding-block-end: .25rem !important;
+  border-block-end: 1px solid var(--selvedge-border) !important;
+  background: var(--selvedge-navigation) !important;
+}
+[data-workspace-sidebar] button[data-semantic-key="task-status-actions"][data-help]::after {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
 }
 
 [data-workspace-navigation="shortcuts"] > button[data-help]::after {
@@ -137,6 +138,19 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
   block-size: auto !important;
 }
 
+[data-semantic-key="task-identity"] {
+  flex: none !important;
+  inline-size: auto !important;
+  max-inline-size: 100%;
+  color: var(--selvedge-muted) !important;
+  font-size: .75em !important;
+  overflow-wrap: anywhere;
+}
+[data-task-tree-row] [data-semantic-key="task-visible-title"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 [data-workspace-sidebar] [data-task-tree-row] [data-navigation-slot="status"] svg {
   inline-size: .75rem !important;
   block-size: .75rem !important;
@@ -228,21 +242,19 @@ dialog[data-semantic-key="work-overview"] {
     justify-content: flex-start !important;
   }
   & [data-semantic-key="work-choice"] > span:has(> [data-semantic-key="name"]) {
-    flex-direction: row !important;
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem !important;
+    flex-direction: column !important;
+    align-items: flex-start;
+    gap: .125rem !important;
   }
   & [data-semantic-key="name"] {
-    flex: 1 1 0% !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap !important;
+    overflow-wrap: anywhere;
+    text-align: start;
+    white-space: normal !important;
   }
   & [data-semantic-key="description"] {
-    flex: none !important;
     inline-size: auto !important;
-    white-space: nowrap !important;
+    color: var(--selvedge-muted) !important;
+    font-size: .75em !important;
   }
   & [data-semantic-key="work/new"] {
     border-block-start: 1px solid var(--selvedge-border) !important;

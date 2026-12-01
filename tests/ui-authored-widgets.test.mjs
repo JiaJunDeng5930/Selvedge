@@ -195,7 +195,7 @@ test('authored motion, metrics and tables remain readable in the conversation', 
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 740 });
-    await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+    await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
     await arranged('column').waitFor();
     const mobile = await motionGeometry();
     assert.ok(mobile.readable && mobile.withinViewport, `${width}px: icon and full label remain on one line`);
@@ -267,7 +267,7 @@ test('authored checkboxes, result metrics and message actions have distinct visu
   for (const width of [1280, 390, 320]) {
     if (width !== 1280) {
       await page.setViewportSize({ width, height: 740 });
-      await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+      await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
     }
     const [first, second] = await Promise.all([bounds(annual), bounds(details)]);
     assert.ok(Math.abs(first.indicator.x - second.indicator.x) <= 1 &&

@@ -10,13 +10,15 @@ Open Scope string_scope.
 
 Definition entry := (nat * json)%type.
 
+Inductive approval_disposition := ApprovalDenied | ApprovalFailed.
 Record invocation := Invocation {
  invocation_entry : entry;
  invocation_id : string;
  invocation_running : bool;
  invocation_result : option entry;
  invocation_receipt : option entry;
- invocation_operation : option json
+ invocation_operation : option json;
+ invocation_approval : option approval_disposition
 }.
 
 Inductive step :=
@@ -46,16 +48,18 @@ Record evidence := Evidence {
  current_operation : option json;
  provider_result : option entry;
  published_result : option entry;
- execution_receipt : option entry
+ execution_receipt : option entry;
+ approval_disposition_of_call : option approval_disposition
 }.
-Definition empty_evidence := Evidence None None None None None.
+Definition empty_evidence := Evidence None None None None None None.
 Definition evidence_for id (calls : Calls.t evidence) := value_or empty_evidence (Calls.find id calls).
 Definition update id edit calls := Calls.add id (edit (evidence_for id calls)) calls.
 
 Definition index_operation calls operation :=
  match string_field "call_id" operation with
  | Some id => update id (fun before => Evidence (invocation_position before) (Some operation)
-   (provider_result before) (published_result before) (execution_receipt before)) calls
+   (provider_result before) (published_result before) (execution_receipt before)
+   (approval_disposition_of_call before)) calls
  | None => calls end.
 
 Definition record_result kind result before :=
@@ -63,15 +67,28 @@ Definition record_result kind result before :=
   | ProviderResult => (Some result, published_result before, execution_receipt before)
   | PublishedResult => (provider_result before, Some result, execution_receipt before)
   | ExecutionReceipt => (provider_result before, published_result before, Some result)
-  end in Evidence (invocation_position before) (current_operation before) provider published receipt.
+ end in Evidence (invocation_position before) (current_operation before) provider published receipt
+   (approval_disposition_of_call before).
+
+Definition record_approval message calls :=
+ let disposition:=match text "decision" (Audit.approval_outcome message) with
+ |"deny"=>Some ApprovalDenied
+ |"failed"=>Some ApprovalFailed
+ |_=>None end in
+ match bind (field "call" message) (string_field "id"),disposition with
+ |Some id,Some status=>update id (fun before=>Evidence (invocation_position before) (current_operation before)
+   (provider_result before) (published_result before) (execution_receipt before) (Some status)) calls
+ |_,_=>calls end.
 
 Definition index_entry calls (item : entry) :=
  let '(position, message) := item in
  match text "role" message with
  | "function_call" => match invocation_identity message with
    | Some id => update id (fun before => Evidence (Some position) (current_operation before)
-     (provider_result before) (published_result before) (execution_receipt before)) calls
+     (provider_result before) (published_result before) (execution_receipt before)
+     (approval_disposition_of_call before)) calls
    | None => calls end
+ | "approval_record" => record_approval message calls
  | _ => match result_identity message with
    | Some (id,kind) =>
      let before := evidence_for id calls in
@@ -116,7 +133,7 @@ Definition present_call item id before :=
   | Some result, None => (Some result, None)
   | None, _ => (receipt, None) end in
  let operation := current_operation before in
- Invocation item id (operation_running operation) primary original operation.
+ Invocation item id (operation_running operation) primary original operation (approval_disposition_of_call before).
 
 Definition belongs_to_call calls kind id position :=
  match result_for kind (evidence_for id calls) with

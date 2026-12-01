@@ -20,6 +20,7 @@ Definition public_command := command_value command_specs.
 Inductive information_panel := TaskDetails (task : N) | CardDetails (card : N)
 | WorkflowInstanceDetails (instance : N)
 | WorkflowHistory (workflow : N)
+| ArchivedWorkflowDefinitions
 | ConversationRelays
 | TaskContext (task : N) | PropertySource (owner : editor) (request : activity_request).
 Inductive board_panel := BoardSettings | BoardFilters | ArchivedCards.
@@ -98,6 +99,7 @@ Record search := Search {
 }.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
 Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
+Record board_save_receipt := BoardSaveReceipt { saved_card:N; board_save_visit:N }.
 Record authoring := Authoring {
   drafts : list draft;
   next : N;
@@ -106,7 +108,8 @@ Record authoring := Authoring {
   skill_catalogs : list (resource skill_request (list SkillMention.skill));
   mentions : list (editor * SkillMention.mention_state);
   draft_model_manual : bool;
-  last_approval : option approval_receipt
+  last_approval : option approval_receipt;
+  last_board_save : option board_save_receipt
 }.
 Inductive reading_intent := FollowingLatest | ReadingHistory.
 Record reader := Reader { reading_task : N; reader_generation : N;
@@ -191,7 +194,7 @@ Definition pending_search state:=existsb(fun pending=>match purpose pending with
  |SearchSubmission _ _ _ _=>true|_=>false end)(awaiting(authoring_state state)).
 Definition initial := State
   (Navigation Start None [] AutomaticNavigation true 0 [] None)
-  (Authoring [] 0 [] (Search "" None None None None None) [] [] false None)
+  (Authoring [] 0 [] (Search "" None None None None None) [] [] false None None)
   Services.initial Speech.initial [] [] Selvedge.Interaction.Interactive.State.initial
   BoardFilter.empty DocumentState.initial_retention [] [] None 0.
 Definition with_navigation value := set navigation_state (fun _=>value).
@@ -202,7 +205,9 @@ Definition with_streams value := set stream_state (fun _=>value).
 Definition with_readers value := set readers (fun _=>value).
 Definition with_retention value := set document_retention (fun _=>value).
 Definition with_interactive_state value := set interactive_state (fun _=>value).
-Definition with_board value := set board_selection (fun _=>value).
+Definition with_board value state :=
+ with_authoring (set last_board_save (fun _=>None) (authoring_state state))
+   (set board_selection (fun _=>value) state).
 Definition with_collapsed value := set collapsed_projects (fun _=>value).
 Definition with_collapsed_tasks value := set collapsed_tasks (fun _=>value).
 Definition with_now value := set now (fun _=>value).

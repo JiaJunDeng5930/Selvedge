@@ -98,7 +98,7 @@ test('authored forms and state adjustments keep related controls together', { ti
   assert.equal(await metric.getByText('点击计数', { exact: true }).isVisible(), true);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    if (width < 500) await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+    if (width < 500) await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
     await textFields.locator(`xpath=parent::*[@data-native-row-direction="${width === 1280 ? 'row' : 'column'}"]`).waitFor();
     const note = await notes.evaluate(node => {
       const style = getComputedStyle(node);

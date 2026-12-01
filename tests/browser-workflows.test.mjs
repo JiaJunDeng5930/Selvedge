@@ -267,7 +267,7 @@ test('ordered image content and the active composer survive responsive navigatio
   await message.focus();
   const narrowWidth = 390;
   await page.setViewportSize({ width: narrowWidth, height: 900 });
-  const tasks = page.getByRole('button', { name: 'Open Task list', exact: true });
+  const tasks = page.getByRole('button', { name: '打开对话列表', exact: true });
   await tasks.waitFor();
   const composerActions = [
     page.getByLabel('Attach files', { exact: true }),
@@ -292,7 +292,7 @@ test('ordered image content and the active composer survive responsive navigatio
   await taskDrawer.waitFor({ state: 'hidden' });
   assert.equal(await tasks.evaluate(node => node === document.activeElement), true,
     'Closing the Task tree restores its actual keyboard launcher');
-  const launcher = page.getByRole('button', { name: 'Global navigation', exact: true });
+  const launcher = page.getByRole('button', { name: '全局导航', exact: true });
   await launcher.press('Enter');
   const navigation = page.getByRole('dialog').getByRole('navigation', { name: 'Global destinations', exact: true });
   await navigation.getByRole('button', { name: '项目', exact: true }).waitFor();

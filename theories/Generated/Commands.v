@@ -1050,6 +1050,28 @@ Definition Admit_restore_task := @CommandPayload.admit restore_task_schema resto
 Definition restore_task_task_id_admitted (payload : restore_task_payload) := let values := proj1_sig (CommandPayload.values payload) in (fst (snd values)).
 Definition restore_task_task_id (payload : restore_task_payload) := ArgumentProjection.field (Field "task_id" KNatural) (List.nth 1 restore_task_input_declaration (Arguments.Argument "" (Arguments.Scalar KJson) false "")) eq_refl (restore_task_task_id_admitted payload).
 
+Definition set_work_archived_schema := command_fields (List.nth 84 Selvedge.Kernel.Commands.command_specs (Command "" [])).
+Definition set_work_archived_input_declaration := Selvedge.Programming.CommandDeclarations.command_arguments true (List.nth 84 Selvedge.Kernel.Commands.command_declarations (DeclareCommand KernelChange TaskExcluded (WireCommand "" []))).
+Definition set_work_archived_payload := CommandPayload.t set_work_archived_schema set_work_archived_input_declaration true.
+Definition set_work_archived_proposal := CommandPayload.t set_work_archived_schema set_work_archived_input_declaration false.
+Definition Build_set_work_archived (proposed_set_work_archived_work_id : denote KNatural) (proposed_set_work_archived_archived : denote KBool) : set_work_archived_proposal := CommandPayload.propose (@FCons (Field "work_id" KNatural) _ proposed_set_work_archived_work_id (@FCons (Field "archived" KBool) _ proposed_set_work_archived_archived FNil)).
+Definition Admit_set_work_archived := @CommandPayload.admit set_work_archived_schema set_work_archived_input_declaration.
+Definition set_work_archived_work_id_admitted (payload : set_work_archived_payload) := let values := proj1_sig (CommandPayload.values payload) in (fst (snd values)).
+Definition set_work_archived_work_id (payload : set_work_archived_payload) := ArgumentProjection.field (Field "work_id" KNatural) (List.nth 1 set_work_archived_input_declaration (Arguments.Argument "" (Arguments.Scalar KJson) false "")) eq_refl (set_work_archived_work_id_admitted payload).
+Definition set_work_archived_archived_admitted (payload : set_work_archived_payload) := let values := proj1_sig (CommandPayload.values payload) in (fst (snd (snd values))).
+Definition set_work_archived_archived (payload : set_work_archived_payload) := ArgumentProjection.field (Field "archived" KBool) (List.nth 2 set_work_archived_input_declaration (Arguments.Argument "" (Arguments.Scalar KJson) false "")) eq_refl (set_work_archived_archived_admitted payload).
+
+Definition set_workflow_archived_schema := command_fields (List.nth 85 Selvedge.Kernel.Commands.command_specs (Command "" [])).
+Definition set_workflow_archived_input_declaration := Selvedge.Programming.CommandDeclarations.command_arguments true (List.nth 85 Selvedge.Kernel.Commands.command_declarations (DeclareCommand KernelChange TaskExcluded (WireCommand "" []))).
+Definition set_workflow_archived_payload := CommandPayload.t set_workflow_archived_schema set_workflow_archived_input_declaration true.
+Definition set_workflow_archived_proposal := CommandPayload.t set_workflow_archived_schema set_workflow_archived_input_declaration false.
+Definition Build_set_workflow_archived (proposed_set_workflow_archived_workflow_id : denote KNatural) (proposed_set_workflow_archived_archived : denote KBool) : set_workflow_archived_proposal := CommandPayload.propose (@FCons (Field "workflow_id" KNatural) _ proposed_set_workflow_archived_workflow_id (@FCons (Field "archived" KBool) _ proposed_set_workflow_archived_archived FNil)).
+Definition Admit_set_workflow_archived := @CommandPayload.admit set_workflow_archived_schema set_workflow_archived_input_declaration.
+Definition set_workflow_archived_workflow_id_admitted (payload : set_workflow_archived_payload) := let values := proj1_sig (CommandPayload.values payload) in (fst (snd values)).
+Definition set_workflow_archived_workflow_id (payload : set_workflow_archived_payload) := ArgumentProjection.field (Field "workflow_id" KNatural) (List.nth 1 set_workflow_archived_input_declaration (Arguments.Argument "" (Arguments.Scalar KJson) false "")) eq_refl (set_workflow_archived_workflow_id_admitted payload).
+Definition set_workflow_archived_archived_admitted (payload : set_workflow_archived_payload) := let values := proj1_sig (CommandPayload.values payload) in (fst (snd (snd values))).
+Definition set_workflow_archived_archived (payload : set_workflow_archived_payload) := ArgumentProjection.field (Field "archived" KBool) (List.nth 2 set_workflow_archived_input_declaration (Arguments.Argument "" (Arguments.Scalar KJson) false "")) eq_refl (set_workflow_archived_archived_admitted payload).
+
 Inductive command_value (admitted : bool) : Type :=
 
 | Cmd_configure_task_execution (payload : CommandPayload.t configure_task_execution_schema configure_task_execution_input_declaration admitted)
@@ -1219,6 +1241,10 @@ Inductive command_value (admitted : bool) : Type :=
 | Cmd_start_ticket_workflow (payload : CommandPayload.t start_ticket_workflow_schema start_ticket_workflow_input_declaration admitted)
 
 | Cmd_restore_task (payload : CommandPayload.t restore_task_schema restore_task_input_declaration admitted)
+
+| Cmd_set_work_archived (payload : CommandPayload.t set_work_archived_schema set_work_archived_input_declaration admitted)
+
+| Cmd_set_workflow_archived (payload : CommandPayload.t set_workflow_archived_schema set_workflow_archived_input_declaration admitted)
 
 .
 
@@ -1390,6 +1416,10 @@ Arguments Cmd_start_ticket_workflow {admitted}.
 
 Arguments Cmd_restore_task {admitted}.
 
+Arguments Cmd_set_work_archived {admitted}.
+
+Arguments Cmd_set_workflow_archived {admitted}.
+
 Definition command := command_value true.
 
 Definition proposal := command_value false.
@@ -1400,7 +1430,7 @@ Definition proposal := command_value false.
 
 Definition command_interpretations : Selvedge.Programming.CommandDeclarations.interpretations true Selvedge.Kernel.Commands.command_declarations command :=
 
-((fun arguments => Cmd_configure_task_execution (Admit_configure_task_execution arguments)), ((fun arguments => Cmd_create (Admit_create arguments)), ((fun arguments => Cmd_create_idle (Admit_create_idle arguments)), ((fun arguments => Cmd_send (Admit_send arguments)), ((fun arguments => Cmd_steer (Admit_steer arguments)), ((fun arguments => Cmd_cancel_operation (Admit_cancel_operation arguments)), ((fun arguments => Cmd_freeze (Admit_freeze arguments)), ((fun arguments => Cmd_unfreeze (Admit_unfreeze arguments)), ((fun arguments => Cmd_stop (Admit_stop arguments)), ((fun arguments => Cmd_interrupt (Admit_interrupt arguments)), ((fun arguments => Cmd_archive (Admit_archive arguments)), ((fun arguments => Cmd_fork (Admit_fork arguments)), ((fun arguments => Cmd_monitor_task (Admit_monitor_task arguments)), ((fun arguments => Cmd_unmonitor_task (Admit_unmonitor_task arguments)), ((fun arguments => Cmd_open_side_conversation (Admit_open_side_conversation arguments)), ((fun arguments => Cmd_return_side_conversation (Admit_return_side_conversation arguments)), ((fun arguments => Cmd_compact (Admit_compact arguments)), ((fun arguments => Cmd_read (Admit_read arguments)), ((fun arguments => Cmd_search_history (Admit_search_history arguments)), ((fun arguments => Cmd_list (Admit_list arguments)), ((fun arguments => Cmd_describe (Admit_describe arguments)), ((fun arguments => Cmd_create_project (Admit_create_project arguments)), ((fun arguments => Cmd_update_project (Admit_update_project arguments)), ((fun arguments => Cmd_delete_project (Admit_delete_project arguments)), ((fun arguments => Cmd_list_projects (Admit_list_projects arguments)), ((fun arguments => Cmd_read_project (Admit_read_project arguments)), ((fun arguments => Cmd_review_approval (Admit_review_approval arguments)), ((fun arguments => Cmd_record_speech_transcript (Admit_record_speech_transcript arguments)), ((fun arguments => Cmd_accept_speech_delegation (Admit_accept_speech_delegation arguments)), ((fun arguments => Cmd_create_card (Admit_create_card arguments)), ((fun arguments => Cmd_update_card (Admit_update_card arguments)), ((fun arguments => Cmd_move_card (Admit_move_card arguments)), ((fun arguments => Cmd_archive_card (Admit_archive_card arguments)), ((fun arguments => Cmd_restore_card (Admit_restore_card arguments)), ((fun arguments => Cmd_delete_card (Admit_delete_card arguments)), ((fun arguments => Cmd_run_card (Admit_run_card arguments)), ((fun arguments => Cmd_link_card (Admit_link_card arguments)), ((fun arguments => Cmd_regenerate_card_title (Admit_regenerate_card_title arguments)), ((fun arguments => Cmd_pin_card (Admit_pin_card arguments)), ((fun arguments => Cmd_board_settings (Admit_board_settings arguments)), ((fun arguments => Cmd_list_cards (Admit_list_cards arguments)), ((fun arguments => Cmd_read_card (Admit_read_card arguments)), ((fun arguments => Cmd_configure_chatgpt_connections (Admit_configure_chatgpt_connections arguments)), ((fun arguments => Cmd_chatgpt_exec (Admit_chatgpt_exec arguments)), ((fun arguments => Cmd_chatgpt_cancel (Admit_chatgpt_cancel arguments)), ((fun arguments => Cmd_chatgpt_forget (Admit_chatgpt_forget arguments)), ((fun arguments => Cmd_chatgpt_projects (Admit_chatgpt_projects arguments)), ((fun arguments => Cmd_chatgpt_project (Admit_chatgpt_project arguments)), ((fun arguments => Cmd_chatgpt_operation (Admit_chatgpt_operation arguments)), ((fun arguments => Cmd_chatgpt_operations (Admit_chatgpt_operations arguments)), ((fun arguments => Cmd_remote_enable (Admit_remote_enable arguments)), ((fun arguments => Cmd_remote_disable (Admit_remote_disable arguments)), ((fun arguments => Cmd_remote_grant (Admit_remote_grant arguments)), ((fun arguments => Cmd_remote_revoke (Admit_remote_revoke arguments)), ((fun arguments => Cmd_remote_status (Admit_remote_status arguments)), ((fun arguments => Cmd_create_task_graph (Admit_create_task_graph arguments)), ((fun arguments => Cmd_update_task_graph (Admit_update_task_graph arguments)), ((fun arguments => Cmd_delete_task_graph (Admit_delete_task_graph arguments)), ((fun arguments => Cmd_list_task_graphs (Admit_list_task_graphs arguments)), ((fun arguments => Cmd_read_task_graph (Admit_read_task_graph arguments)), ((fun arguments => Cmd_read_title_settings (Admit_read_title_settings arguments)), ((fun arguments => Cmd_configure_title_settings (Admit_configure_title_settings arguments)), ((fun arguments => Cmd_create_work (Admit_create_work arguments)), ((fun arguments => Cmd_rename_work (Admit_rename_work arguments)), ((fun arguments => Cmd_create_work_task (Admit_create_work_task arguments)), ((fun arguments => Cmd_list_works (Admit_list_works arguments)), ((fun arguments => Cmd_read_work (Admit_read_work arguments)), ((fun arguments => Cmd_read_work_ui (Admit_read_work_ui arguments)), ((fun arguments => Cmd_apply_work_ui_patch (Admit_apply_work_ui_patch arguments)), ((fun arguments => Cmd_create_worktree_task (Admit_create_worktree_task arguments)), ((fun arguments => Cmd_create_workspace_task (Admit_create_workspace_task arguments)), ((fun arguments => Cmd_list_worktrees (Admit_list_worktrees arguments)), ((fun arguments => Cmd_read_worktree (Admit_read_worktree arguments)), ((fun arguments => Cmd_retry_worktree_archive (Admit_retry_worktree_archive arguments)), ((fun arguments => Cmd_resolve_workspace (Admit_resolve_workspace arguments)), ((fun arguments => Cmd_create_workflow (Admit_create_workflow arguments)), ((fun arguments => Cmd_update_workflow (Admit_update_workflow arguments)), ((fun arguments => Cmd_start_workflow (Admit_start_workflow arguments)), ((fun arguments => Cmd_list_workflows (Admit_list_workflows arguments)), ((fun arguments => Cmd_read_workflow_instance (Admit_read_workflow_instance arguments)), ((fun arguments => Cmd_choose_workflow_connection (Admit_choose_workflow_connection arguments)), ((fun arguments => Cmd_configure_ticket_workflow (Admit_configure_ticket_workflow arguments)), ((fun arguments => Cmd_start_ticket_workflow (Admit_start_ticket_workflow arguments)), ((fun arguments => Cmd_restore_task (Admit_restore_task arguments)), tt)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))).
+((fun arguments => Cmd_configure_task_execution (Admit_configure_task_execution arguments)), ((fun arguments => Cmd_create (Admit_create arguments)), ((fun arguments => Cmd_create_idle (Admit_create_idle arguments)), ((fun arguments => Cmd_send (Admit_send arguments)), ((fun arguments => Cmd_steer (Admit_steer arguments)), ((fun arguments => Cmd_cancel_operation (Admit_cancel_operation arguments)), ((fun arguments => Cmd_freeze (Admit_freeze arguments)), ((fun arguments => Cmd_unfreeze (Admit_unfreeze arguments)), ((fun arguments => Cmd_stop (Admit_stop arguments)), ((fun arguments => Cmd_interrupt (Admit_interrupt arguments)), ((fun arguments => Cmd_archive (Admit_archive arguments)), ((fun arguments => Cmd_fork (Admit_fork arguments)), ((fun arguments => Cmd_monitor_task (Admit_monitor_task arguments)), ((fun arguments => Cmd_unmonitor_task (Admit_unmonitor_task arguments)), ((fun arguments => Cmd_open_side_conversation (Admit_open_side_conversation arguments)), ((fun arguments => Cmd_return_side_conversation (Admit_return_side_conversation arguments)), ((fun arguments => Cmd_compact (Admit_compact arguments)), ((fun arguments => Cmd_read (Admit_read arguments)), ((fun arguments => Cmd_search_history (Admit_search_history arguments)), ((fun arguments => Cmd_list (Admit_list arguments)), ((fun arguments => Cmd_describe (Admit_describe arguments)), ((fun arguments => Cmd_create_project (Admit_create_project arguments)), ((fun arguments => Cmd_update_project (Admit_update_project arguments)), ((fun arguments => Cmd_delete_project (Admit_delete_project arguments)), ((fun arguments => Cmd_list_projects (Admit_list_projects arguments)), ((fun arguments => Cmd_read_project (Admit_read_project arguments)), ((fun arguments => Cmd_review_approval (Admit_review_approval arguments)), ((fun arguments => Cmd_record_speech_transcript (Admit_record_speech_transcript arguments)), ((fun arguments => Cmd_accept_speech_delegation (Admit_accept_speech_delegation arguments)), ((fun arguments => Cmd_create_card (Admit_create_card arguments)), ((fun arguments => Cmd_update_card (Admit_update_card arguments)), ((fun arguments => Cmd_move_card (Admit_move_card arguments)), ((fun arguments => Cmd_archive_card (Admit_archive_card arguments)), ((fun arguments => Cmd_restore_card (Admit_restore_card arguments)), ((fun arguments => Cmd_delete_card (Admit_delete_card arguments)), ((fun arguments => Cmd_run_card (Admit_run_card arguments)), ((fun arguments => Cmd_link_card (Admit_link_card arguments)), ((fun arguments => Cmd_regenerate_card_title (Admit_regenerate_card_title arguments)), ((fun arguments => Cmd_pin_card (Admit_pin_card arguments)), ((fun arguments => Cmd_board_settings (Admit_board_settings arguments)), ((fun arguments => Cmd_list_cards (Admit_list_cards arguments)), ((fun arguments => Cmd_read_card (Admit_read_card arguments)), ((fun arguments => Cmd_configure_chatgpt_connections (Admit_configure_chatgpt_connections arguments)), ((fun arguments => Cmd_chatgpt_exec (Admit_chatgpt_exec arguments)), ((fun arguments => Cmd_chatgpt_cancel (Admit_chatgpt_cancel arguments)), ((fun arguments => Cmd_chatgpt_forget (Admit_chatgpt_forget arguments)), ((fun arguments => Cmd_chatgpt_projects (Admit_chatgpt_projects arguments)), ((fun arguments => Cmd_chatgpt_project (Admit_chatgpt_project arguments)), ((fun arguments => Cmd_chatgpt_operation (Admit_chatgpt_operation arguments)), ((fun arguments => Cmd_chatgpt_operations (Admit_chatgpt_operations arguments)), ((fun arguments => Cmd_remote_enable (Admit_remote_enable arguments)), ((fun arguments => Cmd_remote_disable (Admit_remote_disable arguments)), ((fun arguments => Cmd_remote_grant (Admit_remote_grant arguments)), ((fun arguments => Cmd_remote_revoke (Admit_remote_revoke arguments)), ((fun arguments => Cmd_remote_status (Admit_remote_status arguments)), ((fun arguments => Cmd_create_task_graph (Admit_create_task_graph arguments)), ((fun arguments => Cmd_update_task_graph (Admit_update_task_graph arguments)), ((fun arguments => Cmd_delete_task_graph (Admit_delete_task_graph arguments)), ((fun arguments => Cmd_list_task_graphs (Admit_list_task_graphs arguments)), ((fun arguments => Cmd_read_task_graph (Admit_read_task_graph arguments)), ((fun arguments => Cmd_read_title_settings (Admit_read_title_settings arguments)), ((fun arguments => Cmd_configure_title_settings (Admit_configure_title_settings arguments)), ((fun arguments => Cmd_create_work (Admit_create_work arguments)), ((fun arguments => Cmd_rename_work (Admit_rename_work arguments)), ((fun arguments => Cmd_create_work_task (Admit_create_work_task arguments)), ((fun arguments => Cmd_list_works (Admit_list_works arguments)), ((fun arguments => Cmd_read_work (Admit_read_work arguments)), ((fun arguments => Cmd_read_work_ui (Admit_read_work_ui arguments)), ((fun arguments => Cmd_apply_work_ui_patch (Admit_apply_work_ui_patch arguments)), ((fun arguments => Cmd_create_worktree_task (Admit_create_worktree_task arguments)), ((fun arguments => Cmd_create_workspace_task (Admit_create_workspace_task arguments)), ((fun arguments => Cmd_list_worktrees (Admit_list_worktrees arguments)), ((fun arguments => Cmd_read_worktree (Admit_read_worktree arguments)), ((fun arguments => Cmd_retry_worktree_archive (Admit_retry_worktree_archive arguments)), ((fun arguments => Cmd_resolve_workspace (Admit_resolve_workspace arguments)), ((fun arguments => Cmd_create_workflow (Admit_create_workflow arguments)), ((fun arguments => Cmd_update_workflow (Admit_update_workflow arguments)), ((fun arguments => Cmd_start_workflow (Admit_start_workflow arguments)), ((fun arguments => Cmd_list_workflows (Admit_list_workflows arguments)), ((fun arguments => Cmd_read_workflow_instance (Admit_read_workflow_instance arguments)), ((fun arguments => Cmd_choose_workflow_connection (Admit_choose_workflow_connection arguments)), ((fun arguments => Cmd_configure_ticket_workflow (Admit_configure_ticket_workflow arguments)), ((fun arguments => Cmd_start_ticket_workflow (Admit_start_ticket_workflow arguments)), ((fun arguments => Cmd_restore_task (Admit_restore_task arguments)), ((fun arguments => Cmd_set_work_archived (Admit_set_work_archived arguments)), ((fun arguments => Cmd_set_workflow_archived (Admit_set_workflow_archived arguments)), tt)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))).
 
 Definition admitted_command := Selvedge.Kernel.CommandDeclarations.observed_command.
 
@@ -1584,6 +1614,10 @@ Definition declared_command {admitted} (value : command_value admitted) : comman
 
 | Cmd_restore_task _ => List.nth 83 Selvedge.Kernel.Commands.command_specs (Command "" [])
 
+| Cmd_set_work_archived _ => List.nth 84 Selvedge.Kernel.Commands.command_specs (Command "" [])
+
+| Cmd_set_workflow_archived _ => List.nth 85 Selvedge.Kernel.Commands.command_specs (Command "" [])
+
 end.
 
 Definition read_only (value : command) : bool :=
@@ -1760,6 +1794,10 @@ Definition encode {admitted} (value : command_value admitted) : json := match va
 
 | Cmd_restore_task payload => CommandPayload.encode (List.nth 83 Selvedge.Kernel.Commands.command_specs (Command "" [])) payload
 
+| Cmd_set_work_archived payload => CommandPayload.encode (List.nth 84 Selvedge.Kernel.Commands.command_specs (Command "" [])) payload
+
+| Cmd_set_workflow_archived payload => CommandPayload.encode (List.nth 85 Selvedge.Kernel.Commands.command_specs (Command "" [])) payload
+
 end.
 
 Record handler_table (A : bool -> Type) := Handlers {
@@ -1931,6 +1969,10 @@ Record handler_table (A : bool -> Type) := Handlers {
  handle_start_ticket_workflow : start_ticket_workflow_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "start_ticket_workflow");
 
  handle_restore_task : restore_task_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "restore_task");
+
+ handle_set_work_archived : set_work_archived_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "set_work_archived");
+
+ handle_set_workflow_archived : set_workflow_archived_payload -> A (Selvedge.Kernel.CommandDeclarations.read_only "set_workflow_archived");
 
 }.
 
@@ -2104,6 +2146,10 @@ Arguments handle_start_ticket_workflow {A}.
 
 Arguments handle_restore_task {A}.
 
+Arguments handle_set_work_archived {A}.
+
+Arguments handle_set_workflow_archived {A}.
+
 Definition dispatch {A : bool -> Type} (handlers : handler_table A) (value : command) : A (read_only value) :=
 
  match value as selected return A (read_only selected) with
@@ -2275,5 +2321,9 @@ Definition dispatch {A : bool -> Type} (handlers : handler_table A) (value : com
 | Cmd_start_ticket_workflow payload => handle_start_ticket_workflow handlers payload
 
 | Cmd_restore_task payload => handle_restore_task handlers payload
+
+| Cmd_set_work_archived payload => handle_set_work_archived handlers payload
+
+| Cmd_set_workflow_archived payload => handle_set_workflow_archived handlers payload
 
 end.
