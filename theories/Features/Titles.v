@@ -34,18 +34,40 @@ Definition collapse_spaces (values : list (N * string)) (pending : bool) : list 
        ((code,bytes) :: (if space then (32%N," ") :: reversed else reversed))
    end in
  collect values pending [].
-Definition normalize (text : string) : string :=
+Definition clean (text : string) : list (N * string) :=
  (* DEFENSE: External model title replies may contain malformed UTF-8; they
     cannot become a title or be truncated inside an encoded scalar. *)
  match Utf8.chunks text with
- | None => ""
+ | None => []
  | Some source =>
    let unquoted := trim_both (fun code => title_whitespace code || quote code) source in
    let collapsed := collapse_spaces unquoted false in
-   let clean := List.rev_append (trim_left (fun code => title_whitespace code ||
-     existsb (N.eqb code) [46%N; 63%N; 33%N]) (List.rev_append collapsed [])) [] in
-   Utf8.render_chunks (firstn maximum_characters clean)
+   List.rev_append (trim_left (fun code => title_whitespace code ||
+     existsb (N.eqb code) [46%N; 63%N; 33%N]) (List.rev_append collapsed [])) []
  end.
+Definition normalize (text : string) : string :=
+ Utf8.render_chunks (firstn maximum_characters (clean text)).
+Definition spoken_preview (text : string) : string :=
+ let parts := clean text in
+ if Nat.leb (List.length parts) maximum_characters then Utf8.render_chunks parts
+ else
+   let limit := pred maximum_characters in
+   let prefix := firstn limit parts in
+   let reversed := List.rev_append prefix [] in
+   let within_ascii_word :=
+     match reversed, skipn limit parts with
+     |(before,_)::_,(after,_)::_=>
+        let is_word c :=
+          (N.leb 48 c && N.leb c 57) || (N.leb 65 c && N.leb c 90) || (N.leb 97 c && N.leb c 122) in
+        is_word before && is_word after
+     |_,_=>false end in
+   let boundary :=
+     if within_ascii_word then
+       match trim_left (fun code=>negb (title_whitespace code)) reversed with
+       |[]=>reversed
+       |words=>trim_left title_whitespace words end
+     else trim_left title_whitespace reversed in
+   Utf8.render_chunks (List.rev_append boundary []) ++ "…".
 Definition instruction_declaration := ArgumentDeclaration.bounded_text maximum_instruction_bytes.
 Definition instruction := ArgumentDeclaration.denote instruction_declaration.
 Definition instruction_text (value : instruction) := proj1_sig value.

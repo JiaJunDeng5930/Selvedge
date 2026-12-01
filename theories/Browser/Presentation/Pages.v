@@ -286,31 +286,38 @@ Definition task_header snapshot s view parent task hide_details :=
     (if has_return && task_archived task then [archived_settings_action parent "查看全局归档"] else []) ++
     [task_title_region snapshot s task parent;
      task_actions_with_details snapshot s task parent hide_details has_return]).
-Definition voice_reading s parent task : list (node Input.input) :=
+Definition voice_activity s parent (view : NavigationIdentity.task_view) : node Input.input :=
  let speech:=State.speech_state s in
+ let task:=NavigationIdentity.task_view_task view in
  let status message:=[information parent "voice-completion" Information.Status message] in
- let captured:=Speech.live_text speech in
- let live:=if String.eqb captured "" then [] else
-   [read_only parent "voice-live" "实时转写" captured] in
- match Speech.current speech with
+ let contents:=match Speech.current speech with
  |Speech.ConnectingVoice _ owner=>if N.eqb owner task then
     status "正在连接语音…" else []
  |Speech.Voice _ owner mic speaker phase=>if N.eqb owner task then
     let key:=part parent "voice-call-controls" in
     [region parent "voice-call-controls" "语音控制" Roles.Toolbar
       (information key "voice-call-phase" Information.Status (ServiceControls.active_voice_label phase mic speaker) ::
-       ServiceControls.voice_actions key mic speaker)] ++ live else []
+       ServiceControls.voice_actions key mic speaker)] else []
  |Speech.EndingVoice _ owner=>if N.eqb owner task then
-    status "语音对话已结束，正在将收到的转写写入对话…" ++ live else []
+    [information parent "voice-saving" Information.Status "语音对话已结束，正在将收到的转写写入对话…"] else []
  |Speech.VoiceFinished owner saved=>if N.eqb owner task then
     match saved with
     |Some N0=>status "语音对话已结束。本次没有可保存的转写。"
     |Some count=>status ("语音对话已结束。已保存 "++show_natural count++" 段转写，可在对话中查看。")
-    |None=>status "语音对话已结束。无法确认转写是否保存。" ++
-      (if String.eqb captured "" then [] else
-        [read_only parent "voice-unconfirmed-text" "最后收到的实时转写" captured;
-         declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))]) end
+    |None=>status "语音对话已结束。无法确认转写是否保存。" end
     else []
+ |_=>[]end in
+ Node (NavigationIdentity.task_view_key view "voice-activity") "voice-activity" "" Roles.Content Region contents.
+Definition voice_reading s parent task : list (node Input.input) :=
+ let speech:=State.speech_state s in
+ let captured:=Speech.live_text speech in
+ if String.eqb captured "" then [] else
+ match Speech.current speech with
+ |Speech.Voice _ owner _ _ _=>if N.eqb owner task then [read_only parent "voice-live" "实时转写" captured] else []
+ |Speech.EndingVoice _ owner=>if N.eqb owner task then [read_only parent "voice-live" "待保存的转写" captured] else []
+ |Speech.VoiceFinished owner None=>if N.eqb owner task then
+    [read_only parent "voice-unconfirmed-text" "最后收到的转写" captured;
+     declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))] else []
  |_=>[]end.
 Definition timeline_tail snapshot s view parent task has_history :=
  let context:=document_context snapshot s in
@@ -321,14 +328,19 @@ Definition timeline_tail snapshot s view parent task has_history :=
  let contents:=(reply ++ voice_reading s parent (task_id task) ++ fork)%list in
  let status:=if String.eqb (Read.task_status task) "frozen" then
    [information parent "reply-paused" Information.Status "对话已暂停。恢复后可继续处理。"]
- else match reply with
- |[]=>let id:=task_id task in
-   if Read.task_working task && negb(AuditReading.waiting_for_input id snapshot) &&
-      String.eqb (text "role" (List.last (AuditReading.task_messages context id) JNull)) "user" then
-     [information parent "reply-waiting" Information.Status "消息已发送，正在等待回复…"]
+ else let id:=task_id task in
+ match AuditReading.task_reply context id with
+ |AuditReading.AwaitingReply=>
+   if Read.task_working task && negb(Read.task_awaiting_human task) &&
+      (Observe.delivery_responding (Observe.delivery_task snapshot (Message id)) ||
+       (negb(AuditReading.waiting_for_input id snapshot) &&
+        String.eqb (text "role" (List.last (AuditReading.task_messages context id) JNull)) "user")) then
+     [information parent "reply-waiting" Information.Status "消息已发送，正在等待回复…";
+      information parent "reply-waiting-help" Information.Description
+        "模型还未返回内容。若等待较久，可以停止当前执行，已发送的消息会保留。"]
    else []
  |_=>[]end in
- let contents:=match has_history,contents with false,[]=>
+ let contents:=match has_history || same_id (active_voice_task s) (Some (task_id task)),contents with false,[]=>
    [information parent "conversation-empty" Information.Description "消息和任务进展会显示在这里。"]
   |_,_=>List.app contents status end in
  Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region contents.
@@ -351,7 +363,8 @@ Definition task_timeline snapshot s view parent task :=
  let has_history:=match history with []=>false|_=>true end in
  let tail:=timeline_tail snapshot s view parent task has_history in
  page_region parent Composition.TimelineContent Composition.BodyPosition
-   ([task_discarded_notice s id parent;
+   ([voice_activity s parent view;
+     task_discarded_notice s id parent;
      Node(NavigationIdentity.task_view_key view "timeline")"timeline" "Conversation"Roles.Timeline
       (ReadingTimeline view(State.reader_generation(SessionNavigation.reader_for s id)))(List.app history [tail]);
      information parent "reading-initial-status" Information.Status "正在加载对话…"] ++

@@ -124,6 +124,27 @@ main:has(> :is([data-page-region="project-entries"], [data-page-region="project-
     & [data-task-tree-row] { --task-marker-width: var(--project-conversation-marker); }
   }
 }
+@container workspace-browse (max-width: 20rem) {
+  [data-page-region="project-entries"] [data-navigation-members] {
+    padding-inline-start: max(1.25rem, calc(var(--project-disclosure-column) + .5rem - var(--project-conversation-marker))) !important;
+    & [data-task-tree-row] {
+      align-items: start !important;
+      & > [data-navigation-slot="status"] { align-self: start !important; }
+    }
+  }
+  [data-semantic-key="workspace-browse-heading"]:has(> [data-page-region="project-title"]) {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    & > [data-page-region="project-actions"] > button[data-semantic-key="new-task"] {
+      min-inline-size: 44px !important;
+      min-block-size: 44px !important;
+      & > span:not(.visually-hidden) {
+        font-size: 0 !important;
+        &::after { content: "新对话"; font-size: .75rem; }
+      }
+    }
+  }
+}
 @media (pointer: coarse) {
   [data-page-region="project-entries"] [data-project-id] { --project-disclosure-column: max(44px, 2rem); }
 }
@@ -395,18 +416,29 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
 @container workspace-browse (max-width: 24rem) {
   [data-page-region="history-results"] [data-semantic-key="result"] >
     button[data-semantic-key="open"]:has(> [data-semantic-key="result-speaker"]) {
-    grid-template-columns: max-content auto minmax(0, 1fr) !important;
-    &::after { grid-area: 1 / 2; }
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden !important;
+    line-height: var(--rich-body-line) !important;
+    max-block-size: calc(4lh + 2px) !important;
+    padding: 0 .625rem !important;
+    border-inline-start: 0 !important;
+    &::after { display: none; }
+    & > [data-semantic-key="result-speaker"] {
+      display: inline !important;
+      margin-inline-end: .65em;
+      font-weight: 600;
+    }
     & > [data-semantic-key="result-excerpt"] {
-      grid-column: 1 / -1;
-      display: -webkit-box !important;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 4;
-      overflow: hidden !important;
+      display: inline !important;
     }
   }
 }
 [data-page-region="history-results"] mark {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   color: var(--selvedge-on-accent);
   background: var(--selvedge-accent);
   font-weight: var(--rich-strong-weight);
@@ -662,6 +694,16 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
       }
     }
   }
+  @container workspace-browse (min-width: 750px) and (max-width: 27rem) {
+    [data-page-region="board-controls"] {
+      grid-template-columns: minmax(7rem, 1fr) max-content minmax(5.25rem, .6fr) max-content max-content;
+      & > [data-board-group="search"] > input { grid-area: 1 / 1; }
+      & > [data-board-group="search"] > [data-semantic-key="filters"] { grid-area: 1 / 2; }
+      & [data-board-group="view-choices"] > :has(> [data-semantic-key="board-view-picker"]) { grid-area: 1 / 3; }
+      & > [data-board-group="secondary-actions"] { grid-area: 1 / 4; }
+      & > [data-board-scroll-controls]:not([hidden]) { grid-area: 1 / 5; }
+    }
+  }
 }
 @media (pointer: coarse) and (min-height: 481px) {
   @container workspace-browse (inline-size < 27rem) {
@@ -912,12 +954,11 @@ dialog[data-semantic-key="card-details"] {
 }
 @container board-card-details (max-width: 20rem) {
   [data-semantic-key="card-details"] > [data-surface-role="dialog-body"]
-    > :is([data-semantic-key="stage"], [data-semantic-key="activity"], [data-semantic-key="priority"],
-          [data-semantic-key="identifier"], [data-semantic-key="support-status"]) {
-    display: flex !important;
-    flex-flow: row wrap !important;
+    > :has(> [data-semantic-key="label"] + :is([data-semantic-key="value"], [data-semantic-key="card-title-value"])) {
+    display: grid !important;
+    grid-template-columns: 4em minmax(0, 1fr);
     align-items: baseline !important;
-    gap: .3em .6em !important;
+    gap: .125em .35em !important;
     & > * { inline-size: auto !important; }
   }
 }
@@ -1375,6 +1416,9 @@ dialog[data-semantic-key="card-details"] {
     }
   }
   [data-workflow-relationship-link] {
+    display: inline-flex !important;
+    flex-flow: row nowrap !important;
+    align-items: center !important;
     flex: 0 1 auto !important;
     inline-size: fit-content !important;
     max-inline-size: 100% !important;
@@ -1382,7 +1426,8 @@ dialog[data-semantic-key="card-details"] {
     overflow-wrap: anywhere;
     text-align: start;
     padding-inline: .5rem !important;
-    & > svg { flex: none; }
+    & > span { flex: 1 1 auto; min-inline-size: 0; }
+    & > svg { flex: none; inline-size: .65em !important; }
   }
 }
 main:has([data-workflow-focused-canvas]) > [data-semantic-key="workspace-browse-heading"],
@@ -1395,6 +1440,18 @@ main:has([data-workflow-focused-canvas]) > [data-semantic-key="workspace-browse-
   grid-template-rows: auto var(--workflow-name-row-height) minmax(0, 1fr);
   [data-workflow-node-detail] { grid-area: 2 / 1; }
   [data-workflow-canvas] { grid-area: 3 / 1; }
+}
+@container workspace-browse (min-width: 750px) and (max-width: 31rem) {
+  [data-workflow-focused-canvas] {
+    [data-workflow-viewport-controls] { grid-template-columns: repeat(2, minmax(44px, max-content)) repeat(4, minmax(0, 1fr)); }
+    [data-workflow-selection] { grid-area: 1 / 1 / 2 / 5 !important; }
+    [data-workflow-zoom="actions"] { grid-area: 1 / 5 !important; }
+    [data-workflow-zoom="all"] { grid-area: 1 / 6 !important; }
+    [data-workflow-zoom="out"] { grid-area: 2 / 1 !important; }
+    [data-workflow-zoom="in"] { grid-area: 2 / 2 !important; }
+    [data-workflow-zoom="fit"] { grid-area: 2 / 3 / 3 / 5 !important; }
+    [data-workflow-zoom="list"] { grid-area: 2 / 5 / 3 / 7 !important; }
+  }
 }
 @container workspace-browse (max-width: 31rem) {
   [data-workflow-viewport-controls] {
@@ -1667,6 +1724,9 @@ button[data-semantic-key^="instance/"]:hover {
   word-break: keep-all;
   text-wrap: balance;
   line-height: 1.15;
+}
+[data-workflow-focused-canvas] [data-workflow-plane] [data-semantic-key="workflow-node-name"] > summary {
+  font-size: clamp(.8125rem, calc(13px / var(--workflow-scale, 1)), 1.25rem);
 }
 [data-semantic-key="workflow-node"]:has(> [data-semantic-key="workflow-node-name"] > summary[data-workflow-overflow]),
 [data-semantic-key="workflow-node-name"] > summary[data-workflow-overflow],

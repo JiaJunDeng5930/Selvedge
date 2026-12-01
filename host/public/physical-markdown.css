@@ -55,10 +55,13 @@
 }
 @container conversation-reader (max-width: 24rem) {
   .physical-markdown .markdown :is(ul, ol):has(> li > input[type="checkbox"]) {
-    padding-inline-start: 1.1em;
+    padding-inline-start: .95em;
   }
   .physical-markdown .markdown li > input[type="checkbox"] {
-    inset-inline-end: calc(100% + .2em);
+    inset-inline-end: calc(100% + .15em);
+    inline-size: .8em;
+    block-size: .8em;
+    inset-block-start: calc((1lh - .8em) / 2);
   }
 }
 .physical-markdown .markdown a { color: var(--selvedge-accent); text-underline-offset: .16em; }

@@ -503,6 +503,8 @@ test('the status menu resumes a paused conversation and its archive restores the
   await entry.click();
   const main = page.getByRole('main');
   const waiting = main.getByText('消息已发送，正在等待回复…', { exact: true });
+  await waiting.waitFor();
+  await main.getByText(/可以停止当前执行，已发送的消息会保留/).waitFor();
   const paused = main.getByText('对话已暂停。恢复后可继续处理。', { exact: true });
   await command({ op: 'freeze', task_id });
   await paused.waitFor();

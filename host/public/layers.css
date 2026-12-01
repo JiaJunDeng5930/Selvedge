@@ -126,6 +126,50 @@ dialog[data-semantic-key="project-editor"] {
   flex: none !important;
   overflow: auto;
 }
+form:has([data-semantic-key="workflow-start-feedback"]) textarea {
+  min-block-size: calc(2lh + .4rem) !important;
+  block-size: calc(2lh + .4rem) !important;
+}
+@media (max-width: 480px) {
+  form:has([data-semantic-key="workflow-start-feedback"]) {
+    & > [data-surface-role="dialog-body"] {
+      gap: .3rem !important;
+      padding-block: .3rem .5rem !important;
+      --panel-inset: .75rem;
+      & > [data-semantic-key="workflow-name"],
+      & > div:has(> select[data-semantic-key="entrance"]) {
+        display: grid !important;
+        grid-template-columns: max-content minmax(0, 1fr);
+        align-items: baseline !important;
+        gap: .4rem !important;
+        & > * { min-inline-size: 0 !important; }
+      }
+    }
+    & [data-semantic-key="workflow-tasks-skipped-at-start"] {
+      font-size: max(16px, .7rem) !important;
+      line-height: 1.35 !important;
+    }
+    & > [data-surface-role="dialog-actions"] { padding-block: .35rem !important; }
+  }
+}
+:is([data-semantic-key="workflow-node-editor"], [data-semantic-key="workflow-connection-editor"]) {
+  position: relative;
+  gap: .25rem !important;
+  padding-block: .3rem !important;
+  & > :first-child { padding-inline-end: 7em !important; }
+  & > button:is([data-semantic-key="remove-node"], [data-semantic-key="remove-connection"]) {
+    position: absolute !important;
+    inset: .25rem .4rem auto auto;
+    inline-size: max-content !important;
+    font-size: var(--rich-support-size) !important;
+    min-block-size: max(32px, 1.3rem) !important;
+    padding-inline: .3em !important;
+  }
+}
+form:has([data-workflow-editor-anchor]) > [data-surface-role="dialog-body"] {
+  scroll-padding-block-end: .5rem;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - .5rem), transparent);
+}
 @media (orientation: landscape) and (max-height: 480px) {
   dialog:has([data-semantic-key="workflow-start-feedback"]) {
     max-block-size: calc(100dvb - 1rem) !important;
@@ -250,6 +294,15 @@ dialog[data-semantic-key="workflow-instance-details"] {
     grid-row: 1;
     justify-self: end;
     min-block-size: 2rem !important;
+  }
+  &:has(> details[open]) {
+    & > details > summary { grid-column: 1 / -1; }
+    & > details > summary :is([data-overflow-label], [data-single-line-content]) {
+      white-space: normal !important;
+      overflow: visible !important;
+      overflow-wrap: anywhere;
+    }
+    & > button { grid-row: 2; }
   }
 }
 [data-semantic-key="directory-path-value"] {
@@ -974,8 +1027,11 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
 @media (max-width: 32rem) {
   [data-semantic-key="workspace-collection"] div:has(> select[data-semantic-key="workspace-machine-picker"]) {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr);
     row-gap: .2rem !important;
+    column-gap: .25rem !important;
+    & > span { font-size: var(--rich-support-size) !important; }
+    & > select { min-inline-size: 0 !important; font-size: var(--rich-support-size) !important; }
   }
   [data-semantic-key="workspace-collection"] > div:has(> [data-semantic-key="project-directory-input"]) {
     padding-inline: 0 !important;
@@ -984,6 +1040,7 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
     grid-template-columns: max-content max-content minmax(0, 1fr);
     grid-auto-flow: row;
     padding-inline: 0 !important;
+    margin-block-start: .2rem !important;
     column-gap: min(.25rem, 6px) !important;
     & > div:has(> input[data-semantic-key="directory"]) {
       display: contents !important;
@@ -1000,6 +1057,17 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
       font-size: max(16px, .75rem) !important;
       & > svg { display: none !important; }
     }
+  }
+}
+@media (max-width: 480px) {
+  dialog[data-semantic-key="project-editor"] {
+    & form[data-semantic-key="editor"] > [data-surface-role="dialog-body"] {
+      gap: .35rem !important;
+      padding-block: .25rem .5rem !important;
+      scroll-padding: .4rem;
+      mask-image: linear-gradient(to bottom, #000 calc(100% - .85rem), transparent calc(100% - .2rem));
+    }
+    & [data-semantic-key="workspace-collection"] { gap: .35rem !important; }
   }
 }
 [data-semantic-key="shared-explanation"] {
@@ -1049,8 +1117,10 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
   gap: .5rem !important;
 }
 [data-semantic-key="board-filters"] [data-semantic-key="filters/clear"] {
-  align-self: flex-start !important;
-  &:is(:disabled, [aria-disabled="true"]) { display: none !important; }
+  align-self: center !important;
+  font-size: var(--rich-support-size) !important;
+  padding-inline: .35em !important;
+  white-space: nowrap;
 }
 [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] {
   display: grid !important;
@@ -1074,8 +1144,9 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 @media (max-width: 29rem) {
   [data-semantic-key="board-filters"] > [data-surface-role="dialog-header"] {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: .25rem !important;
+    & > [data-semantic-key="close"] { grid-column: 3; }
   }
   [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] {
     grid-template-columns: minmax(0, 1fr);
@@ -1083,6 +1154,10 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
   }
   [data-semantic-key="board-filters"] [data-semantic-key="board-filter-group"] > h3 {
     padding-block: .2rem !important;
+  }
+  [data-semantic-key="board-filters"] [data-semantic-key="filter-choices"] {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 [data-semantic-key="board-filters"] button[data-semantic-key="filter-option"] {
@@ -1109,7 +1184,13 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 }
 @media (max-width: 29rem) {
   [data-semantic-key="board-filters"] button[data-semantic-key="filter-option"] {
-    padding-inline: .25rem !important;
+    inline-size: 100% !important;
+    max-inline-size: 100%;
+    min-inline-size: 0 !important;
+    padding-inline: .2em !important;
+    font-size: max(13px, .75rem) !important;
+    gap: .125em !important;
+    & > span:first-child:has(svg) { inline-size: .8em !important; }
   }
 }
 [data-semantic-key="board-filters"] button[data-semantic-key="filter-option"] > [data-choice-mark] {
@@ -1205,6 +1286,39 @@ dialog[data-editor-repair-inline] > form[data-semantic-key="editor"] [data-seman
 }
 [data-semantic-key="card-content"] textarea[data-semantic-key="description"] {
   min-block-size: 3.75rem !important;
+}
+@media (max-width: 480px) {
+  form:has([data-semantic-key="card-content"]) {
+    & > [data-surface-role="dialog-body"] {
+      --panel-inset: .75rem;
+      gap: .25rem !important;
+      padding-block: .2rem .4rem !important;
+      scroll-padding-block-end: .5rem;
+      mask-image: linear-gradient(to bottom, #000 calc(100% - .45rem), transparent);
+    }
+    & [data-semantic-key="card-option-pair"]:has([data-semantic-key="stage"], [data-semantic-key="project"]) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .25rem !important;
+      & > :has(> select) > span { font-size: max(16px, .75rem) !important; }
+    }
+    & [data-semantic-key="card-content"] textarea[data-semantic-key="description"] {
+      min-block-size: 2lh !important;
+    }
+    & > [data-surface-role="dialog-actions"] {
+      padding-block: .25rem !important;
+      gap: .15rem .4rem !important;
+    }
+  }
+}
+@media (max-width: 480px) {
+  #surface [data-semantic-key="card-option-pair"]:has([data-semantic-key="stage"], [data-semantic-key="project"]) select {
+    min-inline-size: 0 !important;
+    min-block-size: max(44px, 1.6rem) !important;
+    font-size: max(16px, .7rem) !important;
+    line-height: 1.2 !important;
+    padding-inline-start: .35em !important;
+    white-space: nowrap !important;
+  }
 }
 [data-semantic-key="card-options"] > [data-editor-options-body] {
   gap: .25rem;

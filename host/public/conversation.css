@@ -333,9 +333,33 @@
   margin-block-start: .75rem;
   overflow-wrap: anywhere;
 }
-[data-semantic-key="voice-completion"] {
+[data-semantic-key="voice-completion"], [data-semantic-key="voice-saving"] {
   font-size: var(--rich-support-size) !important;
   line-height: var(--rich-support-line) !important;
+}
+[data-semantic-key="voice-saving"] {
+  flex: none !important;
+  block-size: auto !important;
+  min-block-size: min-content !important;
+  padding: .4rem .6rem !important;
+  border-block-end: 1px solid var(--selvedge-border) !important;
+  background: var(--selvedge-canvas) !important;
+  overflow-wrap: anywhere;
+}
+[data-semantic-key="voice-activity"] {
+  flex: none !important;
+  min-block-size: min-content !important;
+  block-size: auto !important;
+  &:empty { display: none !important; }
+  &:not(:empty) ~ [data-reading-root] {
+    flex: 1 1 0 !important;
+    min-block-size: 0 !important;
+  }
+}
+[data-semantic-key="reply-waiting-help"] {
+  font-size: var(--rich-support-size) !important;
+  color: var(--selvedge-muted) !important;
+  margin-block-start: -.4rem;
 }
 [data-semantic-key="voice-live"] {
   display: grid !important;
@@ -359,6 +383,9 @@
   z-index: 1;
   display: flex !important;
   flex-flow: row wrap !important;
+  flex: none !important;
+  block-size: auto !important;
+  min-block-size: min-content !important;
   align-items: center !important;
   gap: .25rem .4rem !important;
   padding: .3rem .45rem !important;
@@ -372,6 +399,17 @@
   }
   & > [data-semantic-key="voice-call-phase"] { margin-inline-end: .45rem; }
   & > [data-semantic-key="speech/end"] { color: var(--selvedge-warning) !important; }
+}
+@media (max-width: 480px) {
+  [data-semantic-key="voice-call-controls"] {
+    padding-inline: .15rem !important;
+    gap: .1rem .3rem !important;
+    & > [data-semantic-key="voice-call-phase"] { margin-inline-end: .25rem; }
+    & > button {
+      flex: 0 1 auto !important;
+      max-inline-size: 100% !important;
+    }
+  }
 }
 [data-page-region="latest-action"] {
   position: absolute !important;
@@ -615,6 +653,14 @@
       [data-voice-controls][open], [data-semantic-key="speech/status"], [data-semantic-key="speech/finish"],
       [data-semantic-key="speech/cancel-inline"], [data-semantic-key="speech/insert-inline"]
     )) { display: none !important; }
+  [data-view^="main-task/"]:has([data-surface-role="approval"]) [data-reading-root] {
+    mask-image: linear-gradient(to bottom, transparent, #000 10px);
+  }
+  [data-view^="main-task/"]:has([data-semantic-key="voice-call-controls"], [data-semantic-key="voice-saving"])
+    [data-composer-dock]:not(:focus-within):has(> textarea:placeholder-shown):not(:has(
+      > [data-semantic-key="attachments"]:not(:empty), > [data-semantic-key="submission-feedback"],
+      [role="alert"], [aria-busy="true"]
+    )) { display: none !important; }
 }
 [data-draft-expansion] { display: none; }
 @container composer (inline-size < 16rem) {
@@ -690,6 +736,19 @@
   [data-semantic-key="composer/model"] [data-support-secondary] {
     display: inline !important;
     font-size: .5625rem;
+  }
+}
+@media (max-width: 480px) and (min-height: 640px) {
+  [data-view^="main-task/"]:has([data-semantic-key="return-to-search"]):has([data-composer-dock] > textarea:not(:placeholder-shown))
+    :not([data-surface-role="approval"]) > [data-reading-root] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - .65rem), transparent);
+  }
+  @container composer (inline-size < 16rem) {
+    #surface [data-view^="main-task/"]:has([data-semantic-key="return-to-search"])
+      [data-composer-dock] > textarea:not(:placeholder-shown) {
+      font-size: max(16px, .8125rem) !important;
+      max-block-size: 3lh !important;
+    }
   }
 }
 @media (max-height: 480px) {

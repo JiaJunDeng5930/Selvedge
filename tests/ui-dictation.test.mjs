@@ -221,7 +221,7 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   await main.getByRole('heading', { name: callTitle, exact: true }).waitFor();
   await page.getByRole('navigation', { name: 'Task tree', exact: true })
     .getByRole('button', { name: callTitle, exact: true }).waitFor();
-  const transcript = 'Check the platform before leaving.';
+  const transcript = 'Check the platform before leaving and look for the marked signs.';
   const reading = main.locator('[data-reading-root]');
   const live = reading.locator('[data-semantic-key="voice-live"]');
   await page.evaluate(text => window.fixtureVoiceEvent({ type: 'transcript', role: 'user', text }), transcript);
@@ -232,10 +232,31 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   assert.equal(await live.getByText(transcript, { exact: true }).isVisible(), true);
   await page.evaluate(text => window.fixtureVoiceEvent({ type: 'transcript', role: 'assistant', text }), 'The platform is clear.');
   await live.getByText('The platform is clear.', { exact: false }).waitFor();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await live.evaluate(node => node.lastElementChild.scrollIntoView({ block: 'end' }));
+  await page.waitForFunction(() => {
+    const toolbar = document.querySelector('[data-semantic-key="voice-call-controls"]');
+    const live = document.querySelector('[data-semantic-key="voice-live"]');
+    const area = toolbar?.getBoundingClientRect();
+    const reader = live?.closest('[data-reading-root]')?.getBoundingClientRect();
+    return area && reader && area.bottom <= reader.top + 1 &&
+      [...toolbar.querySelectorAll('button')].every(button => {
+        const bounds = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        return bounds.bottom <= area.bottom + 1 && button.contains(hit);
+      });
+  });
   await end.click();
   await stopping.promise;
   const pending = main.getByRole('status').filter({ hasText: '正在将收到的转写写入对话' });
   await pending.waitFor();
+  assert.ok(await pending.evaluate(status => {
+    const bounds = status.getBoundingClientRect();
+    const reader = document.querySelector('[data-reading-root]').getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= reader.top + 1 && bounds.bottom <= innerHeight;
+  }), 'The save status remains visible above the transcript after hanging up in large type');
+  await live.getByText('待保存的转写', { exact: true }).waitFor();
   const actions = main.getByRole('button', { name: '对话操作', exact: true });
   const menu = page.getByRole('menu', { name: '对话操作', exact: true });
   const archive = menu.getByRole('button', { name: '归档对话', exact: true });
@@ -257,8 +278,10 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   await main.getByRole('status').filter({ hasText: '语音对话已结束。已保存 1 段转写，可在对话中查看。' }).waitFor();
   await live.waitFor({ state: 'hidden' });
   await reading.getByText(transcript, { exact: true }).waitFor();
-  const spokenTitle = `语音 · Check the platform before leaving · #${task_id}`;
+  const spokenTitle = `语音 · Check the platform before leaving… · #${task_id}`;
   await main.getByRole('heading', { name: spokenTitle, exact: true }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   await actions.click();
   const archived = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().postDataJSON()?.command?.op === 'archive');

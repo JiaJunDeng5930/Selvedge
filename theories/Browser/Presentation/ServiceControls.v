@@ -344,7 +344,7 @@ Definition preview_view s :=match Services.preview(State.service_state s)with
 |resource=>match resource_ticket resource,resource_request resource with
  |Some ticket,Some request=>let parent:="/file-preview"in
   let body:=match resource with
-    |Resource.Loading _ _=>[read_only parent "loading" "预览" "Loading preview…"]
+    |Resource.Loading _ _=>[read_only parent "loading" "预览" "正在加载预览…"]
     |Resource.Failed _ _ reason=>[read_only parent "failure" "Preview failed"reason]
     |Resource.Loaded _ _ url=>if String.prefix "image/"(asset_mime(Services.preview_file request))then
       [Node(part parent "image")"preview-image" ""Roles.Content(Image url(asset_name(Services.preview_file request)))[]]else []

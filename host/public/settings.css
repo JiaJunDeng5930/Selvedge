@@ -63,6 +63,15 @@ dialog[data-semantic-key="settings"][open] {
   justify-content: center !important;
   padding-inline: min(var(--settings-edge), 5vi) !important;
 }
+@media (orientation: landscape) and (max-height: 420px) {
+  dialog[data-semantic-key="settings"] { --settings-rail: max(7.5rem, 17cqi); }
+  dialog[data-semantic-key="settings"] button[data-semantic-key="settings-category"] > span {
+    white-space: nowrap !important;
+  }
+  dialog[data-semantic-key="settings"] [data-semantic-key="settings-nav"] {
+    mask-image: linear-gradient(to bottom, transparent, #000 8px calc(100% - 8px), transparent);
+  }
+}
 dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canvas); }
 /* The Settings page moves out of the native top layer when its editor opens.
    Keep the workspace measured without letting its floating controls paint above Settings. */
@@ -280,6 +289,10 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   }
 }
 @container settings-content (max-width: 19rem) {
+  [data-semantic-key="archived-list"] [data-semantic-key="task-visible-title"] {
+    font-size: max(16px, .75rem) !important;
+    text-wrap: pretty;
+  }
   [data-semantic-key="archived-list"] > button:has([data-semantic-key="task-identity"]) {
     display: flex !important;
     flex-direction: column !important;
@@ -1143,6 +1156,19 @@ dialog:is([data-semantic-key="settings-title-editor"], [data-semantic-key="setti
 }
 [data-semantic-key="settings-title-editor"] [data-semantic-key="title-prompt"] textarea {
   min-block-size: 7lh !important;
+}
+@media (max-width: 480px) {
+  [data-semantic-key="settings-title-editor"] [data-surface-role="dialog-body"] {
+    gap: .4rem !important;
+    padding-block-end: .4rem !important;
+  }
+  [data-semantic-key="settings-title-editor"] [data-semantic-key="title-prompt"] textarea {
+    min-block-size: calc(3lh + .75rem) !important;
+    block-size: calc(3lh + .75rem) !important;
+    resize: vertical;
+    scrollbar-width: thin;
+    scrollbar-color: var(--selvedge-muted) transparent;
+  }
 }
 :is([data-semantic-key="settings-title-editor"], [data-semantic-key="settings-configuration-editor"]) [data-surface-role="dialog-actions"] {
   flex: none !important;

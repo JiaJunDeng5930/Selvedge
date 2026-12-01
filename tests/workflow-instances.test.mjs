@@ -331,7 +331,13 @@ test('large-type workflow views share a readable name and expose history without
     assert.deepEqual(await relationships.getByRole('heading').allTextContents(),
       ['start', alternate, primaryTask, alternateTask, 'done']);
     const node = name => relationships.getByRole('region', { name, exact: true });
-    await node('start').getByRole('button', { name: primaryTask, exact: true }).click();
+    const next = node('start').getByRole('button', { name: primaryTask, exact: true });
+    assert.ok(await next.evaluate(button => {
+      const label = button.querySelector('span').getBoundingClientRect();
+      const arrow = button.querySelector('svg').getBoundingClientRect();
+      return arrow.left >= label.right - 1 && arrow.top < label.bottom && label.top < arrow.bottom;
+    }), 'The connector arrow stays beside its target');
+    await next.click();
     await node(primaryTask).and(page.locator(':focus')).waitFor();
     assert.ok(await node(primaryTask).getByRole('heading').evaluate(heading => {
       const view = heading.closest('[data-workflow-canvas]').getBoundingClientRect();

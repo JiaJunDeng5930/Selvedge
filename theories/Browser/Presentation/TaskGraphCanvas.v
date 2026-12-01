@@ -21,7 +21,7 @@ Record flow_geometry := FlowGeometry {
 Definition conversation_geometry :=
  FlowGeometry false node_width node_height column_gap row_gap inset.
 Definition workflow_geometry (compact : bool) :=
- if compact then FlowGeometry true 98 156 56 14 18
+ if compact then FlowGeometry true 98 168 36 14 18
  else FlowGeometry false 184 76 68 28 20.
 Definition workflow_preview_geometry (stacked : bool) :=
  if stacked then FlowGeometry true 56 128 24 12 8

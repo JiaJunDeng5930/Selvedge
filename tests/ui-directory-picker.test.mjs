@@ -214,6 +214,11 @@ test('a failed directory visit keeps the address editable and can return to the 
   await project.getByText('找不到这个目录，请检查路径。', { exact: true }).waitFor();
   await pathEntry.and(page.locator(':focus')).waitFor();
   assert.equal(await pathEntry.inputValue(), typedPath);
+  assert.ok(await name.evaluate(input => {
+    const body = input.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+    const bounds = input.getBoundingClientRect();
+    return bounds.top >= body.top - 1 && bounds.bottom <= body.bottom + 1;
+  }), 'A directory error does not leave the project name half visible');
   assert.equal(await project.getByText('主目录', { exact: true }).count(), 0);
   await clearPath.click();
   assert.equal(await pathEntry.inputValue(), '');

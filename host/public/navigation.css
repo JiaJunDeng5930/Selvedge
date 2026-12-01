@@ -96,8 +96,13 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
   background: var(--selvedge-navigation) !important;
 }
 [data-workspace-sidebar] button[data-semantic-key="task-status-actions"][data-help]::after {
-  position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-block;
+  position: absolute;
+  position-area: none;
+  inset: 50% calc(100% + .25rem) auto auto;
+  max-inline-size: 12rem;
+  margin: 0;
+  translate: 0 -50%;
+  animation-duration: 120ms;
 }
 
 [data-workspace-navigation="shortcuts"] > button[data-help]::after {

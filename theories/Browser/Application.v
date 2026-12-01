@@ -728,7 +728,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
    let voice_changed:=(voice_reading before || voice_reading context) &&
      state_changed ["speech"] before context in
    let tail:=loaded && (operations || (lifecycle && reply_projection_changed task before context) ||
-     voice_changed || (snapshot && task_field_changed ["working"] task before context)) in
+     voice_changed || (snapshot && task_field_changed ["working";"phase"] task before context)) in
    let discarded:=loaded && lifecycle && discarded_projection_changed task before context in
    let patch name project:=conversation_change controls before context view name project in
    let title_change:=match view with
@@ -741,6 +741,8 @@ Definition planned_regions (context : prepared) : option region_plan :=
    let side_origin ctx:=Layers.side_source (prepared_world ctx) task parent in
    ((if history then [patch "timeline" (fun ctx=>some_list(timeline_project ctx view))]
      else (if tail then [patch "timeline-tail" (fun ctx=>tail_project ctx view)] else []) ++
+          (if loaded && voice_changed then
+             [patch "voice-activity" (fun ctx=>[Pages.voice_activity (prepared_state ctx) parent view])] else []) ++
           (if discarded then [patch "discarded" (fun ctx=>discarded_project ctx view)] else []) ++
           (if loaded && latest_changed task before context then [patch "latest" latest] else [])) ++
     (if operations then [patch "approvals" (fun ctx=>approvals_project ctx view)] else []) ++

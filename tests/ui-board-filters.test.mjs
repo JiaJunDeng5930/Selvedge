@@ -46,7 +46,8 @@ test('the large-type touch board shows the full query and opens views and filter
     ]);
     assert.ok(Math.abs(searchBox.y - filterBox.y) < Math.max(searchBox.height, filterBox.height));
     assert.ok(Math.abs(viewBox.y - stageBox.y) < Math.max(viewBox.height, stageBox.height));
-    assert.ok(viewBox.y >= searchBox.y + searchBox.height);
+    if (width === 420) assert.ok(viewBox.y >= searchBox.y + searchBox.height);
+    else assert.ok(Math.abs(viewBox.y - searchBox.y) < Math.max(viewBox.height, searchBox.height));
     assert.ok(cardAction.y + cardAction.height <= 718, `The linked conversation action is visible at ${width}px`);
   }
   await page.setViewportSize({ width: 420, height: 720 });
@@ -76,6 +77,8 @@ test('the large-type touch board shows the full query and opens views and filter
     await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), scale);
     await filters.click();
     await options.first().waitFor();
+    if (width === 420) assert.equal(await options.evaluateAll(choices => new Set(
+      choices.map(choice => Math.round(choice.getBoundingClientRect().top))).size), 3);
     assert.ok(await options.evaluateAll(choices => choices.every(choice =>
       choice.getAttribute('aria-checked') === 'false' &&
       getComputedStyle(choice).backgroundColor === 'rgba(0, 0, 0, 0)')));
@@ -258,6 +261,8 @@ test('board filters provide a compact keyboard-searchable assignee list', async 
   await page.getByRole('button', { name: '筛选卡片', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '筛选卡片', exact: true });
   await dialog.waitFor();
+  const clear = dialog.getByRole('button', { name: '清除筛选', exact: true });
+  assert.equal(await clear.count(), 0, 'An untouched board has nothing to clear');
   const desktop = await dialog.boundingBox();
   assert.ok(desktop && desktop.width < 600 && desktop.height < 450, 'Collapsed filters fit a compact desktop dialog');
   for (const [stage, label] of [['in_progress', '进行中'], ['in_review', '待审核']]) {
@@ -337,7 +342,8 @@ test('board filters provide a compact keyboard-searchable assignee list', async 
   assert.equal(await summary.textContent(), '负责人 · 1');
   await summary.press('Enter');
   await worker.waitFor();
-  await dialog.getByRole('button', { name: '清除筛选', exact: true }).click();
+  await clear.click();
+  await clear.waitFor({ state: 'hidden' });
   await options.getByText('没有匹配的负责人。', { exact: true }).waitFor();
   await search.clear();
   for (const label of ['interactive-fixture', '未分配', '未分配项目']) {

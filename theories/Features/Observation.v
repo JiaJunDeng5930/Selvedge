@@ -109,7 +109,7 @@ Fixpoint first_spoken_title (messages : list message) : option string :=
  match messages with
  | [] => None
  | SpeechTranscript _ _ _ UserSpeaker _ text :: rest =>
-   let title := Titles.normalize text in
+   let title := Titles.spoken_preview text in
    if String.eqb title "" then first_spoken_title rest else Some title
  | _ :: rest => first_spoken_title rest
  end.

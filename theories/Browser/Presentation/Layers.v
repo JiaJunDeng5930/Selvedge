@@ -347,6 +347,12 @@ Definition board_filters snapshot s occurrence query parent :=
       region key "filter-choices" "" Roles.Content
        (map(filter_option parent category(BoardFilter.filter_values selection category))choices)]]
   end end)BoardFilter.categories.
+Definition board_filters_clearable selection :=
+ match BoardFilter.filter_tab selection with
+ |BoardFilter.All=>negb (String.eqb (BoardFilter.filter_query selection) "") ||
+   existsb (fun category=>match BoardFilter.filter_values selection category with
+     |[]=>false|_=>true end) BoardFilter.categories
+ |_=>true end.
 Definition panel_kind capacity panel :=match panel with
 |State.PropertyPanel _ _|State.ObjectActionsPanel _|State.InformationPanel(State.PropertySource _ _)
 |State.NavigationPanel GlobalMenu|State.NavigationPanel WorkOverview=>AnchoredMenu
@@ -535,9 +541,13 @@ Definition layer_view snapshot s capacity compact_model_picker layer hide_side_d
     [dialog_header parent [title parent Pages.task_details_label;
       declared parent Roles.Button(secondary "close" "关闭任务详情" Input.ClosePanel)]; dialog_body parent content]
   |State.BoardFiltersPanel=>
-    [dialog_header parent [title parent (panel_title s panel);
-      declared parent Roles.Button(secondary "close" "关闭筛选" Input.ClosePanel)];
-     dialog_body parent (declared parent Roles.Button(secondary "filters/clear" "清除筛选" Input.BoardClear)::content)]
+    [dialog_header parent
+      ([title parent (panel_title s panel)] ++
+        (if board_filters_clearable (State.board_selection s) then
+           [declared parent Roles.Button(secondary "filters/clear" "清除筛选" Input.BoardClear)]
+         else []) ++
+        [declared parent Roles.Button(secondary "close" "关闭筛选" Input.ClosePanel)]);
+     dialog_body parent content]
   |State.InformationPanel(State.TaskContext _)
   |State.InformationPanel(State.CardDetails _)|State.InformationPanel(State.WorkflowInstanceDetails _)|State.BoardSettingsPanel
   |State.InformationPanel(State.WorkflowHistory _)|State.InformationPanel State.ArchivedWorkflowDefinitions
