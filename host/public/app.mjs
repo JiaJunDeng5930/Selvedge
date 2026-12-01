@@ -1114,12 +1114,34 @@ function readingBlockPosition(block, viewportHeight) {
     if (line.height) return { top: line.top, offset: block.rangeOffset };
   }
   const bounds = block.node.getBoundingClientRect();
-  const heading = block.node.closest('.table-scroll')?.previousElementSibling;
-  const offset = heading && heading === block.heading
-    ? Math.min(Math.max(block.offset, bounds.top - heading.getBoundingClientRect().top),
-        Math.max(0, viewportHeight - bounds.height))
-    : block.offset;
+  let offset = block.offset;
+  if (block.node.matches('tr')) {
+    const heading = block.node.closest('.table-scroll')?.previousElementSibling;
+    const titleSpace = heading && heading === block.heading ? bounds.top - heading.getBoundingClientRect().top : 0;
+    offset = Math.min(Math.max(offset, titleSpace), Math.max(0, viewportHeight - bounds.height));
+  }
   return { top: bounds.top, offset };
+}
+function tableHeadingInView(row, top, bottom) {
+  const heading = row.closest('.table-scroll')?.previousElementSibling;
+  if (!heading?.matches('h1, h2, h3, h4, h5, h6')) return null;
+  const bounds = heading.getBoundingClientRect();
+  return bounds.bottom > top && bounds.top < bottom ? heading : null;
+}
+function visibleTableReadingRow(anchor, top, bottom) {
+  for (const table of anchor.querySelectorAll('.physical-markdown > .markdown > .table-scroll')) {
+    const bounds = table.getBoundingClientRect();
+    if (bounds.top >= bottom) break;
+    if (bounds.bottom <= top) continue;
+    for (const row of table.querySelectorAll('tbody > tr')) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top >= bottom) break;
+      if (bounds.top >= top && bounds.bottom <= bottom) {
+        return { node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+      }
+    }
+  }
+  return null;
 }
 function reachedReadingBottom(key, node, state) {
   if (state.intent !== 'history') return;
@@ -1209,24 +1231,25 @@ function holdAuthoredReading(node) {
 }
 function observeReadingAnchor(node, state, selected) {
   const top = readingTop(node);
+  const bottom = top + node.clientHeight;
   const x = node.getBoundingClientRect().left + node.clientLeft + node.clientWidth / 2;
   const retained = visibleReadingAnchors.get(node);
   const retainedBox = retained && node.contains(retained) && retained.getBoundingClientRect();
   const spansTop = bounds => bounds && bounds.top <= top && bounds.bottom > top;
-  const firstVisible = (root, selector, y = top, outermost = true) => {
+  const firstVisible = (root, selector, outermost = true) => {
     // Jump straight to the painted passage after a scrollbar jump. Retain
     // document order if several matching elements enclose the same point.
-    let hit = document.elementFromPoint(x, y)?.closest(selector);
+    let hit = document.elementFromPoint(x, top)?.closest(selector);
     if (hit && root.contains(hit) && hit !== root) {
       for (let outer = hit.parentElement?.closest(selector); outermost && outer && root.contains(outer) && outer !== root;
            outer = outer.parentElement?.closest(selector)) hit = outer;
       const bounds = hit.getBoundingClientRect();
-      if (bounds.top <= y && bounds.bottom > y) return hit;
+      if (spansTop(bounds)) return hit;
     }
     // Gaps between articles and overlays can cover the sampling point.
     for (const target of root.querySelectorAll(selector)) {
       const bounds = target.getBoundingClientRect();
-      if (bounds.bottom > y && bounds.top < top + node.clientHeight) return target;
+      if (bounds.bottom > top && bounds.top < bottom) return target;
     }
     return null;
   };
@@ -1234,39 +1257,27 @@ function observeReadingAnchor(node, state, selected) {
   if (!anchor) return;
   if (!selected) visibleReadingAnchors.set(node, anchor);
   let block = null;
-  let y = top;
   if (!selected) {
     const lastBlock = readingBlocks.get(node)?.node;
     const selector = '.physical-markdown > .markdown > :is([data-stable], .table-scroll):not([data-interactive-preview-candidate]:not([data-interactive-active], [data-interactive-preview-failed]))';
     const retainedBlock = lastBlock?.closest(selector);
-    let section = retainedBlock && anchor.contains(retainedBlock) && spansTop(retainedBlock.getBoundingClientRect())
+    const section = retainedBlock && anchor.contains(retainedBlock) && spansTop(retainedBlock.getBoundingClientRect())
       ? retainedBlock : firstVisible(anchor, selector);
-    const grouped = 'ul, ol, .table-scroll';
-    if (section?.matches(grouped) && section.getBoundingClientRect().top < top) {
-      // The clipped start can be many lines away from the visible part
-      // of a checklist or table. Sample inside the upper reading area.
-      const inside = top + node.clientHeight * 0.4;
-      const passage = firstVisible(anchor, selector, inside);
-      if (passage) {
-        section = passage;
-        y = inside;
-      }
-    }
-    block = section?.matches(grouped) ? firstVisible(section, 'li, tr', y, false) ?? section : section;
+    block = section?.matches('ul, ol, .table-scroll') ? firstVisible(section, 'li, tr', false) ?? section : section;
   }
   // The message bookmark survives remounts. Within retained Markdown, keep
   // the visible line or row through a reflow of the surrounding content.
+  const table = selected ? null : visibleTableReadingRow(anchor, top, bottom);
   if (block) {
     const offset = block.getBoundingClientRect().top - top;
-    const caption = block.matches('tr') ? block.closest('.table-scroll')?.previousElementSibling : null;
-    const heading = caption?.matches('h1, h2, h3, h4, h5, h6') && caption.getBoundingClientRect().top >= top
-      ? caption : null;
-    const point = top + offset < y && !block.matches('tr') ? document.caretRangeFromPoint(x, y + 1) : null;
+    const heading = block.matches('tr') ? tableHeadingInView(block, top, bottom) : null;
+    const point = offset < 0 && !block.matches('tr') ? document.caretRangeFromPoint(x, top + 1) : null;
     const line = point?.startContainer.nodeType === Node.TEXT_NODE && block.contains(point.startContainer)
       ? point.getBoundingClientRect() : null;
     const range = line?.height && line.bottom > top ? point : null;
-    readingBlocks.set(node, { anchor, node: block, offset, heading, range, rangeOffset: range ? line.top - top : 0 });
-  } else readingBlocks.delete(node);
+    readingBlocks.set(node, { anchor, node: block, offset, heading, range, rangeOffset: range ? line.top - top : 0, table });
+  } else if (table) readingBlocks.set(node, { anchor, ...table, table });
+  else readingBlocks.delete(node);
   readings.set(readingKey(node), browser('reading', { state, event: 'anchor', anchor: {
     key: anchor.dataset.readingIdentity, offset: String(anchor.getBoundingClientRect().top - top) } }).state);
 }
@@ -1501,6 +1512,7 @@ function waitingForReadingPassage(reader) {
 }
 function layoutReading(initialOnly = false) {
   const modal = activeModal();
+  const fontSize = getComputedStyle(document.documentElement).fontSize;
   for (const node of surface.querySelectorAll('[data-reading-root="true"]')) {
     if (modal && !modal.contains(node)) continue;
     const locating = pendingHistoryLocation && historyReaderOwns(node, pendingHistoryLocation);
@@ -1522,7 +1534,15 @@ function layoutReading(initialOnly = false) {
     const dock = node.closest('[data-view]')?.querySelector('[data-composer-dock]');
     const bookmark = readings.get(readingKey(node))?.anchor;
     const anchor = bookmark ? readingAnchor(node, bookmark.key) : null;
-    const block = readingBlocks.get(node);
+    const previous = readingLayouts.get(node);
+    const scaleChanged = previous && previous.fontSize !== fontSize;
+    let block = readingBlocks.get(node);
+    // Keep a visible table row during magnification, including one below the
+    // first visible prose line. Hold it through all intermediate reflow frames.
+    if (scaleChanged && block?.anchor === anchor && block?.table && anchor.contains(block.table.node)) {
+      block = { anchor, ...block.table, table: block.table };
+      readingBlocks.set(node, block);
+    }
     const bookmarkTop = block?.anchor === anchor && anchor?.contains(block.node)
       ? readingBlockPosition(block, node.clientHeight).top : anchor?.getBoundingClientRect().top;
     const location = currentHistoryLocation(node);
@@ -1531,8 +1551,8 @@ function layoutReading(initialOnly = false) {
     const signature = JSON.stringify([node.dataset.readerGeneration, dimensions, dock?.getBoundingClientRect().height ?? 0,
       bookmarkTop === undefined ? null : bookmarkTop - readingTop(node) + node.scrollTop,
       hit ? hit.top - readingTop(node) + node.scrollTop : null]);
-    if (readingLayouts.get(node)?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') continue;
-    readingLayouts.set(node, { dimensions, signature });
+    if (!scaleChanged && previous?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') continue;
+    readingLayouts.set(node, { dimensions, signature, fontSize });
     readingStep(node.dataset.key, node, 'layout');
     if (completing && location) revealHistoryLocation(location);
   }

@@ -748,6 +748,14 @@ input[data-model-effort-range]::-moz-range-thumb {
 }
 dialog[data-semantic-key="model-picker"]::backdrop { background: transparent; }
 dialog[data-semantic-key="model-picker"] > [role="menu"] { min-block-size: 0 !important; }
+dialog[data-semantic-key="model-picker"]:has([data-model-effort-range]) {
+  min-block-size: min(8rem, calc((100dvb - anchor-size(height)) / 2 - 2 * var(--layer-clearance))) !important;
+  overflow: auto !important;
+  & > [role="menu"] > [data-surface-role="dialog-body"] {
+    flex: none !important;
+    overflow: visible !important;
+  }
+}
 button[data-semantic-key="composer/model"] { touch-action: manipulation; }
 button[data-semantic-key="composer/model"][data-native-anchor-owner] {
   --control-rest-color: var(--selvedge-accent) !important;

@@ -94,11 +94,26 @@ test('a stopped conversation keeps its own visible status action in the project 
   const row = main.getByRole('button', { name: task.title, exact: true }).locator('xpath=..');
   const status = row.getByRole('button', { name: '已停止 · 查看操作', exact: true });
   const header = main.locator('[data-navigation-owner]').first();
-  for (const [width, height, scale] of [[667, 375, 100], [420, 720, 200]]) {
+  const labelStart = button => button.evaluate(node => {
+    const value = node.querySelector('[data-single-line-content]');
+    const range = document.createRange();
+    range.selectNodeContents(value);
+    return Math.min(...[...range.getClientRects()].filter(rect => rect.width > 0).map(rect => rect.left));
+  });
+  for (const [width, height, scale] of [[667, 375, 100], [420, 720, 200], [900, 720, 200]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), scale);
+    await page.waitForFunction(scale =>
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--typography-body-size')) === 13 * scale / 100,
+    scale);
     assert.equal(await header.getByRole('button', { name: '已停止 · 查看操作', exact: true }).count(), 0);
     await status.waitFor();
+    const [projectStart, childStart] = await Promise.all([
+      labelStart(header.getByRole('button', { name: project, exact: true })),
+      labelStart(row.getByRole('button', { name: task.title, exact: true })),
+    ]);
+    assert.ok(Number.isFinite(childStart) && Number.isFinite(projectStart) && childStart > projectStart,
+      'The conversation is visually nested under its project');
     const [buttonBox, rowBox] = await Promise.all([status.boundingBox(), row.boundingBox()]);
     assert.ok(buttonBox.x >= rowBox.x && buttonBox.x + buttonBox.width <= width &&
       buttonBox.y >= rowBox.y && buttonBox.y + buttonBox.height <= rowBox.y + rowBox.height + 1);

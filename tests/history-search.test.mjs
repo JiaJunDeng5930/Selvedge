@@ -440,6 +440,47 @@ test('returning to a search result keeps its title readable below the large-type
   assert.equal(visibleTitle, true);
 });
 
+test('a short touch search visit gives history room until the user begins a reply', { timeout: 30000 }, async t => {
+  const title = '发布现场备忘';
+  const fixture = await browserFixture(t, { taskTitle: () => title });
+  const { browser, running, command, profile } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: '把发布现场说明列出来。' });
+  const request = await until(() => fixture.requests[0], 'the assistant reply');
+  fixture.finish(request.index, { text: [
+    '## 发布现场说明', ...Array.from({ length: 12 }, (_, index) => '核对现场操作 ' + index),
+  ].join('\n\n') });
+  await taskIdle(running.service, task_id);
+  const context = await browser.newContext({ viewport: { width: 667, height: 375 }, hasTouch: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(running.url);
+  const search = page.getByRole('button', { name: '搜索对话', exact: true }).filter({ visible: true });
+  const global = page.getByRole('button', { name: '全局导航', exact: true }).filter({ visible: true });
+  await search.or(global).first().waitFor();
+  if (!await search.count()) await global.tap();
+  await search.tap();
+  const main = page.getByRole('main');
+  const query = main.getByRole('searchbox');
+  await query.fill('发布现场说明');
+  await query.press('Enter');
+  const result = main.getByRole('button', { name: title + ' · 助手', exact: true });
+  await result.tap();
+  const reply = main.getByRole('combobox', { name: 'Message', exact: true });
+  const reader = main.getByRole('region', { name: 'Conversation', exact: true });
+  const toolbar = main.locator('[data-semantic-key="composer/actions"]');
+  const readerHeight = () => reader.evaluate(node => node.clientHeight);
+  await toolbar.waitFor({ state: 'hidden' });
+  const readingHeight = await readerHeight();
+  await reply.tap();
+  await toolbar.waitFor();
+  assert.ok(await readerHeight() + 25 <= readingHeight, 'The empty reply leaves more room for reading');
+  await reply.fill('继续核对现场说明。');
+  await main.getByRole('button', { name: '返回搜索结果', exact: true }).tap();
+  await result.tap();
+  await toolbar.waitFor();
+  assert.equal(await reply.inputValue(), '继续核对现场说明。');
+});
+
 test('magnifying a reply keeps its visible status table below a long checklist', { timeout: 30000 }, async t => {
   const title = '上线检查手册';
   const query = '发布前实施清单';
@@ -457,7 +498,7 @@ test('magnifying a reply keeps its visible status table below a long checklist',
   const request = await until(() => fixture.requests[0], 'the assistant reply');
   fixture.finish(request.index, { text });
   await taskIdle(running.service, task_id);
-  for (const width of [420, 900]) {
+  for (const [width, tableOffset] of [[420, 78], [900, 78], [420, 244], [900, 328]]) {
     const page = await browser.newPage({ viewport: { width, height: 720 } });
     try {
       await page.goto(running.url);
@@ -477,10 +518,11 @@ test('magnifying a reply keeps its visible status table below a long checklist',
       const position = () => heading.evaluate(node =>
         node.getBoundingClientRect().top - node.closest('[data-reading-root]').getBoundingClientRect().top);
       await reader.hover({ position: { x: 94, y: 60 } });
-      await page.mouse.wheel(0, await position() - 78);
-      await page.waitForFunction(node =>
-        Math.abs(node.getBoundingClientRect().top - node.closest('[data-reading-root]').getBoundingClientRect().top - 78) < 5,
-      heading);
+      await page.mouse.wheel(0, await position() - tableOffset);
+      await page.waitForFunction(({ heading, tableOffset }) =>
+        Math.abs(heading.getBoundingClientRect().top -
+          heading.closest('[data-reading-root]').getBoundingClientRect().top - tableOffset) < 5,
+      { heading, tableOffset });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
       await page.waitForFunction(({ heading, row }) => {

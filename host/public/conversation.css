@@ -555,6 +555,19 @@
 :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock]:has(> textarea:focus-visible) {
   border-color: var(--selvedge-focus) !important;
 }
+@media (orientation: landscape) and (max-height: 420px) {
+  [data-view^="main-task/"]:has([data-semantic-key="return-to-search"])
+    [data-composer-dock]:not(:focus-within):has(> textarea:placeholder-shown):not(:has(
+      > [data-semantic-key="attachments"]:not(:empty), > [data-semantic-key="submission-feedback"],
+      [role="alert"], [aria-busy="true"], [data-voice-controls][open], [data-semantic-key="speech/status"],
+      [data-semantic-key="speech/call-status"], [data-semantic-key="speech/finish"],
+      [data-semantic-key="speech/cancel-inline"], [data-semantic-key="speech/insert-inline"]
+    )) {
+    padding-block: .125rem !important;
+    & > textarea:placeholder-shown { min-block-size: 44px !important; max-block-size: 44px !important; }
+    & > [data-semantic-key="composer/actions"] { display: none !important; }
+  }
+}
 [data-draft-expansion] { display: none; }
 @container composer (inline-size < 16rem) {
   :is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] {

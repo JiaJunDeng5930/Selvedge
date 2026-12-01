@@ -88,14 +88,28 @@ main:has(> :is([data-page-region="project-entries"], [data-page-region="project-
   block-size: auto !important;
   white-space: normal !important;
 }
+[data-page-region="project-entries"] [data-project-id] {
+  --project-disclosure-column: max(32px, 2rem);
+  --project-conversation-marker: 24px;
+  & > [data-navigation-owner] {
+    column-gap: .25rem !important;
+    & > [data-navigation-slot="disclosure"] { inline-size: var(--project-disclosure-column) !important; }
+  }
+  & > [data-navigation-members] {
+    padding-inline-start: calc(var(--project-disclosure-column) + .5rem - var(--project-conversation-marker)) !important;
+    & [data-task-tree-row] { --task-marker-width: var(--project-conversation-marker); }
+  }
+}
 @container workspace-browse (max-width: 26rem) {
+  [data-page-region="project-entries"] [data-project-id] {
+    border-block-end: 1px solid var(--selvedge-border);
+  }
   [data-page-region="project-entries"] [data-navigation-owner] {
     display: grid !important;
     grid-template-columns: auto minmax(0, 1fr);
     column-gap: .25rem !important;
     row-gap: 0 !important;
     padding-block: .125rem;
-    border-block-end: 1px solid var(--selvedge-border);
     & > [data-navigation-slot="title"] {
       & :is([data-overflow-label], [data-single-line-content]) { word-break: keep-all; }
     }

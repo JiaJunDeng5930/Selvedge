@@ -106,6 +106,24 @@ test('the Task model picker switches between its model list and effort control a
     assert.ok(track && track.width > 200 && track.height >= (portrait ? 44 : 30));
   }
 
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await trigger.click();
+  await page.waitForFunction(() => {
+    const track = document.querySelector('dialog[open] input[data-model-effort-range]');
+    if (!track) return false;
+    const labels = track.closest('dialog').querySelector('[data-model-effort-labels]');
+    const dialog = track.closest('dialog').getBoundingClientRect();
+    const rect = track.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return hit === track && rect.top >= dialog.top && labels.getBoundingClientRect().bottom <= dialog.bottom;
+  });
+  const largeTrack = await effort.boundingBox();
+  await page.mouse.click(largeTrack.x + largeTrack.width - 10, largeTrack.y + largeTrack.height / 2);
+  await effort.and(page.locator('[aria-valuetext="最高"]')).waitFor();
+
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   await page.setViewportSize({ width: 1440, height: 900 });
   await effort.focus();
   await page.keyboard.press('End');

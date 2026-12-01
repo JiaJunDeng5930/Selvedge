@@ -247,13 +247,21 @@ Definition assignee_models snapshot :=
  map(fun profile=>(Selvedge.Features.Domain.owner_name
     (Selvedge.Features.Domain.ProfileOwner(Selvedge.Kernel.Domain.profile_key profile)),
     ContextObservation.localized_profile_label profiles profile))profiles.
+Definition board_project_choices snapshot :=
+ let projects:=value_or [] (Read.projects snapshot) in
+ ("","未分配项目")::map (fun project=>
+   let id:=project_id project in let name:=project_name project in
+   let ambiguous:=String.eqb name "未分配项目" ||
+     existsb (fun other=>negb (N.eqb id (project_id other)) && String.eqb name (project_name other)) projects in
+   (show_natural id, if ambiguous then name++" · #"++show_natural id++
+     (if project_archived project then " · 已归档" else "") else name)) projects.
 Definition filter_choices snapshot category :=match category with
 |BoardFilter.Status=>map(fun stage=>(Selvedge.Features.Domain.stage_name stage,Selvedge.Features.Domain.stage_label stage))Selvedge.Features.Domain.stages
 |BoardFilter.Priority=>map(fun level=>(Selvedge.Features.Domain.priority_name level,Selvedge.Features.Domain.priority_label level))Selvedge.Features.Domain.priorities
 |BoardFilter.Date=>[("1","最近 24 小时");("7","最近 7 天");("30","最近 30 天")]
 |BoardFilter.Assignee=>("self","我")::unassigned_filter_choice::assignee_models snapshot
 |BoardFilter.Creator=>[("self","我")]
-|BoardFilter.Project=>("","未分配项目")::map(fun project=>(show_natural(project_id project),project_name project))(value_or[](Read.projects snapshot))
+|BoardFilter.Project=>board_project_choices snapshot
 |BoardFilter.Label=>map(fun value=>(value,value))(nodup string_dec(flat_map Read.card_labels(value_or[](Read.board_cards snapshot))))end.
 Definition filter_title category :=match category with
 |BoardFilter.Status=>"状态"|BoardFilter.Priority=>"优先级"|BoardFilter.Date=>"更新时间"

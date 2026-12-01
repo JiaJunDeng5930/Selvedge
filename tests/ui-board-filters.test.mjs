@@ -127,6 +127,37 @@ test('the board explains an empty advanced filter and clearing it preserves the 
   assert.equal(await board.getByRole('button', { name: '清除高级筛选', exact: true }).count(), 0);
 });
 
+test('identically named project filters select different cards and stay distinguishable on the board', async t => {
+  const { page, command } = await browserFixture(t);
+  const name = '站台交接';
+  const { project_id: active } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  const { project_id: archived } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  await command({ op: 'create_card', title: '当前交接清单', project: String(active) });
+  await command({ op: 'create_card', title: '历史交接清单', project: String(archived) });
+  await command({ op: 'set_project_archived', project_id: archived, archived: true });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 667, height: 375 });
+  const board = page.getByRole('main');
+  const open = board.getByRole('button', { name: '筛选卡片', exact: true });
+  const filters = page.getByRole('dialog', { name: '筛选卡片', exact: true });
+  const choices = [
+    [name + ' · #' + active, '当前交接清单', '历史交接清单'],
+    [name + ' · #' + archived + ' · 已归档', '历史交接清单', '当前交接清单'],
+  ];
+  for (const [label, expected, excluded] of choices) {
+    await open.click();
+    const choice = filters.getByRole('checkbox', { name: label, exact: true });
+    await choice.click();
+    await choice.and(page.locator('[aria-checked="true"]')).waitFor();
+    await page.keyboard.press('Escape');
+    await filters.waitFor({ state: 'hidden' });
+    await board.getByText('项目 · ' + label, { exact: true }).waitFor();
+    await board.getByRole('article', { name: expected, exact: true }).waitFor();
+    assert.equal(await board.getByRole('article', { name: excluded, exact: true }).count(), 0);
+    await board.getByRole('button', { name: '清除高级筛选', exact: true }).click();
+  }
+});
+
 test('the new-card destination remains visible before submission in large type', async t => {
   const { page } = await browserFixture(t);
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
