@@ -99,6 +99,10 @@ test('a Project task keeps its readable context and its primary and supporting a
     }
   }
   const pathText = details.getByText(workspace, { exact: true });
+  const copy = details.getByRole('button', { name: '复制工作目录路径', exact: true });
+  const copyOffset = () => copy.evaluate(button =>
+    button.getBoundingClientRect().top - button.parentElement.getBoundingClientRect().top);
+  const copyBeforeExpansion = await copyOffset();
   assert.equal(await pathText.isVisible(), false, 'The compact summary shows the directory name before revealing its path');
   await details.getByText(`工作目录 · ${path.basename(workspace)}`, { exact: true }).click();
   await pathText.waitFor();
@@ -120,9 +124,10 @@ test('a Project task keeps its readable context and its primary and supporting a
   });
   assert.ok(pathLayout.lines > 1 && pathLayout.fits, 'The full directory path wraps inside the narrow details');
   assert.equal(pathLayout.directoryLines, 1, 'A directory that fits a line wraps as a whole segment');
-  const copy = details.getByRole('button', { name: '复制工作目录路径', exact: true });
+  assert.ok(Math.abs(await copyOffset() - copyBeforeExpansion) <= 1,
+    'Opening a long path keeps the copy action next to its summary');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await copy.press('Enter');
+  await copy.click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), workspace);
   await details.getByText('指引版本', { exact: true }).waitFor();
   await details.getByText(revision, { exact: true }).waitFor();

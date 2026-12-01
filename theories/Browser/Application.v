@@ -466,6 +466,10 @@ Definition main_local context incoming := match incoming with
  |Some (Input.BoardQuery _)|Some (Input.BoardTab _)|Some (Input.BoardToggle _ _)
  |Some Input.BoardClear|Some (Input.BoardProfile _)|Some (Input.CardPlaced _ _ _ _ _)
  |Some (Input.CardField _ _ _ _)=>true
+ |Some (Input.ToggleProjectGroup _)=>match current_route context with
+   |Projects=>true|_=>false end
+ |Some (Input.ToggleTaskBranches _)=>match current_route context with
+   |Projects|ProjectHome _=>true|_=>false end
  |Some (Input.RetainedOutput _ _)=>match current_route context with
    |Conversation _=>false|_=>true end
  |Some (Input.ApplyAssignment e _)=>match e with NewTask _|Message _=>false|_=>negb(active_layer_owner (prepared_state context) e)end
@@ -714,10 +718,11 @@ Definition planned_regions (context : prepared) : option region_plan :=
    let operations:=(snapshot && operation_projection_changed task before context) ||
      (command_state_changed &&
        match Read.task_operations task world with Some (_::_)=>true|_=>false end) in
-   let voice_completion source:=match Speech.current(Session.speech_state(prepared_state source)) with
+   let voice_reading source:=match Speech.current(Session.speech_state(prepared_state source)) with
+    |Speech.ConnectingVoice _ owner|Speech.Voice _ owner _ _ _
     |Speech.EndingVoice _ owner|Speech.VoiceFinished owner _=>N.eqb task owner
     |_=>false end in
-   let voice_changed:=(voice_completion before || voice_completion context) &&
+   let voice_changed:=(voice_reading before || voice_reading context) &&
      state_changed ["speech"] before context in
    let tail:=loaded && (operations || (lifecycle && reply_projection_changed task before context) ||
      voice_changed || (snapshot && task_field_changed ["working"] task before context)) in

@@ -177,8 +177,8 @@ Definition source_properties {Action} env (source current : Surface.meaning Acti
       [("white-space","nowrap");("flex","0 1 auto");("min-inline-size","0")]
   | Surface.PageRegion Composition.CreationIntroduction _,Surface.InformationText _ =>
       [("text-align","center");("inline-size","100%");("align-self","center")]
-  | Surface.PageRegion Composition.ConversationTitle _,Surface.InformationText _ =>
-      Typography.properties (Layout.root_font_size_milli env) Typography.Section Typography.Medium ++
+  | Surface.PageRegion Composition.ConversationTitle _,Surface.InformationText Information.SurfaceTitle =>
+      Typography.relative_properties Typography.Section Typography.Medium ++
       [("display","block");("min-inline-size","1ch");("overflow","hidden");
        ("text-overflow","ellipsis");("white-space","nowrap")]
   | Surface.Choice _ _ _ _,Surface.InformationText Information.Description => description_properties env

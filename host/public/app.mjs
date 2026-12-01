@@ -1128,8 +1128,9 @@ function tableHeadingInView(row, top, bottom) {
   const bounds = heading.getBoundingClientRect();
   return bounds.bottom > top && bounds.top < bottom ? heading : null;
 }
-function visibleTableReadingRow(anchor, top, bottom) {
-  for (const table of anchor.querySelectorAll('.physical-markdown > .markdown > .table-scroll')) {
+function visibleTableReadingRow(reader, top, bottom) {
+  for (const table of reader.querySelectorAll('[data-reading-anchor] .physical-markdown > .markdown > .table-scroll')) {
+    const anchor = table.closest('[data-reading-anchor]');
     const bounds = table.getBoundingClientRect();
     if (bounds.top >= bottom) break;
     if (bounds.bottom <= top) continue;
@@ -1137,7 +1138,7 @@ function visibleTableReadingRow(anchor, top, bottom) {
       const bounds = row.getBoundingClientRect();
       if (bounds.top >= bottom) break;
       if (bounds.top >= top && bounds.bottom <= bottom) {
-        return { node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+        return { anchor, node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
       }
     }
   }
@@ -1267,7 +1268,7 @@ function observeReadingAnchor(node, state, selected) {
   }
   // The message bookmark survives remounts. Within retained Markdown, keep
   // the visible line or row through a reflow of the surrounding content.
-  const table = selected ? null : visibleTableReadingRow(anchor, top, bottom);
+  const table = selected ? null : visibleTableReadingRow(node, top, bottom);
   if (block) {
     const offset = block.getBoundingClientRect().top - top;
     const heading = block.matches('tr') ? tableHeadingInView(block, top, bottom) : null;
@@ -1276,7 +1277,7 @@ function observeReadingAnchor(node, state, selected) {
       ? point.getBoundingClientRect() : null;
     const range = line?.height && line.bottom > top ? point : null;
     readingBlocks.set(node, { anchor, node: block, offset, heading, range, rangeOffset: range ? line.top - top : 0, table });
-  } else if (table) readingBlocks.set(node, { anchor, ...table, table });
+  } else if (table) readingBlocks.set(node, { anchor, node: anchor, offset: anchor.getBoundingClientRect().top - top, table });
   else readingBlocks.delete(node);
   readings.set(readingKey(node), browser('reading', { state, event: 'anchor', anchor: {
     key: anchor.dataset.readingIdentity, offset: String(anchor.getBoundingClientRect().top - top) } }).state);
@@ -1532,17 +1533,24 @@ function layoutReading(initialOnly = false) {
     }
     if (locating) continue;
     const dock = node.closest('[data-view]')?.querySelector('[data-composer-dock]');
-    const bookmark = readings.get(readingKey(node))?.anchor;
-    const anchor = bookmark ? readingAnchor(node, bookmark.key) : null;
+    const key = readingKey(node);
+    const state = readings.get(key);
     const previous = readingLayouts.get(node);
     const scaleChanged = previous && previous.fontSize !== fontSize;
     let block = readingBlocks.get(node);
     // Keep a visible table row during magnification, including one below the
     // first visible prose line. Hold it through all intermediate reflow frames.
-    if (scaleChanged && block?.anchor === anchor && block?.table && anchor.contains(block.table.node)) {
-      block = { anchor, ...block.table, table: block.table };
+    const table = block?.table;
+    if (scaleChanged && state?.intent === 'history' && table && node.contains(table.node)) {
+      block = { ...table, table };
       readingBlocks.set(node, block);
+      readings.set(key, browser('reading', { state, event: 'anchor', anchor: {
+        key: table.anchor.dataset.readingIdentity,
+        offset: String(table.anchor.getBoundingClientRect().top - readingTop(node)),
+      } }).state);
     }
+    const bookmark = readings.get(key)?.anchor;
+    const anchor = bookmark ? readingAnchor(node, bookmark.key) : null;
     const bookmarkTop = block?.anchor === anchor && anchor?.contains(block.node)
       ? readingBlockPosition(block, node.clientHeight).top : anchor?.getBoundingClientRect().top;
     const location = currentHistoryLocation(node);
@@ -1567,7 +1575,7 @@ let backdropPress = null;
 function rememberBackdropPress(event) {
   if (event.isPrimary && event.button === 0) {
     for (const voice of surface.querySelectorAll('[data-voice-controls][open]')) {
-      if (!voice.contains(event.target) && !renderer.nodeRecords.get(voice)?.attributes.has('open')) voice.open = false;
+      if (!voice.contains(event.target)) voice.open = false;
     }
   }
   const modal = renderer.modalRecord();

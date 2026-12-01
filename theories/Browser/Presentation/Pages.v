@@ -286,19 +286,25 @@ Definition task_header snapshot s view parent task hide_details :=
     (if has_return && task_archived task then [archived_settings_action parent "查看全局归档"] else []) ++
     [task_title_region snapshot task parent;
      task_actions_with_details snapshot s task parent hide_details has_return]).
-Definition voice_completion s parent task : list (node Input.input) :=
+Definition voice_reading s parent task : list (node Input.input) :=
  let speech:=State.speech_state s in
  let status message:=[information parent "voice-completion" Information.Status message] in
+ let captured:=Speech.live_text speech in
+ let live:=if String.eqb captured "" then [] else
+   [read_only parent "voice-live" "实时转写" captured] in
  match Speech.current speech with
+ |Speech.ConnectingVoice _ owner=>if N.eqb owner task then
+    status "正在连接语音…" else []
+ |Speech.Voice _ owner _ _ _=>if N.eqb owner task then
+    status "语音对话进行中" ++ live else []
  |Speech.EndingVoice _ owner=>if N.eqb owner task then
-    status "语音对话已结束，正在将收到的转写写入对话…" else []
+    status "语音对话已结束，正在将收到的转写写入对话…" ++ live else []
  |Speech.VoiceFinished owner saved=>if N.eqb owner task then
     match saved with
     |Some N0=>status "语音对话已结束。本次没有可保存的转写。"
     |Some count=>status ("语音对话已结束。已保存 "++show_natural count++" 段转写，可在对话中查看。")
     |None=>status "语音对话已结束。无法确认转写是否保存。" ++
-      (let captured:=Speech.live_text speech in
-       if String.eqb captured "" then [] else
+      (if String.eqb captured "" then [] else
         [read_only parent "voice-unconfirmed-text" "最后收到的实时转写" captured;
          declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))]) end
     else []
@@ -309,7 +315,7 @@ Definition timeline_tail snapshot s view parent task has_history :=
    (State.document_retention s) (State.interactive_state s) view in
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
- let contents:=(reply ++ voice_completion s parent (task_id task) ++ fork)%list in
+ let contents:=(reply ++ voice_reading s parent (task_id task) ++ fork)%list in
  let status:=if String.eqb (Read.task_status task) "frozen" then
    [information parent "reply-paused" Information.Status "对话已暂停。恢复后可继续处理。"]
  else match reply with

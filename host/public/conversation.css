@@ -332,6 +332,22 @@
   font-size: var(--rich-support-size) !important;
   line-height: var(--rich-support-line) !important;
 }
+[data-semantic-key="voice-live"] {
+  display: grid !important;
+  gap: .3rem !important;
+  margin-block-start: .5rem;
+  padding: .65rem .8rem !important;
+  background: var(--selvedge-hover);
+  border-inline-start: 2px solid var(--selvedge-accent);
+}
+[data-semantic-key="voice-live"] > [data-semantic-key="label"] {
+  font-size: var(--rich-support-size) !important;
+  line-height: var(--rich-support-line) !important;
+}
+[data-semantic-key="voice-live"] > [data-semantic-key="value"] {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+}
 [data-page-region="latest-action"] {
   position: absolute !important;
   inset-inline-end: 0;

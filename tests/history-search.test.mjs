@@ -481,24 +481,27 @@ test('a short touch search visit gives history room until the user begins a repl
   assert.equal(await reply.inputValue(), '继续核对现场说明。');
 });
 
-test('magnifying a reply keeps its visible status table below a long checklist', { timeout: 30000 }, async t => {
+test('magnifying a reply keeps its visible status table across message boundaries', { timeout: 35000 }, async t => {
   const title = '上线检查手册';
   const query = '发布前实施清单';
-  const text = [
-    '## ' + query,
-    Array.from({ length: 12 }, (_, index) => '- [ ] **检查项 ' + (index + 1) + '：** ' +
-      '核对当前屏幕上的操作和状态提示，记录正常路径和异常反馈。'.repeat(3)).join('\n'),
+  const passage = (keyword, checks) => [
+    '## ' + keyword,
+    Array.from({ length: checks }, (_, index) => '- [ ] **检查项 ' + (index + 1) + '：** ' +
+      '核对当前屏幕上的操作和状态提示，记录正常路径和异常反馈。'.repeat(checks === 12 ? 3 : 1)).join('\n'),
     '## 状态表（两条记录，示例）',
     '| 阶段 | 状态 |\n| --- | --- |\n| 产品走查 | 待执行 |\n| 发布审批 | 待走查通过 |',
     ...Array.from({ length: 22 }, (_, index) => '其他发布记录 ' + index),
   ].join('\n\n');
   const fixture = await browserFixture(t, { taskTitle: () => title });
   const { browser, command, profile, running } = fixture;
-  const { task_id } = await command({ op: 'create', profile, message: '整理上线检查。' });
-  const request = await until(() => fixture.requests[0], 'the assistant reply');
-  fixture.finish(request.index, { text });
-  await taskIdle(running.service, task_id);
-  for (const [width, tableOffset] of [[420, 78], [900, 78], [420, 244], [900, 328]]) {
+  const shortQuery = '发布现场的简短清单';
+  for (const [index, keyword, checks] of [[0, query, 12], [1, shortQuery, 3]]) {
+    const { task_id } = await command({ op: 'create', profile, message: '整理上线检查。请列出交付前需要查验的事项。' });
+    const request = await until(() => fixture.requests[index], 'the assistant reply');
+    fixture.finish(request.index, { text: passage(keyword, checks) });
+    await taskIdle(running.service, task_id);
+  }
+  for (const [width, tableOffset] of [[420, 78], [900, 78], [420, 244], [900, 328], [420, null], [900, null]]) {
     const page = await browser.newPage({ viewport: { width, height: 720 } });
     try {
       await page.goto(running.url);
@@ -509,7 +512,7 @@ test('magnifying a reply keeps its visible status table below a long checklist',
       await search.click();
       const main = page.getByRole('main');
       const finder = main.getByRole('searchbox');
-      await finder.fill(query);
+      await finder.fill(tableOffset === null ? shortQuery : query);
       await finder.press('Enter');
       await main.getByRole('button', { name: title + ' · 助手', exact: true }).click();
       const reader = main.getByRole('region', { name: 'Conversation', exact: true });
@@ -518,11 +521,23 @@ test('magnifying a reply keeps its visible status table below a long checklist',
       const position = () => heading.evaluate(node =>
         node.getBoundingClientRect().top - node.closest('[data-reading-root]').getBoundingClientRect().top);
       await reader.hover({ position: { x: 94, y: 60 } });
-      await page.mouse.wheel(0, await position() - tableOffset);
-      await page.waitForFunction(({ heading, tableOffset }) =>
-        Math.abs(heading.getBoundingClientRect().top -
-          heading.closest('[data-reading-root]').getBoundingClientRect().top - tableOffset) < 5,
-      { heading, tableOffset });
+      if (tableOffset === null) {
+        await page.mouse.wheel(0, -600);
+        await page.waitForFunction(({ row }) => {
+          const reader = row.closest('[data-reading-root]');
+          const viewport = reader.getBoundingClientRect();
+          const first = reader.querySelector('[data-surface-role="user-message"]').getBoundingClientRect();
+          const bounds = row.getBoundingClientRect();
+          return reader.scrollTop === 0 && first.bottom > viewport.top &&
+            bounds.top > viewport.top + 100 && bounds.bottom <= viewport.bottom;
+        }, { row });
+      } else {
+        await page.mouse.wheel(0, await position() - tableOffset);
+        await page.waitForFunction(({ heading, tableOffset }) =>
+          Math.abs(heading.getBoundingClientRect().top -
+            heading.closest('[data-reading-root]').getBoundingClientRect().top - tableOffset) < 5,
+        { heading, tableOffset });
+      }
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
       await page.waitForFunction(({ heading, row }) => {

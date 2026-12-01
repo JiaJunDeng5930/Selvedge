@@ -211,8 +211,15 @@ dialog[data-semantic-key="workflow-instance-details"] {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start !important;
-  & > details { min-inline-size: 0 !important; }
+  & > details {
+    display: grid !important;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-inline-size: 0 !important;
+  }
   & > details > summary {
+    grid-column: 1;
     min-block-size: 2rem;
     align-content: center;
     cursor: pointer;
@@ -223,14 +230,25 @@ dialog[data-semantic-key="workflow-instance-details"] {
     vertical-align: top;
   }
   & > details > summary :is([data-overflow-label], [data-single-line-content]) {
-    white-space: normal !important;
-    overflow-wrap: anywhere;
-    overflow: visible !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
     mask-image: none !important;
   }
-  & > details > summary [data-single-line-content] { inline-size: auto !important; }
-  &:has(> details[open]) > details { grid-column: 1 / -1; }
-  &:has(> details[open]) > button { grid-column: 2; justify-self: end; }
+  & > details > summary [data-single-line-content] {
+    inline-size: auto !important;
+    text-overflow: ellipsis;
+    animation: none !important;
+  }
+  & > details::details-content {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+  }
+  & > button {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    min-block-size: 2rem !important;
+  }
 }
 [data-semantic-key="directory-path-value"] {
   display: block;

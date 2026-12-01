@@ -558,6 +558,11 @@ test('the status menu resumes a paused conversation and its archive restores the
   await headingStatus.filter({ hasText: /^已停止$/u }).waitFor();
   const restoredTitle = main.getByRole('heading', { name: title, exact: true });
   assert.equal(await headingTextFits(restoredTitle), true);
+  const titleAtLargeType = () => restoredTitle.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.fontSize, style.lineHeight];
+  });
+  assert.deepEqual(await titleAtLargeType(), ['28px', '40px']);
   const [titleBox, statusBox] = await Promise.all([restoredTitle.boundingBox(), headingStatus.boundingBox()]);
   assert.ok(titleBox.width > 320 && statusBox.y >= titleBox.y + titleBox.height,
     'The restored title has the full compact row above its status and actions');
@@ -574,12 +579,14 @@ test('the status menu resumes a paused conversation and its archive restores the
   await send.click();
   await submitted.promise;
   await headingStatus.filter({ hasText: /^正在提交消息…$/u }).waitFor();
+  assert.deepEqual(await titleAtLargeType(), ['28px', '40px']);
   release.resolve();
   const followup = await modelRequest(fixture, 1);
   assert.match(JSON.stringify(followup.input), /This reply is preserved in the archive/u);
   fixture.finish(followup.index, { text: 'Continued in the original conversation.' });
   await main.getByText('Continued in the original conversation.', { exact: true }).waitFor();
   await taskIdle(fixture.running.service, task_id);
+  assert.deepEqual(await titleAtLargeType(), ['28px', '40px']);
   await fork.click();
   await createFork.and(page.locator(':enabled')).waitFor();
   await forkEditor.getByRole('button', { name: '取消', exact: true }).click();

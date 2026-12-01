@@ -66,12 +66,9 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
  let draft:=match Draft.contents (State.current_draft s e) with
    |Draft.NewTaskBody message _ _ _ _ _ | Draft.MessageBody _ message _=>Draft.text_value message
    |_=>"" end in
- let live:=match Speech.current speech with
-  |Speech.Voice _ owner _ _ _|Speech.EndingVoice _ owner=>
-    if same_editor e (Message owner) then Speech.live_text speech else ""
-  |_=>"" end in
  let free:=Speech.free speech in
- let choices:=match Speech.microphone_available speech, Speech.capability_status speech, Speech.connections speech with
+ let choices:=match Speech.current speech with Speech.Voice _ _ _ _ _=>[]|_=>
+  match Speech.microphone_available speech, Speech.capability_status speech, Speech.connections speech with
  |None,_,_|Some false,_,_=>[]
  |Some true,Speech.CheckingCapabilities,_=>[information parent "speech/connection-status" Information.Status "正在检查音频连接…"]
  |Some true,Speech.FailedCapabilities,_=>[information parent "speech/connection-status" Information.Status "无法检查音频连接，请刷新后重试。"]
@@ -82,7 +79,7 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
       (Input.SpeechInput(Speech.Select(Speech.connection_id connection)))
       (if negb free then
         Unavailable (if selected then "当前音频连接" else "完成本次语音操作后可切换连接。")
-       else if Speech.asr connection||Speech.voice connection then Available else Unavailable "音频连接暂不可用")))values end in
+       else if Speech.asr connection||Speech.voice connection then Available else Unavailable "音频连接暂不可用")))values end end in
  let cancel label:=speech_button parent "cancel"label true Speech.Cancel in
  let activity:=match Speech.current speech with
  |Speech.Idle|Speech.VoiceFinished _ _=>List.app[declared parent Roles.Button(Control "speech/dictate" "听写" Secondary
@@ -103,10 +100,11 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
  |Speech.CreatingTask _ _ _ _=>[speech_status parent "正在准备麦克风和语音对话…";cancel "取消语音对话"]
  |Speech.ConnectingVoice _ _=>[speech_status parent "正在连接语音…";cancel "取消语音对话"]
  |Speech.EndingVoice _ _=>[]
- |Speech.Voice _ _ input_muted output_muted phase=>[speech_status parent (active_voice_label phase input_muted output_muted);
-   speech_button parent "microphone"(if input_muted then "取消麦克风静音"else"麦克风静音")true Speech.ToggleInputMute;
-   speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
-   speech_button parent "end" "结束语音对话"true Speech.EndVoice]end in
+ |Speech.Voice _ task input_muted output_muted phase=>
+   List.app (if same_editor e (Message task) then [] else [speech_status parent (active_voice_label phase input_muted output_muted)])
+    [speech_button parent "microphone"(if input_muted then "取消麦克风静音"else"麦克风静音")true Speech.ToggleInputMute;
+     speech_button parent "speaker"(if output_muted then "开启扬声器"else"扬声器静音")true Speech.ToggleOutputMute;
+     speech_button parent "end" "结束语音对话"true Speech.EndVoice]end in
  region parent "speech-controls" "语音输入"Roles.Toolbar
   (List.app choices(List.app
    (match Speech.microphone_available speech with
@@ -120,8 +118,7 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
           match e with |Message task=>"&conversation="++show_natural task|_=>""end)) []]
     |_=>[]end)(List.app activity(List.app
    (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
-   (List.app(if String.eqb live ""then[]else[read_only parent "speech-live" "语音" live])
-    [speech_button parent "refresh" "刷新音频连接"free Speech.Refresh]))))).
+   [speech_button parent "refresh" "刷新音频连接"free Speech.Refresh])))).
 Definition attachment_node e parent (file:Domain.attachment) :=
  let id:=Domain.attachment_id file in
  let key:=part parent("attachment/"++id)in

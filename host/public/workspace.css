@@ -93,12 +93,27 @@ main:has(> :is([data-page-region="project-entries"], [data-page-region="project-
   --project-conversation-marker: 24px;
   & > [data-navigation-owner] {
     column-gap: .25rem !important;
-    & > [data-navigation-slot="disclosure"] { inline-size: var(--project-disclosure-column) !important; }
+    & > [data-navigation-slot="disclosure"] {
+      inline-size: var(--project-disclosure-column) !important;
+      & > button {
+        inline-size: 100% !important;
+        min-block-size: var(--project-disclosure-column) !important;
+        &::before, &::after { content: none !important; }
+        & > svg {
+          display: block;
+          inline-size: .85rem !important;
+          block-size: .85rem !important;
+        }
+      }
+    }
   }
   & > [data-navigation-members] {
     padding-inline-start: calc(var(--project-disclosure-column) + .5rem - var(--project-conversation-marker)) !important;
     & [data-task-tree-row] { --task-marker-width: var(--project-conversation-marker); }
   }
+}
+@media (pointer: coarse) {
+  [data-page-region="project-entries"] [data-project-id] { --project-disclosure-column: max(44px, 2rem); }
 }
 @container workspace-browse (max-width: 26rem) {
   [data-page-region="project-entries"] [data-project-id] {

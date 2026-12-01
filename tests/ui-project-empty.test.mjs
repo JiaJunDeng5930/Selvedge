@@ -86,6 +86,7 @@ test('a stopped conversation keeps its own visible status action in the project 
   const context = await browser.newContext({ viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true });
   t.after(() => context.close());
   const page = await context.newPage();
+  page.setDefaultTimeout(5000);
   await page.goto(running.url);
   const projects = page.getByRole('button', { name: '项目', exact: true });
   if (!(await projects.isVisible())) await page.getByRole('button', { name: '全局导航', exact: true }).tap();
@@ -114,6 +115,16 @@ test('a stopped conversation keeps its own visible status action in the project 
     ]);
     assert.ok(Number.isFinite(childStart) && Number.isFinite(projectStart) && childStart > projectStart,
       'The conversation is visually nested under its project');
+    const collapse = header.getByRole('button', { name: '收起项目', exact: true });
+    const toggleBounds = await collapse.boundingBox();
+    assert.ok(toggleBounds.width >= 44 && toggleBounds.height >= 44, 'The touch disclosure has a full hit area');
+    const chevron = await collapse.locator('svg').boundingBox();
+    assert.ok(chevron && chevron.width >= 12, 'The project shows its expanded state with a visible chevron');
+    await collapse.tap();
+    await row.waitFor({ state: 'hidden' });
+    const expand = header.getByRole('button', { name: '展开项目', exact: true });
+    await expand.tap();
+    await status.waitFor();
     const [buttonBox, rowBox] = await Promise.all([status.boundingBox(), row.boundingBox()]);
     assert.ok(buttonBox.x >= rowBox.x && buttonBox.x + buttonBox.width <= width &&
       buttonBox.y >= rowBox.y && buttonBox.y + buttonBox.height <= rowBox.y + rowBox.height + 1);

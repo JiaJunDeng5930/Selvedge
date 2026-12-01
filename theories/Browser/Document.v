@@ -1551,9 +1551,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
         map (fun '(target,name)=>DOM.Element (key++"/"++target)%string "option"
           [("value",target)] [] [] empty [DOM.Text name]) targets)]
  |S.Region=>if voice_disclosure then
-   let live:=existsb(fun child=>existsb(String.eqb(S.semantic_key child))
-     ["speech/status";"speech/transcript"])(S.node_children value)in
-   DOM.Element key "details" (attrs++[("data-voice-controls","")]++(if live then [("open","")]else[]))
+   DOM.Element key "details" (attrs++[("data-voice-controls","")])
      [("min-inline-size","0")] [] empty
     [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");
       DOM.Element (key++"/controls")%string "div" [("data-voice-controls-body","")]

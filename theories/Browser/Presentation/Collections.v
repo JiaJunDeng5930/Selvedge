@@ -250,11 +250,8 @@ Definition assignee_models snapshot :=
 Definition board_project_choices snapshot :=
  let projects:=value_or [] (Read.projects snapshot) in
  ("","未分配项目")::map (fun project=>
-   let id:=project_id project in let name:=project_name project in
-   let ambiguous:=String.eqb name "未分配项目" ||
-     existsb (fun other=>negb (N.eqb id (project_id other)) && String.eqb name (project_name other)) projects in
-   (show_natural id, if ambiguous then name++" · #"++show_natural id++
-     (if project_archived project then " · 已归档" else "") else name)) projects.
+   (show_natural(project_id project),
+    Read.project_choice_label projects "未分配项目" (fun name number=>name++" · "++number) project)) projects.
 Definition filter_choices snapshot category :=match category with
 |BoardFilter.Status=>map(fun stage=>(Selvedge.Features.Domain.stage_name stage,Selvedge.Features.Domain.stage_label stage))Selvedge.Features.Domain.stages
 |BoardFilter.Priority=>map(fun level=>(Selvedge.Features.Domain.priority_name level,Selvedge.Features.Domain.priority_label level))Selvedge.Features.Domain.priorities

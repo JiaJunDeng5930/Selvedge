@@ -63,6 +63,12 @@ Definition properties root value strength : list (string * string) :=
   [("font-family",font_family value); ("font-size",px (size root value));
    ("line-height",px (line_height root value)); ("font-weight",Numbers.show_nat (weight strength))].
 
+Definition relative_length value :=
+  ("max(" ++ px value ++ ", calc(" ++ Numbers.show_nat value ++ " * 1rem / 16))")%string.
+Definition relative_properties value strength : list (string * string) :=
+  [("font-family",font_family value); ("font-size",relative_length (size 16000 value));
+   ("line-height",relative_length (line_height 16000 value)); ("font-weight",Numbers.show_nat (weight strength))].
+
 Record measurement_spec := MeasurementSpec {
   measurement_key : string; measurement_tier : tier; measurement_sample : string
 }.

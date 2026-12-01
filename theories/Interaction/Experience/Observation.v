@@ -53,9 +53,10 @@ Definition observe_subject snapshot state {e}(subject:Model.subject e):Fields.ob
 Definition profile_for_subject snapshot {e}(subject:Model.subject e) key:=match e with
 |Identity.Message task=>FieldsObservation.task_profile task snapshot
 |_=>ModelSelection.observed_profile snapshot key end.
-Definition project_choices snapshot caption:=Fields.ChoiceValue "" caption::
- fold_right(fun project rest=>match natural_field "id" project,string_field "name" project with
- |Some id,Some name=>Fields.ChoiceValue(show_natural id)name::rest|_,_=>rest end)[](items "projects" snapshot).
+Definition project_choices snapshot caption:=
+ let projects:=value_or [] (Read.projects snapshot) in
+ Fields.ChoiceValue "" caption::map(fun project=>Fields.ChoiceValue(show_natural(Read.project_id project))
+   (Read.project_choice_label projects caption (fun name number=>number++" · "++name)%string project)) projects.
 Definition delivery_label intent:=match intent with
  |Fields.Send=>"正常发送"|Fields.Steer=>"打断并调整"end.
 Definition delivery_task snapshot e:=

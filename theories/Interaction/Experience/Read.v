@@ -66,6 +66,12 @@ Definition observe_project value :=
  archived<-bool_field "archived" value;;
  Some(ObservedProject id name workspace guidance archived (observe_project_reference value)).
 Definition projects snapshot := list_field observe_project "projects" snapshot.
+Definition project_choice_label projects empty_label (display:string->string->string) project :=
+ let id:=project_id project in let name:=project_name project in
+ if String.eqb name empty_label ||
+   existsb (fun other=>negb(N.eqb id (project_id other)) && String.eqb name (project_name other)) projects
+ then display name ("#"++show_natural id)++(if project_archived project then " · 已归档" else "")
+ else name.
 Definition find_project id snapshot :=
  bind(World.find_world "projects" "project_id" id snapshot)observe_project.
 Definition project_delete_reason snapshot project :=

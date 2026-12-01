@@ -1170,10 +1170,13 @@ test('the board keeps empty stages visible and counts only matching cards linked
   assert.equal(await observedCard.getByText('工作中', { exact: true }).count(), 0);
 });
 
-test('creating a board card keeps the selected project and editing can clear it', async t => {
+test('creating and editing a card distinguishes same-name projects by their identifiers', async t => {
   const { page, command } = await browserFixture(t);
   const project = 'Release planning project';
+  const { project_id: otherProject } = await command({ op: 'create_project', name: project, workspace: { roots: [] } });
   const { project_id } = await command({ op: 'create_project', name: project, workspace: { roots: [] } });
+  const selectedLabel = '#' + project_id + ' · ' + project;
+  const otherLabel = '#' + otherProject + ' · ' + project;
   const title = 'Card linked to a project from the board';
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   await page.getByRole('button', { name: '新建卡片', exact: true }).click();
@@ -1181,7 +1184,8 @@ test('creating a board card keeps the selected project and editing can clear it'
   await capture.getByRole('textbox', { name: '标题', exact: true }).fill(title);
   await capture.getByText('更多卡片选项', { exact: true }).click();
   const projectChoice = dialog => dialog.getByRole('combobox', { name: '所属项目', exact: true });
-  await projectChoice(capture).selectOption({ label: project });
+  await projectChoice(capture).getByRole('option', { name: otherLabel, exact: true }).waitFor({ state: 'attached' });
+  await projectChoice(capture).selectOption({ label: selectedLabel });
   const created = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().postDataJSON()?.command?.op === 'create_card');
   await capture.getByRole('button', { name: '创建卡片', exact: true }).click();
@@ -1199,6 +1203,8 @@ test('creating a board card keeps the selected project and editing can clear it'
   const projectField = projectChoice(editor);
   await projectField.waitFor();
   assert.equal(await projectField.inputValue(), String(project_id));
+  await projectField.getByRole('option', { name: selectedLabel, exact: true, selected: true }).waitFor({ state: 'attached' });
+  await projectField.getByRole('option', { name: otherLabel, exact: true }).waitFor({ state: 'attached' });
   await projectField.selectOption({ label: '不关联项目' });
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await editor.waitFor({ state: 'hidden' });
