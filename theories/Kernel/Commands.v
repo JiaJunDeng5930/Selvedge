@@ -146,7 +146,11 @@ Definition command_declarations : list command_declaration := [
   DeclareCommand TaskGraphChange TaskAllowed (WireCommand "choose_workflow_connection" [req "connection" KText]);
   DeclareCommand BoardChange TaskExcluded (WireCommand "configure_ticket_workflow"
     (card_identity ++ [u32 (req "workflow_id" KNatural); req "entrance" KText]));
-  DeclareCommand BoardChange TaskExcluded (WireCommand "start_ticket_workflow" (card_identity ++ [opt "browser_launch_id" KText]))
+  DeclareCommand BoardChange TaskExcluded (WireCommand "start_ticket_workflow" (card_identity ++ [opt "browser_launch_id" KText]));
+  DeclareCommand KernelChange TaskExcluded (WireCommand "restore_task" task_identity);
+  DeclareCommand WorkChange TaskExcluded (WireCommand "set_work_archived" [u32 (req "work_id" KNatural); req "archived" KBool]);
+  DeclareCommand TaskGraphChange TaskExcluded (WireCommand "set_workflow_archived" [u32 (req "workflow_id" KNatural); req "archived" KBool]);
+  DeclareCommand KernelChange TaskExcluded (WireCommand "set_project_archived" [u32 (req "project_id" KNatural); req "archived" KBool])
 ].
 Definition command_specs := map declared_schema command_declarations.
 Definition task_command_allowed (name : string) :=
@@ -237,7 +241,8 @@ Definition command_descriptions : list (string * string) := [
   ("unfreeze", "Resume a frozen task.");
   ("stop", "Settle accepted tools without requesting another model reply.");
   ("interrupt", "Cancel current work without archiving. Retain queued messages; record unknown outcomes for already-dispatched tools. A new message resumes the task.");
-  ("archive", "Permanently archive a task and cancel external work.");
+  ("archive", "Archive a task and cancel external work. Its conversation history remains available.");
+  ("restore_task", "Return an archived task with an available workspace to the live task list without restarting cancelled work.");
   ("fork", "Fork an idle task, subject to every ancestor's descendant limit.");
   ("open_side_conversation", "Open a side conversation from the task's committed history while its work continues. An omitted message creates an idle side task.");
   ("return_side_conversation", "Append only this side conversation's new content to its parent, excluding side instructions and parent lifecycle updates. Current work continues.");
@@ -248,7 +253,8 @@ Definition command_descriptions : list (string * string) := [
   ("describe", "Read this executable command vocabulary and the effect-boundary limits.");
   ("create_project", "Create an organizational project with default workspace roots; existing tasks never follow later default changes.");
   ("update_project", "Change the project's name or workspace defaults without rewriting task contracts.");
-  ("delete_project", "Delete an empty project. A project referenced by any task cannot be deleted.");
+  ("set_project_archived", "Remove a project from daily lists or restore it, keeping its existing associations.");
+  ("delete_project", "Delete a project with no conversation, card, or ChatGPT connection references.");
   ("list_projects", "Read project summaries without advancing tasks.");
   ("read_project", "Read a project's workspace defaults and frozen root guidance.");
   ("review_approval", "Approve exactly one pending human-reviewed command, or deny it. A grant cannot change the command, task settings, or any later operation.");

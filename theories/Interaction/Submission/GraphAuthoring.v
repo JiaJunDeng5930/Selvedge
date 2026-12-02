@@ -34,6 +34,37 @@ Fixpoint render_declaration_at (indent : string) (value : json) : string :=
 
 Definition render_declaration := render_declaration_at "".
 
+Definition workflow_node_keys kind graph :=
+ flat_map (fun node =>
+   if String.eqb (value_or "" (string_field "kind" node)) kind
+   then match string_field "key" node with Some key=>[key]|None=>[]end else [])
+   (Codec.items "nodes" graph).
+
+Definition contains_node keys node := existsb (String.eqb node) keys.
+
+Fixpoint follow_workflow_paths fuel (links : list (string * string)) frontier visited :=
+ match fuel,frontier with
+ | S remaining, _::_ =>
+   let reached := List.app visited frontier in
+   let following := nodup String.string_dec (flat_map (fun '(source,target) =>
+     if contains_node frontier source && negb (contains_node reached target)
+     then [target] else []) links) in
+   follow_workflow_paths remaining links following reached
+ | _,_ => List.app visited frontier
+ end.
+
+Definition workflow_unreachable_tasks graph entrances :=
+ let known := flat_map (fun node => match string_field "key" node with Some key=>[key]|None=>[]end)
+   (Codec.items "nodes" graph) in
+ let links := flat_map (fun link =>
+   match string_field "source" link,string_field "target" link with
+   |Some source,Some target=>if contains_node known source && contains_node known target
+      then [(source,target)] else []
+   |_,_=>[]end) (Codec.items "connections" graph) in
+ let reachable := follow_workflow_paths (List.length known) links
+   (filter (contains_node known) entrances) [] in
+ filter (fun task=>negb (contains_node reachable task)) (workflow_node_keys "task" graph).
+
 Definition handoff_node key task :=
  JObject [("key", JString key); ("task_id", match task with Some id => number id | None => JNull end)].
 

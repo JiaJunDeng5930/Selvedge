@@ -153,8 +153,11 @@ test('stopping voice drains received transcripts and its final tail once into Ta
   socket.provider({ type: 'turn.done', turn: { role: 'assistant', id: 'first', transcript: 'first committed answer' } });
   socket.provider({ type: 'turn.done', turn: { role: 'assistant', id: 'second', transcript: 'second received answer' } });
   socket.provider({ type: 'output_transcript.added', item: { text: 'latest unfinished tail' } });
-  await service.audioStop(session.id, 'browser');
+  await assert.rejects(service.command({ op: 'archive', task_id }), /请先结束语音通话/u);
+  const stopped = await service.audioStop(session.id, 'browser');
   const expected = ['first committed answer', 'second received answer', 'latest unfinished tail'];
+  assert.equal(String(stopped.transcripts), String(expected.length));
+  assert.equal((await service.command({ op: 'archive', task_id })).reply.ok, true);
   assert.deepEqual((await read()).filter(message => message.role === 'speech_transcript').map(message => message.content), expected);
   assert.deepEqual(events.filter(event => event.type === 'transcript' && event.final).map(event => event.text), expected);
   assert.equal(events.filter(event => event.type === 'stopped').length, 1);
@@ -178,7 +181,8 @@ test('a failed speech journal write publishes no acceptance and reopens with onl
     socket.provider({ type: 'turn.done', turn: { role: 'user', id: 'suffix', transcript: 'must not commit after failure' } });
     socket.provider({ type: 'delegation.created', item: { type: 'delegation', target: 'client', id: 'unaccepted-work', user_bidi_turn_id: 'rejected', content: [] } });
     socket.provider({ type: 'output_transcript.added', item: { text: 'failed session tail' } });
-    await service.audioStop(session.id, 'browser');
+    const stopped = await service.audioStop(session.id, 'browser');
+    assert.equal(stopped.transcripts, null);
     await assert.rejects(service.command({ op: 'read', task_id }), /speech disk write failed/);
     assert.deepEqual(events.filter(event => event.type === 'transcript' && event.final).map(event => event.item_id), ['prefix']);
     assert.equal(socket.sent.some(event => event.type === 'delegation.context.append' && event.delegation_item_id === 'unaccepted-work'), false);

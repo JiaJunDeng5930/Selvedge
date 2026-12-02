@@ -7,7 +7,7 @@ import { browserFixture, openCreationEnvironment } from './fixtures/browser.mjs'
 async function openProjectTask(fixture, name, workspace) {
   await fixture.command({ op: 'create_project', name, workspace: { roots: [workspace], primary_root: workspace } });
   await openProjectDraft(fixture.page, name);
-  await fixture.page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await fixture.page.getByRole('button', { name: '发送新对话', exact: true }).waitFor();
 }
 
 async function openProjectDraft(page, name) {
@@ -49,7 +49,7 @@ test('a captured Project submission preserves its workspace, the newer draft and
   await draft.fill('Run exactly this captured submission.');
   const receipt = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   await submitted.promise;
   await page.getByRole('region', { name: 'Conversation', exact: true })
     .getByText('Run exactly this captured submission.', { exact: true }).waitFor();
@@ -80,25 +80,29 @@ test('supporting controls compact and stack when measured space shrinks, then re
   await page.setViewportSize({ width: 1920, height: 1000 });
   await openProjectTask(fixture, 'Responsive controls acceptance', workspace);
   const supporting = page.getByLabel('Supporting controls', { exact: true });
-  const commit = page.getByRole('button', { name: 'Start task', exact: true });
+  const commit = page.getByRole('button', { name: '发送新对话', exact: true });
   await supporting.waitFor();
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Measure the responsive controls.');
   await page.waitForFunction(() => [...document.querySelectorAll('button')]
-    .some(node => node.getAttribute('aria-label') === 'Start task' && !node.disabled));
+    .some(node => node.getAttribute('aria-label') === '发送新对话' && !node.disabled));
   const fullText = await supporting.innerText();
   const names = await supporting.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
   assert.ok(names.length > 0);
   await page.setViewportSize({ width: 320, height: 1000 });
-  await page.waitForFunction(previous => {
+  await page.waitForFunction(() => {
     const group = document.querySelector('[aria-label="Supporting controls"]');
-    return group && group.innerText.length < previous.length;
-  }, fullText);
+    const submit = document.querySelector('[data-semantic-key="composer/submit"]');
+    if (!group || !submit) return false;
+    const controls = group.getBoundingClientRect();
+    const send = submit.getBoundingClientRect();
+    return controls.bottom <= send.top + 1 && controls.right <= innerWidth + 1 && send.right <= innerWidth + 1;
+  });
   assert.deepEqual(await supporting.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), names,
     'Compact presentation keeps the same available settings');
   await page.setViewportSize({ width: 200, height: 1000 });
   await page.waitForFunction(() => {
     const group = document.querySelector('[aria-label="Supporting controls"]');
-    const button = [...document.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === 'Start task');
+    const button = [...document.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === '发送新对话');
     if (!group || !button) return false;
     const controls = [...group.querySelectorAll('button')].map(node => node.getBoundingClientRect());
     const support = group.getBoundingClientRect(), commit = button.getBoundingClientRect();

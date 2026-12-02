@@ -163,7 +163,12 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
    let fields := [("key",JString (fresh_key prefix nodes));("kind",JString kind)] in
    let entry := JObject (fields ++ if String.eqb kind "task" then
      [("profile",JString "");("creation",JString "once")] else [])%list in
-   form_action node_panel ("add-" ++ kind) ("添加" ++ node_kind_label kind) (set_graph (nodes ++ [entry])%list edges) in
+   let action := set_graph (nodes ++ [entry])%list edges in
+   let target := part (part node_panel (row_number (List.length nodes))) "profile" in
+   let action := if String.eqb kind "task" then option_map (fun input => match input with
+     | Input.ApplyAssignment owner value => Input.ApplyWorkflowNode owner value target
+     | _ => input end) action else action in
+   form_action node_panel ("add-" ++ kind) ("添加" ++ node_kind_label kind) action in
  let targets := List.app (map (fun '(index,node) =>
    ("node/" ++ show_natural (N.of_nat index),
     node_kind_label (value_or "task" (string_field "kind" node)) ++ " · " ++ value_or "" (string_field "key" node)))
@@ -172,9 +177,18 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
    ("edge/" ++ show_natural (N.of_nat index),
     "连线 " ++ row_number index ++ " · " ++ value_or "未选来源" (string_field "source" edge) ++
     " → " ++ value_or "未选目标" (string_field "target" edge))) (indexed edges)) in
- [Node (part parent "workflow-editor-jump") "workflow-editor-jump" "定位节点或连线" Roles.Field
-   (WorkflowEditorJump targets) [];
-  text_field parent "name" "工作流名称" false value save;
+ let structure:=match edges with
+   |[edge]=> match string_field "source" edge,string_field "target" edge with
+      |Some source,Some target=> "当前路径 · "++source++" → "++target
+      |_,_=>"请为连线选择来源和目标。" end
+   |_=>show_natural(N.of_nat(List.length nodes))++" 个节点 · "++
+       show_natural(N.of_nat(List.length edges))++" 条连线"
+   end in
+ ([text_field parent "name" "工作流名称" false value save;
+  information parent "workflow-structure" Information.Description structure] ++
+ [
+  Node (part parent "workflow-editor-jump") "workflow-editor-jump" "定位节点或连线" Roles.Field
+    (WorkflowEditorJump targets) [];
   region parent "workflow-nodes" "节点" Roles.Section
     (group_title node_panel "节点" :: map (node_fields snapshot work node_panel owner feedback nodes edges set_graph) (indexed nodes) ++
      flat_map add_node ["entrance";"task";"exit"])%list;
@@ -182,7 +196,7 @@ Definition definition_fields snapshot parent owner work feedback value (save : j
     (group_title edge_panel "连线" ::
      map (connection_fields edge_panel nodes edges (set_graph nodes)) (indexed edges) ++
      form_action edge_panel "add-connection" "添加连线"
-       (set_graph nodes (edges ++ [JObject [("key",JString (fresh_key "route" edges))]])%list))%list].
+       (set_graph nodes (edges ++ [JObject [("key",JString (fresh_key "route" edges))]])%list))%list])%list.
 
 Definition definition_object source :=
  match parse_json source with Some (JObject _ as value) => Some value | _ => None end.
@@ -190,6 +204,15 @@ Definition definition_needs_repair draft :=
  match Draft.contents draft with
  | Draft.WorkflowDefinitionBody _ _ source => match definition_object source with Some _ => false | None => true end
  | _ => false end.
+Definition disconnected_tasks_notice parent value : list (node Input.input) :=
+ match GraphAuthoring.workflow_unreachable_tasks value (GraphAuthoring.workflow_node_keys "entrance" value) with
+ | [] => []
+ | tasks =>
+   let key := part parent "workflow-disconnected-tasks" in
+   [region parent "workflow-disconnected-tasks" "" Roles.Section
+     [information key "workflow-disconnected-task-names" Information.Status
+       ("这些任务没有连入任何入口：" ++ String.concat "、" tasks ++ "。请在「连线」中接入执行路径。")%string]]
+ end.
 Definition definition snapshot (s : Session.state) parent e id work :=
  let scope := match id with
  | None => work
@@ -199,10 +222,12 @@ Definition definition snapshot (s : Session.state) parent e id work :=
  match Draft.contents draft, declaration_assignment e with
  | Draft.WorkflowDefinitionBody _ _ source, Some save =>
    match definition_object source with
-   | Some value => definition_fields snapshot parent e scope (Draft.draft_feedback draft) value save
-   | None => []
+   | Some value =>
+     (definition_fields snapshot parent e scope (Draft.draft_feedback draft) value save,
+      disconnected_tasks_notice parent value)
+   | None => ([], [])
    end
- | _, _ => []
+ | _, _ => ([], [])
  end.
 Definition start snapshot (s : Session.state) parent e id :=
  match World.find_world "workflows" "workflow_id" id snapshot,
@@ -214,10 +239,14 @@ Definition start snapshot (s : Session.state) parent e id :=
        | Some "entrance", Some key => [Fields.ChoiceValue key key]
        | _, _ => [] end) (items "nodes" workflow) in
      let selected := value_or "" (string_field "entrance" value) in
-     [read_only parent "workflow-name" "工作流" (value_or "" (string_field "name" workflow));
+     let disconnected := if String.eqb selected "" then [] else GraphAuthoring.workflow_unreachable_tasks workflow [selected] in
+     ([read_only parent "workflow-name" "工作流" (value_or "" (string_field "name" workflow));
       select_field parent "entrance" "入口" selected (select_prompt "请选择入口" selected entries)
-        (fun raw => save (replace "entrance" (JString raw) value));
-      text_field parent "message" "消息" true value save]
+        (fun raw => save (replace "entrance" (JString raw) value))] ++
+     (match disconnected with []=>[]|tasks=>
+       [information parent "workflow-tasks-skipped-at-start" Information.Status
+        ("从入口「" ++ selected ++ "」启动会跳过：" ++ String.concat "、" tasks ++ "。如要运行这些任务，请先补全连线。")%string]
+      end) ++ [text_field parent "message" "消息" true value save])%list
    | None => []
    end
  | _, _, _ => []

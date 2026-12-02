@@ -1,20 +1,28 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { delimiter, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
-async function chromiumExecutable() {
+export async function resolveChromiumExecutable() {
   const requested = process.env.SELVEDGE_CHROMIUM_EXECUTABLE_PATH;
   if (requested) {
-    await access(requested, constants.X_OK);
-    return requested;
+    const executable = resolve(requested);
+    await access(executable, constants.X_OK);
+    return executable;
   }
-  for (const filename of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']) {
-    try {
-      await access(filename, constants.X_OK);
-      return filename;
-    } catch (error) {
-      // DEFENSE: Linux distributions install Chromium under different executable names.
-      if (error.code !== 'ENOENT') throw error;
+  // Playwright's default headless launch on macOS uses its pinned Headless Shell.
+  if (process.platform === 'darwin') return undefined;
+  const directories = [...new Set([...(process.env.PATH ?? '').split(delimiter).filter(Boolean), '/usr/bin'])];
+  for (const name of ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable']) {
+    for (const directory of directories) {
+      const executable = resolve(directory, name);
+      try {
+        await access(executable, constants.X_OK);
+        return executable;
+      } catch (error) {
+        // DEFENSE: A PATH entry can be missing, inaccessible, or not a directory.
+        if (!['ENOENT', 'EACCES', 'ENOTDIR'].includes(error.code)) throw error;
+      }
     }
   }
   throw new Error('Browser acceptance requires Chromium. Install it or set SELVEDGE_CHROMIUM_EXECUTABLE_PATH.');
@@ -23,7 +31,7 @@ async function chromiumExecutable() {
 let launchFailure;
 
 async function launchOptions() {
-  return { executablePath: await chromiumExecutable(), headless: true };
+  return { executablePath: await resolveChromiumExecutable(), headless: true };
 }
 
 export async function startChromiumServer() {

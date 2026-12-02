@@ -29,6 +29,7 @@ Definition encode_information panel:=match panel with
  |State.CardDetails card=>JObject[("kind",JString "card_details");("card",number card)]
  |State.WorkflowInstanceDetails instance=>JObject[("kind",JString "workflow_instance_details");("instance",number instance)]
  |State.WorkflowHistory workflow=>JObject[("kind",JString "workflow_history");("workflow",number workflow)]
+ |State.ArchivedWorkflowDefinitions=>JObject[("kind",JString "archived_workflows")]
  |State.ConversationRelays=>JObject[("kind",JString "conversation_relays")]
  |State.TaskContext task=>JObject[("kind",JString "task_context");("task",number task)]
  |State.PropertySource owner request=>JObject[("kind",JString "property_source");("owner",encode_editor owner);("request",encode_request request)]end.
@@ -37,6 +38,7 @@ Definition decode_information value:=match string_field "kind" value with
  |Some "card_details"=>option_map State.CardDetails(natural_field "card" value)
  |Some "workflow_instance_details"=>option_map State.WorkflowInstanceDetails(natural_field "instance" value)
  |Some "workflow_history"=>option_map State.WorkflowHistory(natural_field "workflow" value)
+ |Some "archived_workflows"=>Some State.ArchivedWorkflowDefinitions
  |Some "conversation_relays"=>Some State.ConversationRelays
  |Some "task_context"=>option_map State.TaskContext(natural_field "task" value)
  |Some "property_source"=>owner<-bind(field "owner" value)decode_editor;;request<-bind(field "request" value)decode_request;;Some(State.PropertySource owner request)
@@ -85,13 +87,33 @@ Definition encode_visibility visibility:=JString(match visibility with State.Aut
 Definition decode_visibility value:=match value with JString "automatic"=>Some State.AutomaticNavigation|JString "open"=>Some State.OpenNavigation|JString "closed"=>Some State.ClosedNavigation|_=>None end.
 Definition encode_visit value:=JObject[("work",optional_id(fst value));("route",encode_route(snd value))].
 Definition decode_visit value:=work<-bind(field "work" value)decode_id;;route<-bind(field "route" value)decode_route;;Some(work,route).
+Definition encode_collection_return value :=
+ let source := State.collection_route value in
+ JObject (("route",encode_route source)::match value with
+ |State.CollectionEntry _ trigger=>[("trigger",JString trigger)]
+ |State.CardDetailsEntry card card_trigger link_trigger query=>
+   [("trigger",JString link_trigger);("card",number card);
+    ("card_trigger",JString card_trigger);("query",JString query)]
+ end).
+Definition decode_collection_return value :=
+ source<-bind(field "route" value)decode_route;;
+ trigger<-string_field "trigger" value;;
+ match field "card" value,source with
+ |None,_=>if collection_source source then Some(State.CollectionEntry source trigger) else None
+ |Some raw,Board=>card<-natural raw;;card_trigger<-string_field "card_trigger" value;;
+   query<-string_field "query" value;;Some(State.CardDetailsEntry card card_trigger trigger query)
+ |_,_=>None end.
 Definition encode_navigation value:=JObject[("location",encode_route(State.location value));
  ("work",optional_id(State.active_work value));("visits",JArray(map encode_visit(State.visits value)));
  ("visibility",encode_visibility(State.navigation_intent value));
  ("desktop_task_list_visible",JBool(State.desktop_task_list_visible value));
  ("generation",number(State.generation value));
- ("layers",JArray(map encode_layer(State.layers value)))].
-Definition decode_navigation value:=location<-bind(field "location" value)decode_route;;work<-bind(field "work" value)decode_id;;visits<-list_field decode_visit "visits" value;;visibility<-bind(field "visibility" value)decode_visibility;;desktop_visible<-bool_field "desktop_task_list_visible" value;;generation<-natural_field "generation" value;;layers<-list_field decode_layer "layers" value;;Some(State.Navigation location work visits visibility desktop_visible generation layers).
+ ("layers",JArray(map encode_layer(State.layers value)));
+ ("collection_return",match State.collection_return value with
+  |Some origin=>encode_collection_return origin|None=>JNull end)].
+Definition decode_navigation value:=location<-bind(field "location" value)decode_route;;work<-bind(field "work" value)decode_id;;visits<-list_field decode_visit "visits" value;;visibility<-bind(field "visibility" value)decode_visibility;;desktop_visible<-bool_field "desktop_task_list_visible" value;;generation<-natural_field "generation" value;;layers<-list_field decode_layer "layers" value;;
+ Some(State.Navigation location work visits visibility desktop_visible generation layers
+   (bind(field "collection_return" value)decode_collection_return)).
 Definition encode_reading intent:=JString(match intent with State.FollowingLatest=>"follow"|State.ReadingHistory=>"history"end).
 Definition decode_reading value:=match value with JString "follow"=>Some State.FollowingLatest|JString "history"=>Some State.ReadingHistory|_=>None end.
 Definition encode_disclosure disclosure:=let '(group,occurrence,expanded):=disclosure in JObject[("group",number group);("occurrence",number occurrence);("expanded",JBool expanded)].

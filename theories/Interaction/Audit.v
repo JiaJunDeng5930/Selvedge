@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Numbers TextJson.
 From Selvedge.Kernel Require Import Conversation.
+From Selvedge.Kernel Require History.
 From Selvedge.Interaction Require Import Codec.
 Import ListNotations.
 Open Scope string_scope.
@@ -8,9 +9,14 @@ Open Scope list_scope.
 
 Definition speech message := existsb(String.eqb(value_or ""(Conversation.json_message_role message)))["user";"assistant";"monitored_output"].
 Definition hidden message := String.eqb(text "role" message)"speech_delegation_receipt".
+Definition user_interruption message :=
+ if String.eqb (text "role" message) "error"
+ then History.read_user_interruption (text "content" message) else None.
+Definition interrupted message := match user_interruption message with Some _=>true|None=>false end.
+Definition execution_error message := String.eqb (text "role" message) "error" && negb (interrupted message).
 Definition failed message :=
  let decision:=text "decision"(value_or JNull(field "content" message))in
- flag "is_error" message || String.eqb(text "role" message)"error" ||
+ flag "is_error" message || execution_error message ||
  (existsb(String.eqb(text "role" message))["approval_record";"hook_record";"after_record"] &&
   existsb(String.eqb decision)["deny";"failed"]).
 Inductive group := Spoken(entry:nat*json) | Activity(first:nat*json)(rest:list(nat*json)).
@@ -44,7 +50,7 @@ Open Scope string_scope.
 (** Internal context contributes to execution and to the audit, but it is not
     an event a reader needs to follow the conversation. *)
 Definition readable_activity message :=
- failed message ||
+ failed message || interrupted message ||
  match text "role" message with
  |"function_call"|"function_output"|"operation_result"|"tool_receipt"
  |"approval_record"|"fork_result"|"inherited_call"|"context_replacement"=>true
@@ -70,14 +76,24 @@ Definition kind_of message := match text "role" message with
  |"reasoning_record"=>Reasoning|"approval_record"|"hook_record"=>PermissionDecision
  |"error"=>Diagnostic|"fork_result"|"inherited_call"=>TaskRelation|_=>ContextChange end.
 Definition call_name message := text "name" (value_or JNull (field "content" message)).
+Definition approval_outcome message := value_or JNull (field "content" message).
+Definition approval_title message := match text "decision" (approval_outcome message) with
+ |"allow"=>"已批准"|"deny"=>"已拒绝"|"failed"=>"审批失败"|_=>"审批记录"end.
+Definition approval_fields message :=
+ if String.eqb (text "role" message) "approval_record" then
+ let call:=value_or JNull (field "call" message) in
+ let arguments:=value_or JNull (field "arguments" call) in
+ Some (filter (fun entry=>negb (String.eqb (snd entry) ""))
+  [("命令",text "command" arguments);("申请理由",text "justification" arguments);
+   ("审批说明",text "reason" (approval_outcome message))]) else None.
 Definition title message := match text "role" message with
  |"function_call"=>call_name message|"function_output"=>"Tool output"
  |"operation_result"=>text "tool" message
  |"tool_receipt"=>text "name" (value_or JNull (field "call" message))
- |"error"=>"执行错误"
+ |"error"=>if interrupted message then "执行已停止" else "执行错误"
  |"reasoning_record"=>"Reasoning: "++text "effort" (value_or JNull (field "content" message))
  |"hook_record"=>"Tool permission check"
- |"approval_record"=>"Approval: "++text "decision" (value_or JNull (field "content" message))
+ |"approval_record"=>approval_title message
  |"after_record"=>"Tool result processing"|"fork_result"=>"Task fork"
  |"inherited_call"=>"调用由父任务处理"
  |"context_replacement"=>"Context compacted"|"model_context"=>"Model activity"
@@ -115,9 +131,13 @@ Definition detail message := match text "role" message with
 "++result_detail message
  |"tool_receipt"=>text "name" (value_or JNull (field "call" message))++"
 "++result_detail message
- |"approval_record"=>render_json message
  |"hook_record"|"after_record"|"model_context"=>render_json (value_or JNull (field "content" message))
- |"error"=>match field "content" message with Some (JString value)=>value|_=>title message end
+ |"error"=>match user_interruption message with
+    |Some History.ContextInterrupted=>"已停止读取上下文，消息尚未发给模型。"
+    |Some History.ModelInterrupted=>"已停止等待模型回复。"
+    |Some History.ReasoningInterrupted=>"已停止评估推理强度，消息尚未发给模型。"
+    |None=>match field "content" message with Some (JString value)=>value|_=>title message end
+    end
  |"context_replacement"=>"Context compacted; original conversation retained."
  |"task_context"=>text "content" message
  |_=>title message end.
@@ -125,7 +145,8 @@ Definition summary history values :=
  match latest_failure values with
  |Some occurrence=>match find (fun entry=>Nat.eqb occurrence (fst entry)) values with
    |Some entry=>let source:=fork_result_source history (snd entry) in
-     if String.eqb (text "role" source) "error" then title source else "Failed: "++title source
+     if existsb (String.eqb (text "role" source)) ["error";"approval_record"]
+     then title source else "Failed: "++title source
    |None=>"执行错误" end
  |None=>match filter (fun entry=>String.eqb (text "role" (snd entry)) "function_call") values with
    |[entry]=>"Tool call: "++call_name (snd entry)

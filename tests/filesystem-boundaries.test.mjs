@@ -139,6 +139,17 @@ test('HTTP attachment reads preserve uploaded bytes and reject changed bytes or 
   assert.equal(health.status, 200);
 });
 
+test('a PNG with damaged image data is rejected at upload', async t => {
+  const fixture = await filesystemServer(t);
+  const damaged = Buffer.from(imageBytes);
+  damaged[damaged.indexOf('IDAT') + 5] ^= 1;
+  const response = await fetch(`${fixture.running.address}/api/board/attachments?name=damaged.png`, {
+    method: 'POST', headers: fixture.headers, body: damaged,
+  });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /PNG 图片已损坏/);
+});
+
 test('provider context respects a Git-file boundary and retains accepted guidance when a source becomes a symlink', async t => {
   const directory = await home(t);
   const state = path.join(directory, 'state');

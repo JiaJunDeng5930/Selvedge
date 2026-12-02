@@ -79,13 +79,32 @@ Proof.
  unfold Authoring.ensure_draft. rewrite Existing,Available.
  repeat rewrite Live.
  destruct(Values.candidate_command snapshot(SS.now state)(SS.current_draft state owner)assignment)as [command|];simpl;auto.
- unfold Authoring.issue. destruct(SS.pending_command command state); reflexivity.
+ unfold Authoring.issue. destruct(SS.pending_command command state); [reflexivity|].
+ destruct(SS.card_command_obstruction command state); [reflexivity|].
+ destruct(SS.operation_decision_pending command state); reflexivity.
 Qed.
 
 Theorem a_pending_command_is_not_executed_twice command purpose state:
  SS.pending_command command state=true ->
  Authoring.result_effects(Authoring.issue command purpose state)=nil.
 Proof. intro Pending. unfold Authoring.issue. rewrite Pending. reflexivity. Qed.
+
+Theorem a_card_change_waits_for_its_pending_command command purpose state reason:
+ SS.card_command_obstruction command state=Some reason ->
+ Authoring.result_effects(Authoring.issue command purpose state)=nil.
+Proof.
+ intro Pending. unfold Authoring.issue.
+ destruct(SS.pending_command command state); [reflexivity|now rewrite Pending].
+Qed.
+
+Theorem an_operation_decision_waits_for_its_pending_command command purpose state:
+ SS.operation_decision_pending command state=true ->
+ Authoring.result_effects(Authoring.issue command purpose state)=nil.
+Proof.
+ intro Pending. unfold Authoring.issue.
+ destruct(SS.pending_command command state); [reflexivity|].
+ destruct(SS.card_command_obstruction command state); [reflexivity|now rewrite Pending].
+Qed.
 
 (** A rejected raw component event cannot trigger synchronization, IO or a new
     publication generation before its identity has been admitted. *)

@@ -7,7 +7,7 @@ From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Browser.Session Require Import Input InputCodecs.
 From Selvedge.Browser.Presentation Require Import ActionPurpose.
 From Selvedge.Browser Require Import Documents DocumentState AuditReading.
-From Selvedge.Browser.Session Require State Codec Runtime Authoring Navigation NavigationCodec.
+From Selvedge.Browser.Session Require State Codec Runtime Authoring Navigation NavigationCodec Speech.
 From Selvedge.Browser.Scene Require Construction.
 From Selvedge.Interaction.Submission Require DraftCodec.
 From Selvedge.Browser.Presentation Require Gesture.
@@ -38,10 +38,10 @@ Module BM:=Selvedge.Browser.Scene.Model.
 Module UX:=Selvedge.Interaction.Experience.Model.
 Definition capacity route environment:=match Layout.observe_capacity environment with
 |Some(navigation,details)=>
- let graph_uses_drawer:=match route with
- |Graphs=>Layout.short_landscape environment && Nat.ltb (Layout.viewport_width environment) 900
+ let route_uses_drawer:=match route with
+ |Graphs|Conversation _|HistorySearch=>Layout.short_landscape environment && Nat.ltb (Layout.viewport_width environment) 900
  |_=>false end in
- Some(BM.Capacity (navigation && negb graph_uses_drawer) details)
+ Some(BM.Capacity (navigation && negb route_uses_drawer) details)
 |None=>Some(BM.Capacity false false)end.
 Definition environment request:=bind(field "environment" request)Observation.decode_environment.
 Definition state request:=bind(field "state" request)SC.decode_state.
@@ -363,11 +363,12 @@ Definition task_relation_title_changed identity task before after :=
 Definition navigation_membership_fields entry :=
  let fields:=map (fun key=>value_or JNull(field key entry)) ["id";"work_id";"parent"] in
  let project:=bind (field "settings" entry) (field "project_id") in
- JArray (value_or JNull project::fields).
+ JArray (JBool(String.eqb(text "status" entry)"archived")::value_or JNull project::fields).
 Definition navigation_world_changed before after :=
  world_fields_changed ["works";"projects"] before after ||
  existsb (fun '(old, current) => negb (Json.equal
-   (navigation_membership_fields old) (navigation_membership_fields current)))
+   (navigation_membership_fields old) (navigation_membership_fields current)) ||
+   changed_fields ["title"] old current)
    (World.changed_task_rows (prepared_world before) (prepared_world after)).
 Definition changed_navigation_rows before after :=
  let columns:=["title";"status";"working";"awaitingHuman";"execution_failed"] in
@@ -377,7 +378,12 @@ Definition changed_navigation_rows before after :=
  changed.
 Definition main_world_changed before after :=
  match current_route after with
- |Conversation task=>task_availability_changed task before after
+ |Conversation task=>task_availability_changed task before after ||
+   match Pages.conversation_return_controls (prepared_state after) (PrimaryTask task) V.main_key with
+   |[]=>false
+   |_=>let archived context:=value_or false (option_map Read.task_archived
+      (Read.find_task task (prepared_world context))) in
+     negb(Bool.eqb (archived before) (archived after)) end
  |Start|GraphConversation _ _=>world_fields_changed
    ["projects";"works";"profiles";"defaults";"worktrees";"graphs"] before after
  |Graphs=>world_fields_changed ["works";"graphs";"tasks";"workflows";"workflow_instances"] before after
@@ -460,6 +466,10 @@ Definition main_local context incoming := match incoming with
  |Some (Input.BoardQuery _)|Some (Input.BoardTab _)|Some (Input.BoardToggle _ _)
  |Some Input.BoardClear|Some (Input.BoardProfile _)|Some (Input.CardPlaced _ _ _ _ _)
  |Some (Input.CardField _ _ _ _)=>true
+ |Some (Input.ToggleProjectGroup _)=>match current_route context with
+   |Projects=>true|_=>false end
+ |Some (Input.ToggleTaskBranches _)=>match current_route context with
+   |Projects|ProjectHome _=>true|_=>false end
  |Some (Input.RetainedOutput _ _)=>match current_route context with
    |Conversation _=>false|_=>true end
  |Some (Input.ApplyAssignment e _)=>match e with NewTask _|Message _=>false|_=>negb(active_layer_owner (prepared_state context) e)end
@@ -488,7 +498,7 @@ Definition title_project context view :=
  let world:=prepared_world context in let parent:=V.task_parent view in
  let task:=task_view_task view in
  match view with
- |PrimaryTask _=>some_list(option_map (fun entry=>Pages.task_title_region world entry parent) (Read.find_task task world))
+ |PrimaryTask _=>some_list(option_map (fun entry=>Pages.task_title_region world (prepared_state context) entry parent) (Read.find_task task world))
  |SideTask _=>[Layers.side_heading world task parent] end.
 Definition task_title_projection_changed task view before after :=
  task_title_changed task before after ||
@@ -506,7 +516,8 @@ Definition task_actions_projection_changed task before after :=
  let child_id entry := match natural_field "side_parent" entry with
    | Some id => if N.eqb task id then value_or JNull (field "id" entry) else JNull
    | None => JNull end in
- task_field_changed ["status";"status_label";"working";"side_parent";"work_id"] task before after ||
+ task_field_changed ["status";"status_label";"working";"side_parent";"side_return_status";"work_id";"archive_restore"] task before after ||
+ task_relation_title_changed "side_parent" task before after ||
  existsb (fun '(old, current) => negb (Json.equal (child_id old) (child_id current)))
    (World.changed_task_rows (prepared_world before) (prepared_world after)).
 Definition reply_projection_changed task before after :=
@@ -552,13 +563,23 @@ Definition overlay_projection_dirty before after incoming snapshot layer :=
            "workspace_git";"cloud_repository";"uploads"] before after ||
          match panel with
          |Session.BoardFiltersPanel=>state_changed ["board"] before after
+         |Session.ObjectActionsPanel (TaskActions task)=>
+           let archive_obstruction source:=
+             Speech.archive_obstruction task (Speech.current (Session.speech_state (prepared_state source))) in
+           match archive_obstruction before,archive_obstruction after with
+           |Some earlier,Some current=>negb (String.eqb earlier current)
+           |None,None=>false|_,_=>true end
          |_=>false end
      end
    end
  |V.DirectoryOverlay=>section_changed "services" ["directory";"directory_location";"preparations";"workspace_git"] before after ||
    section_changed "authoring" ["drafts"] before after
  |V.SettingsOverlay|V.ConfigurationOverlay|V.PreviewOverlay|V.LoginOverlay=>
-   snapshot || match incoming with Some (Input.ServiceInput _) |Some (Input.SpeechInput _) => true|_=>false end end.
+   snapshot ||
+   (match layer with
+    |V.SettingsOverlay|V.ConfigurationOverlay=>section_changed "services" ["settings_return"] before after
+    |_=>false end) ||
+   match incoming with Some (Input.ServiceInput _) |Some (Input.SpeechInput _) => true|_=>false end end.
 Definition planned_regions (context : prepared) : option region_plan :=
  controls<-prepared_controls context;; env<-prepared_environment context;; size<-capacity (current_route context) env;;
  let previous:=previous_context context in
@@ -573,13 +594,19 @@ Definition planned_regions (context : prepared) : option region_plan :=
  let layout:=shell_mode_changed before context in
  let invalidate:=first || connected || layout in
  let route_changed:=context_route_changed before context in
+ let history_connection_changed:=match current_route context with
+  |HistorySearch=>section_changed "services" ["connection"] before context
+  |_=>false end in
  let main:=invalidate || (snapshot && main_world_changed before context) ||
    (resized && match current_route context with Graphs=>true|_=>false end) ||
    route_changed || creation_changed before context ||
-   main_local context incoming || negb online ||
+   main_local context incoming || history_connection_changed || negb online ||
    state_changed ["board"] before context ||
-   section_changed "authoring" ["search"] before context in
- let nav:=invalidate || resized || (snapshot && navigation_world_changed before context) ||
+   section_changed "authoring" ["search";"last_board_save"] before context in
+ let voice_before:=Projection.active_voice_task (prepared_state before) in
+ let voice_after:=Projection.active_voice_task current in
+ let voice_owner_changed:=negb(Read.same_id voice_before voice_after) in
+ let nav:=invalidate || resized || voice_owner_changed || (snapshot && navigation_world_changed before context) ||
    negb(Json.equal(navigation_without_layers before)(navigation_without_layers context)) ||
    state_changed ["collapsed_projects";"collapsed_tasks"] before context in
  let connection_failure ctx:=Services.connection_failure(Services.connection
@@ -641,7 +668,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
  let owner:=composer_input before incoming in
  let dirty_composer:=match owner with Some _=>true|_=>false end ||
    state_changed ["speech"] before context ||
-   section_changed "authoring" ["drafts";"pending";"skills";"mentions";"draft_model_manual"] before context ||
+   section_changed "authoring" ["drafts";"pending";"skills";"mentions";"draft_model_manual";"last_approval"] before context ||
    section_changed "services" ["command_assessments";"uploads";"preparations";"directory";
      "workspace_git";"cloud_repository";"model_preference";"connection"] before context in
  let configuring state:=Pages.run_environment_configuring state
@@ -689,13 +716,19 @@ Definition planned_regions (context : prepared) : option region_plan :=
       (AuditReading.task_messages_in world task) end in
    (* Tool execution can begin or settle between two history appends. *)
    let history:=loading_changed || (loaded && (local_reading ||
-     (snapshot && (waiting_changed || sender_changed || task_field_changed ["cursor";"operations";"working"] task before context ||
+     (snapshot && (waiting_changed || sender_changed || task_field_changed ["cursor";"operations";"working";"status"] task before context ||
        world_fields_changed ["tools"] before context)))) in
    let operations:=(snapshot && operation_projection_changed task before context) ||
      (command_state_changed &&
        match Read.task_operations task world with Some (_::_)=>true|_=>false end) in
+   let voice_reading source:=match Speech.current(Session.speech_state(prepared_state source)) with
+    |Speech.ConnectingVoice _ owner|Speech.Voice _ owner _ _ _
+    |Speech.EndingVoice _ owner|Speech.VoiceFinished owner _=>N.eqb task owner
+    |_=>false end in
+   let voice_changed:=(voice_reading before || voice_reading context) &&
+     state_changed ["speech"] before context in
    let tail:=loaded && (operations || (lifecycle && reply_projection_changed task before context) ||
-     (snapshot && task_field_changed ["working"] task before context)) in
+     voice_changed || (snapshot && task_field_changed ["working";"phase"] task before context)) in
    let discarded:=loaded && lifecycle && discarded_projection_changed task before context in
    let patch name project:=conversation_change controls before context view name project in
    let title_change:=match view with
@@ -708,10 +741,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
    let side_origin ctx:=Layers.side_source (prepared_world ctx) task parent in
    ((if history then [patch "timeline" (fun ctx=>some_list(timeline_project ctx view))]
      else (if tail then [patch "timeline-tail" (fun ctx=>tail_project ctx view)] else []) ++
+          (if loaded && voice_changed then
+             [patch "voice-activity" (fun ctx=>[Pages.voice_activity (prepared_state ctx) parent view])] else []) ++
           (if discarded then [patch "discarded" (fun ctx=>discarded_project ctx view)] else []) ++
           (if loaded && latest_changed task before context then [patch "latest" latest] else [])) ++
     (if operations then [patch "approvals" (fun ctx=>approvals_project ctx view)] else []) ++
-    (if snapshot && task_title_projection_changed task view before context then
+    (if (snapshot && task_title_projection_changed task view before context) ||
+      (voice_owner_changed && (Read.same_id voice_before (Some task) || Read.same_id voice_after (Some task))) then
       [title_change] else []) ++
     match view with
     |SideTask _=>if snapshot && task_relation_title_changed "side_parent" task before context
@@ -801,12 +837,12 @@ Definition native_planned request context : option ((json * list DOM.node) * pre
    |_=>[dom] end in
  let targets:=flat_map (fun root=>Document.target_updates (region_view root) (snd(region_node root))) roots in
  let theme:=document_theme env context in
- let updates:=if plan_theme plan then
-   DOM.UpdateTarget "@document/root" [("data-theme",theme)] [("color-scheme",theme)]::targets else targets in
- let updates:=match previous_context context with
-  |Some old=>if layout_changed old context then
-    DOM.UpdateTarget "selvedge" [] (Document.NativeAppearance.root_properties env)::updates else updates
-  |None=>updates end in
+ let resized:=match previous_context context with Some old=>layout_changed old context|None=>false end in
+ let updates:=if plan_theme plan || resized then
+   DOM.UpdateTarget "@document/root" [("data-theme",theme)] (Document.NativeAppearance.document_properties env theme)::targets
+   else targets in
+ let updates:=if resized then
+   DOM.UpdateTarget "selvedge" [] (Document.NativeAppearance.root_properties env)::updates else updates in
  let retired_targets:=map DOM.target (flat_map (Document.target_updates None) old) in
  let target_keys:=map DOM.target targets in
  let removed_targets:=filter (fun key=>negb (existsb (String.eqb key) target_keys)) retired_targets in

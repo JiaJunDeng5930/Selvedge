@@ -33,7 +33,7 @@ Definition bindings := [
  CommandBinding "read_task" "read" None "Read a task's identity, lifecycle, available controls and a bounded page of its original history.";
  CommandBinding "read_current_task" "read" (Some "task_id") "Read this task's identity, lifecycle and Work ownership.";
   CommandBinding "send_message_to_task" "send" None "Commit a user message to another task, or queue it while that task is busy or frozen.";
- CommandBinding "archive_task" "archive" None "Permanently archive a task and cancel its work.";
+ CommandBinding "archive_task" "archive" None "Archive a task, retain its conversation history, and cancel its work.";
   CommandBinding "cancel_operation" "cancel_operation" (Some "task_id") "Cancel one live operation without cancelling the task or unrelated work. Use its operation_id from a running status or read_task. Cancellation cannot undo effects already performed.";
  shared_command_binding "create_task_graph";
  shared_command_binding "update_task_graph";

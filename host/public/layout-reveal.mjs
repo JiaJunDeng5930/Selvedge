@@ -7,6 +7,57 @@ export function revealAndFocus(node) {
   revealInScrollport(node);
   node.focus({ preventScroll: true });
 }
+
+export function exposeSearchResultTitle(target) {
+  const results = target.closest('[data-page-region="history-results"]');
+  const main = results?.parentElement;
+  const summary = main?.querySelector(':scope > [data-semantic-key="history-query-summary"]');
+  const title = target.closest('[data-semantic-key="result"]')?.firstElementChild;
+  if (!title || !summary?.getClientRects().length) return;
+  const header = summary.getBoundingClientRect();
+  const heading = title.getBoundingClientRect();
+  if (heading.top >= header.bottom || heading.bottom <= header.top) return;
+  const overlap = Math.ceil(header.bottom - heading.top);
+  const viewport = main.getBoundingClientRect();
+  const hit = target.firstElementChild?.getBoundingClientRect() ?? target.getBoundingClientRect();
+  // A long preview can extend below the viewport. Keep its leading text visible
+  // while uncovering the title, so the focused result stays identifiable.
+  if (hit.bottom + overlap <= viewport.bottom + 1) main.scrollTop -= overlap;
+}
+
+export function focusCollapsedSearch(control, results) {
+  if (!control || control.getClientRects().length || !results) return;
+  const document = control.ownerDocument;
+  if (document.activeElement !== control && document.activeElement !== document.body) return;
+  const result = results.querySelector('[data-semantic-key="result"] button[data-semantic-key="open"]');
+  if (!result) return;
+  revealAndFocus(result);
+  exposeSearchResultTitle(result);
+}
+
+function alignDrawerList(node) {
+  if (!node.matches('[data-task-tree-row]')) return;
+  const drawer = node.closest('dialog[data-semantic-key="task-navigation"]');
+  const list = drawer && node.closest('[data-workspace-navigation="collection"]');
+  if (!list || list.scrollTop <= 0) return;
+  const top = list.getBoundingClientRect().top + list.clientTop;
+  const previous = [...list.querySelectorAll('[data-task-tree-row], [data-navigation-owner]')].find(row => {
+    if (row === node) return false;
+    const bounds = row.getBoundingClientRect();
+    return bounds.top < top - 1 && bounds.bottom > top + 1;
+  });
+  if (!previous) return;
+  const offset = Math.ceil(previous.getBoundingClientRect().bottom - top);
+  const available = list.scrollHeight - list.clientHeight - list.scrollTop;
+  // At the end of the list the selected row can already be at the bottom edge.
+  // Give the scrollport room to move the preceding clipped row out of view.
+  if (offset > available) {
+    const padding = parseFloat(getComputedStyle(list).paddingBottom);
+    list.style.setProperty('--task-drawer-scroll-tail', `${padding + offset - available}px`);
+  }
+  list.scrollTop += offset;
+}
+
 export function createLayoutRevealer(root, activeModal) {
   let previous = new Map();
   const coordinate = value => Math.round(value * 100) / 100;
@@ -43,6 +94,7 @@ export function createLayoutRevealer(root, activeModal) {
       if (!before || before.signature !== signature || before.ports.length !== ports.length
         || ports.some((port, index) => port !== before.ports[index])) {
         revealInScrollport(node);
+        alignDrawerList(node);
       }
       current.set(node, { signature, ports });
     }

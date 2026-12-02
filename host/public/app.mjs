@@ -7,13 +7,14 @@ import { observeConnection } from './connection.mjs';
 import { applyProgramUpdates, browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, browserSequenceHeader,
   indexProgram, installBrowserHistory, programTask, replaceProgramTask, retainBrowserHistory, workflowInstanceRows } from './program-updates.mjs';
 import { AudioRuntime } from './audio.mjs';
+import { copyText } from './clipboard.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
-import { createEditorRepairPlacement, createLayoutRevealer, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
+import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, focusCollapsedSearch, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
 import { PresentationMotion } from './presentation-motion.mjs';
 import { ToolActivity } from './tool-activity.mjs';
 import { safeHref, scheduleDisplay, cancelDisplay } from './markdown.mjs';
-import { findHistoryRange, firstRangeRect } from './history-location.mjs';
+import { findHistoryRange, firstRangeRect, historyMatchTop, nextHistoryFocus } from './history-location.mjs';
 import { createPhysicalMeasurer } from './physical-measurement.mjs';
 import { installModelPickerPreview } from './model-picker.mjs';
 import { installWorkflowViewport, showWorkflowTimes } from './workflow-viewport.mjs';
@@ -27,6 +28,27 @@ const notices = document.getElementById('browser-notices');
 const announcements = document.getElementById('announcements');
 const updateStatus = document.getElementById('selvedge-update-status');
 const documentRelease = document.querySelector('meta[name="selvedge-release"]')?.content;
+const initialConversation = /^#conversation=(0|[1-9][0-9]*)$/u.exec(location.hash)?.[1];
+const recoveryUrl = new URL(location.href);
+let draftRecovery = recoveryUrl.searchParams.get('restore-draft') === '1'
+  ? document.getElementById('voice-draft-recovery') : null;
+let voiceSupportPending = recoveryUrl.searchParams.get('voice-support') === '1';
+if (draftRecovery) {
+  const dismissRecovery = () => {
+    draftRecovery.remove();
+    draftRecovery = null;
+    const url = new URL(location.href);
+    url.searchParams.delete('restore-draft');
+    history.replaceState(history.state, '', url);
+  };
+  draftRecovery.querySelector('button').addEventListener('click', dismissRecovery, { once: true });
+  surface.addEventListener('paste', event => {
+    if (draftRecovery && draftRecovery.parentElement === event.target.parentElement &&
+        event.target.matches('textarea') && event.clipboardData?.getData('text/plain'))
+      dismissRecovery();
+  });
+}
+let conversationLinkPending = initialConversation !== undefined;
 const updateSessionKey = 'selvedge-update-session';
 const files = new Map();
 const transfers = new Map();
@@ -88,6 +110,7 @@ let historyLocation = null;
 let searchResultsPosition = null;
 let historyResultsNode = null;
 let boardTrack = null;
+let boardQuery = '';
 let boardFirstLane = null;
 let boardScrollControls = null;
 let boardHasOverflow = false;
@@ -476,12 +499,20 @@ function renderRecovery(reason) {
     root_font_size_milli: physical.viewport().root_font_size_milli, generation: publication.generation, reason,
   }, ops), publication.generation);
 }
+const cardDetailsBody = () => surface.querySelector(
+  'dialog[data-semantic-key="card-details"][open] > [data-surface-role="dialog-body"]');
 function dispatch(input) {
   if (disposed) return;
   const decision = interaction('step', { state, input, world, environment, generation: publication.generation,
     namespace: publication.namespace, now: BigInt(Math.floor(Date.now() / 1000)),
     displayed_generation: publication.displayed_generation, native_displayed_generation: publication.native_displayed_generation,
     semantic_lagged: publicationEvent('semantic_pending') });
+  const collection = decision.effects.find(effect => effect.type === 'push_collection_conversation');
+  const position = collection ? {
+    page: surface.querySelector('[data-measure-region="main"] > main')?.scrollTop ?? 0,
+    board: boardTrack?.scrollLeft ?? 0,
+    detail: Object.hasOwn(collection.origin, 'card') ? cardDetailsBody()?.scrollTop : undefined,
+  } : undefined;
   state = decision.state;
   const retainedFiles = new Set(decision.file_handles);
   for (const handle of files.keys()) if (!retainedFiles.has(handle)) files.delete(handle);
@@ -501,7 +532,7 @@ function dispatch(input) {
   if (decision.publication_event !== 'keep')
     render(decision.native_stream ? 'stream' : 'region');
   synchronizeConversationHistory(decision.visible_history_tasks);
-  for (const effect of decision.effects) execute(effect).catch(fatal);
+  for (const effect of decision.effects) execute(effect, effect === collection ? position : undefined).catch(fatal);
   return decision;
 }
 function retryFocus() {
@@ -510,10 +541,13 @@ function retryFocus() {
   // DEFENSE: a native focus request can outlive another focus or its journal.
   if (pending.attempt !== focusRequest || pending.namespace !== publication.namespace) { pendingFocus = null; return; }
   if (document.visibilityState !== 'visible' || !admitted(renderer.generation)) return;
-  const target = renderer.resolveTarget(pending.effect.key, { fallback: pending.effect.fallback, recoverMissing: true });
+  const target = renderer.resolveTarget(pending.effect.key, {
+    fallback: pending.effect.fallback, recoverMissing: true, revealContent: pending.effect.reveal_content === true,
+  });
   if (!target) return;
   pendingFocus = null;
   revealAndFocus(target);
+  exposeSearchResultTitle(target);
 }
 function refreshClock() {
   // DEFENSE: Background tabs can still run throttled intervals, and their hidden UI should refresh when visible again.
@@ -534,6 +568,20 @@ function render(mode = 'region') {
 }
 function refreshPageLayout(previous, offset, routeChanged) {
   const track = surface.querySelector('[data-page-region="board-stages"]');
+  const query = surface.querySelector('[data-semantic-key="board-search"]')?.value.trim() ?? '';
+  if (track && (track !== boardTrack || query !== boardQuery) && track.scrollWidth > track.clientWidth) {
+    const lanes = Array.from(track.children);
+    const firstOccupied = lanes.findIndex(lane => lane.querySelector('[data-card-id]'));
+    if (firstOccupied >= 0) {
+      const edge = track.getBoundingClientRect().left + track.clientLeft;
+      const available = track.scrollWidth - track.clientWidth;
+      const anchors = lanes.slice(0, firstOccupied + 1).map(lane =>
+        track.scrollLeft + lane.getBoundingClientRect().left - edge);
+      // Starting at the clamped offset can expose a preceding lane's add button alone.
+      track.scrollLeft = anchors.findLast(left => left <= available + 1) ?? 0;
+    }
+  }
+  boardQuery = query;
   const firstLane = track?.firstElementChild ?? null;
   const controls = surface.querySelector('[data-board-scroll-controls]');
   if (controls !== boardScrollControls || track !== boardTrack) {
@@ -593,12 +641,24 @@ function present(mode) {
   const previousResults = historyResultsNode?.isConnected ? historyResultsNode : null;
   const scrollport = !streamed ? previousResults?.parentElement : null;
   const offset = scrollport?.scrollTop;
+  const active = document.activeElement;
+  const searchControl = active?.matches('[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
   const regions = !streamed && renderer.renderRegions(materialize('region'), generation);
   if (!streamed && !regions) throw new Error('Unable to publish the native regions');
   const pageChanged = starting || regions?.page_changed;
   if (pageChanged) {
     refreshPageLayout(previousResults, offset, regions?.route_changed);
+    focusCollapsedSearch(searchControl, historyResultsNode);
     synchronizeWorkflowViewport();
+  }
+  if (!streamed && draftRecovery) {
+    const view = initialConversation === undefined
+      ? 'main:has(> [data-page-region="creation-introduction"])'
+      : `[data-view="main-task/${initialConversation}"]`;
+    const composer = surface.querySelector(`${view} [data-composer-dock]`);
+    if (composer) appendPhysicalChild(composer, draftRecovery);
+    else appendPhysicalChild(notices, draftRecovery);
+    draftRecovery.hidden = !composer;
   }
   const freshness = String(sourceFresh);
   const freshnessChanged = surface.dataset.sourcesFresh !== freshness;
@@ -995,8 +1055,12 @@ function renderCode(entry, decision) {
       if (!physical.renderer || physical.renderer.root !== target) {
         physical.renderer?.dispose();
         physical.renderer = new Presentation(target, { event(binding, event) {
-          if (!prefixAdmitted(renderer.generation)) return;
-          event.preventDefault(); codeStep(entry, binding.action.input);
+          const input = binding.action.input;
+          // DEFENSE: A detached toolbar can still deliver a queued native event.
+          if (!target.isConnected || renderer.target(targets.toolbar) !== target) return;
+          // Wrapping changes presentation for an already mounted code source.
+          if (input.type !== 'wrap' && !prefixAdmitted(renderer.generation)) return;
+          event.preventDefault(); codeStep(entry, input);
         } }, { isolated: true });
       }
       const metadata = physical.renderer.renderDocument(ops => presentBrowserDocument('code_present', {
@@ -1007,7 +1071,7 @@ function renderCode(entry, decision) {
     }
   }
   for (const effect of decision.effects) {
-    if (effect.type === 'clipboard') navigator.clipboard.writeText(effect.text).then(
+    if (effect.type === 'clipboard') copyText(effect.text).then(
       () => { if (codeBlocks.get(entry.key) === entry) codeStep(entry, { type: 'copied', ticket: effect.ticket, ok: true }); },
       () => { if (codeBlocks.get(entry.key) === entry) codeStep(entry, { type: 'copied', ticket: effect.ticket, ok: false }); });
     else if (effect.type === 'expiry') {
@@ -1024,10 +1088,62 @@ function codeStep(entry, input) {
   renderCode(entry, browser('code_step', { state: entry.state, input }));
 }
 
+function alignDraftLines(event) {
+  const input = event.target;
+  if (event.isComposing || !(input instanceof HTMLTextAreaElement) ||
+      !input.matches('[data-composer-dock] > textarea')) return;
+  requestAnimationFrame(() => {
+    if (!input.isConnected || input.scrollHeight <= input.clientHeight) return;
+    const style = getComputedStyle(input);
+    if (style.getPropertyValue('--align-draft-lines').trim() !== '1') return;
+    const line = parseFloat(style.lineHeight);
+    const position = Math.min(input.scrollHeight - input.clientHeight, Math.round(input.scrollTop / line) * line);
+    if (Math.abs(position - input.scrollTop) > 1) input.scrollTop = position;
+  });
+}
+for (const event of ['input', 'keyup', 'compositionend', 'scrollend'])
+  surface.addEventListener(event, alignDraftLines, true);
+
 const readingKey = node => node.dataset.taskId;
 const readingTop = node => node.getBoundingClientRect().top + node.clientTop;
 const atReadingBottom = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
 const readingDimensions = node => `${node.clientWidth},${node.clientHeight},${node.scrollHeight}`;
+function readingBlockPosition(block, viewportHeight) {
+  if (block.range && block.node.contains(block.range.startContainer)) {
+    const line = block.range.getBoundingClientRect();
+    if (line.height) return { top: line.top, offset: block.rangeOffset };
+  }
+  const bounds = block.node.getBoundingClientRect();
+  let offset = block.offset;
+  if (block.node.matches('tr')) {
+    const heading = block.node.closest('.table-scroll')?.previousElementSibling;
+    const titleSpace = heading && heading === block.heading ? bounds.top - heading.getBoundingClientRect().top : 0;
+    offset = Math.min(Math.max(offset, titleSpace), Math.max(0, viewportHeight - bounds.height));
+  }
+  return { top: bounds.top, offset };
+}
+function tableHeadingInView(row, top, bottom) {
+  const heading = row.closest('.table-scroll')?.previousElementSibling;
+  if (!heading?.matches('h1, h2, h3, h4, h5, h6')) return null;
+  const bounds = heading.getBoundingClientRect();
+  return bounds.bottom > top && bounds.top < bottom ? heading : null;
+}
+function visibleTableReadingRow(reader, top, bottom) {
+  for (const table of reader.querySelectorAll('[data-reading-anchor] .physical-markdown > .markdown > .table-scroll')) {
+    const anchor = table.closest('[data-reading-anchor]');
+    const bounds = table.getBoundingClientRect();
+    if (bounds.top >= bottom) break;
+    if (bounds.bottom <= top) continue;
+    for (const row of table.querySelectorAll('tbody > tr')) {
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top >= bottom) break;
+      if (bounds.top >= top && bounds.bottom <= bottom) {
+        return { anchor, node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+      }
+    }
+  }
+  return null;
+}
 function reachedReadingBottom(key, node, state) {
   if (state.intent !== 'history') return;
   retireHistoryLocation(node);
@@ -1041,6 +1157,13 @@ function readingState(key, node) {
     state: readings.get(readingKey(node)) ?? null });
   readings.set(readingKey(node), bound);
   return bound;
+}
+function alignHistoryLocation(node, { target, range }) {
+  const clearance = Number.parseFloat(getComputedStyle(node).scrollPaddingBlockStart);
+  const top = historyMatchTop(range, target, node.clientHeight, clearance);
+  node.scrollTo({ top: node.scrollTop + top - readingTop(node),
+    left: node.scrollLeft, behavior: 'instant' });
+  restoredReadingOffsets.set(node, node.scrollTop);
 }
 function acceptReading(key, node, decision, locationTarget, publishIntent = true) {
   const previous = readings.get(readingKey(node))?.intent ?? 'follow';
@@ -1060,27 +1183,25 @@ function acceptReading(key, node, decision, locationTarget, publishIntent = true
     else if (effect.type === 'reserve_composer') node.style.setProperty('scroll-padding-block-end', effect.clearance);
     else if (effect.type === 'cancel_anchor') retireReadingMeasurement(node);
     else if (effect.type === 'locate_message' && locationTarget) {
-      const { target, range } = locationTarget;
-      const bounds = (range && firstRangeRect(range)) || target.getBoundingClientRect();
-      const clearance = Number.parseFloat(getComputedStyle(node).scrollPaddingBlockStart);
-      node.scrollTo({ top: node.scrollTop + bounds.top - readingTop(node) - clearance,
-        left: node.scrollLeft, behavior: 'instant' });
-      restoredReadingOffsets.set(node, node.scrollTop);
-      if (range) locationTarget.offset = (firstRangeRect(range)?.top ?? readingTop(node) + clearance) - readingTop(node);
-      observeReadingAnchor(node, decision.state, target);
+      alignHistoryLocation(node, locationTarget);
+      observeReadingAnchor(node, decision.state, locationTarget.target);
     }
     else if (effect.type === 'preserve_anchor' && !currentReadingMeasurement(node)) {
       const target = readingAnchor(node, effect.anchor.key);
       if (target) {
         const location = currentHistoryLocation(node);
-        const bounds = location?.target === target && location.range && firstRangeRect(location.range);
-        const block = readingBlocks.get(node);
-        const local = block?.anchor === target && target.contains(block.node) ? block : null;
-        node.scrollTop += (bounds?.top ?? (local?.node ?? target).getBoundingClientRect().top) - readingTop(node) -
-          (bounds ? location.offset : local?.offset ?? Number(effect.anchor.offset));
-        restoredReadingOffsets.set(node, node.scrollTop);
-        // Keep the ordinary message bookmark usable after this Range is retired.
-        if (bounds) observeReadingAnchor(node, decision.state, target);
+        if (location?.target === target && location.range) {
+          // Line wrapping can change the visible context before the same match.
+          alignHistoryLocation(node, location);
+          observeReadingAnchor(node, decision.state, target);
+        } else {
+          const block = readingBlocks.get(node);
+          const local = block?.anchor === target && target.contains(block.node) ? block : null;
+          const point = local ? readingBlockPosition(local, node.clientHeight) :
+            { top: target.getBoundingClientRect().top, offset: Number(effect.anchor.offset) };
+          node.scrollTop += point.top - readingTop(node) - point.offset;
+          restoredReadingOffsets.set(node, node.scrollTop);
+        }
       }
     } else if (effect.type === 'measure_anchor') {
       if (currentReadingMeasurement(node)) requestReadingAnchor(key, node);
@@ -1111,27 +1232,25 @@ function holdAuthoredReading(node) {
 }
 function observeReadingAnchor(node, state, selected) {
   const top = readingTop(node);
+  const bottom = top + node.clientHeight;
+  const x = node.getBoundingClientRect().left + node.clientLeft + node.clientWidth / 2;
   const retained = visibleReadingAnchors.get(node);
   const retainedBox = retained && node.contains(retained) && retained.getBoundingClientRect();
   const spansTop = bounds => bounds && bounds.top <= top && bounds.bottom > top;
-  let topElement;
-  const firstVisible = (root, selector) => {
+  const firstVisible = (root, selector, outermost = true) => {
     // Jump straight to the painted passage after a scrollbar jump. Retain
     // document order if several matching elements enclose the same point.
-    if (topElement === undefined) {
-      const box = node.getBoundingClientRect();
-      topElement = document.elementFromPoint(box.left + node.clientLeft + node.clientWidth / 2, top);
-    }
-    let hit = topElement?.closest(selector);
+    let hit = document.elementFromPoint(x, top)?.closest(selector);
     if (hit && root.contains(hit) && hit !== root) {
-      for (let outer = hit.parentElement?.closest(selector); outer && root.contains(outer) && outer !== root;
+      for (let outer = hit.parentElement?.closest(selector); outermost && outer && root.contains(outer) && outer !== root;
            outer = outer.parentElement?.closest(selector)) hit = outer;
-      if (spansTop(hit.getBoundingClientRect())) return hit;
+      const bounds = hit.getBoundingClientRect();
+      if (spansTop(bounds)) return hit;
     }
     // Gaps between articles and overlays can cover the sampling point.
     for (const target of root.querySelectorAll(selector)) {
       const bounds = target.getBoundingClientRect();
-      if (bounds.bottom > top && bounds.top < top + node.clientHeight) return target;
+      if (bounds.bottom > top && bounds.top < bottom) return target;
     }
     return null;
   };
@@ -1141,13 +1260,24 @@ function observeReadingAnchor(node, state, selected) {
   let block = null;
   if (!selected) {
     const lastBlock = readingBlocks.get(node)?.node;
-    const selector = '.physical-markdown > .markdown > [data-stable]:not([data-interactive-preview-candidate]:not([data-interactive-active], [data-interactive-preview-failed]))';
-    block = lastBlock?.matches(selector) && anchor.contains(lastBlock) && spansTop(lastBlock.getBoundingClientRect())
-      ? lastBlock : firstVisible(anchor, selector);
+    const selector = '.physical-markdown > .markdown > :is([data-stable], .table-scroll):not([data-interactive-preview-candidate]:not([data-interactive-active], [data-interactive-preview-failed]))';
+    const retainedBlock = lastBlock?.closest(selector);
+    const section = retainedBlock && anchor.contains(retainedBlock) && spansTop(retainedBlock.getBoundingClientRect())
+      ? retainedBlock : firstVisible(anchor, selector);
+    block = section?.matches('ul, ol, .table-scroll') ? firstVisible(section, 'li, tr', false) ?? section : section;
   }
-  // The durable bookmark identifies the message. A retained Markdown block
-  // also identifies the visible passage when an earlier widget in that message grows.
-  if (block) readingBlocks.set(node, { anchor, node: block, offset: block.getBoundingClientRect().top - top });
+  // The message bookmark survives remounts. Within retained Markdown, keep
+  // the visible line or row through a reflow of the surrounding content.
+  const table = selected ? null : visibleTableReadingRow(node, top, bottom);
+  if (block) {
+    const offset = block.getBoundingClientRect().top - top;
+    const heading = block.matches('tr') ? tableHeadingInView(block, top, bottom) : null;
+    const point = offset < 0 && !block.matches('tr') ? document.caretRangeFromPoint(x, top + 1) : null;
+    const line = point?.startContainer.nodeType === Node.TEXT_NODE && block.contains(point.startContainer)
+      ? point.getBoundingClientRect() : null;
+    const range = line?.height && line.bottom > top ? point : null;
+    readingBlocks.set(node, { anchor, node: block, offset, heading, range, rangeOffset: range ? line.top - top : 0, table });
+  } else if (table) readingBlocks.set(node, { anchor, node: anchor, offset: anchor.getBoundingClientRect().top - top, table });
   else readingBlocks.delete(node);
   readings.set(readingKey(node), browser('reading', { state, event: 'anchor', anchor: {
     key: anchor.dataset.readingIdentity, offset: String(anchor.getBoundingClientRect().top - top) } }).state);
@@ -1251,9 +1381,24 @@ function locateHistoryRange(pending, root, target, range) {
 function revealHistoryLocation(location) {
   const { target, range, readerGeneration } = location;
   const active = document.activeElement;
-  if (active === document.body || active === location.invokingFocus || active === location.root) {
+  const heading = location.root.closest('[data-view]').querySelector(
+    '[data-page-region="conversation-title"] > [data-semantic-key="heading"]');
+  if (active === document.body || active === location.invokingFocus || active === location.root || active === heading) {
     target.setAttribute('tabindex', '-1');
-    target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    const advance = event => {
+      if (event.target !== target || event.key !== 'Tab' || event.defaultPrevented || event.isComposing ||
+          event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+          currentHistoryLocation(location.root) !== location) return;
+      const next = nextHistoryFocus(location.root, target, range);
+      if (!next) return;
+      event.preventDefault();
+      next.focus({ preventScroll: true });
+    };
+    target.addEventListener('keydown', advance);
+    target.addEventListener('blur', () => {
+      target.removeAttribute('tabindex');
+      target.removeEventListener('keydown', advance);
+    }, { once: true });
     target.focus({ preventScroll: true });
   }
   if (range && CSS.highlights && typeof Highlight === 'function') {
@@ -1368,6 +1513,7 @@ function waitingForReadingPassage(reader) {
 }
 function layoutReading(initialOnly = false) {
   const modal = activeModal();
+  const fontSize = getComputedStyle(document.documentElement).fontSize;
   for (const node of surface.querySelectorAll('[data-reading-root="true"]')) {
     if (modal && !modal.contains(node)) continue;
     const locating = pendingHistoryLocation && historyReaderOwns(node, pendingHistoryLocation);
@@ -1387,18 +1533,34 @@ function layoutReading(initialOnly = false) {
     }
     if (locating) continue;
     const dock = node.closest('[data-view]')?.querySelector('[data-composer-dock]');
-    const bookmark = readings.get(readingKey(node))?.anchor;
+    const key = readingKey(node);
+    const state = readings.get(key);
+    const previous = readingLayouts.get(node);
+    const scaleChanged = previous && previous.fontSize !== fontSize;
+    let block = readingBlocks.get(node);
+    // Keep a visible table row during magnification, including one below the
+    // first visible prose line. Hold it through all intermediate reflow frames.
+    const table = block?.table;
+    if (scaleChanged && state?.intent === 'history' && table && node.contains(table.node)) {
+      block = { ...table, table };
+      readingBlocks.set(node, block);
+      readings.set(key, browser('reading', { state, event: 'anchor', anchor: {
+        key: table.anchor.dataset.readingIdentity,
+        offset: String(table.anchor.getBoundingClientRect().top - readingTop(node)),
+      } }).state);
+    }
+    const bookmark = readings.get(key)?.anchor;
     const anchor = bookmark ? readingAnchor(node, bookmark.key) : null;
-    const block = readingBlocks.get(node);
-    const bookmarkNode = block?.anchor === anchor && anchor?.contains(block.node) ? block.node : anchor;
+    const bookmarkTop = block?.anchor === anchor && anchor?.contains(block.node)
+      ? readingBlockPosition(block, node.clientHeight).top : anchor?.getBoundingClientRect().top;
     const location = currentHistoryLocation(node);
     const hit = location?.range && firstRangeRect(location.range);
     const dimensions = readingDimensions(node);
     const signature = JSON.stringify([node.dataset.readerGeneration, dimensions, dock?.getBoundingClientRect().height ?? 0,
-      bookmarkNode ? bookmarkNode.getBoundingClientRect().top - readingTop(node) + node.scrollTop : null,
+      bookmarkTop === undefined ? null : bookmarkTop - readingTop(node) + node.scrollTop,
       hit ? hit.top - readingTop(node) + node.scrollTop : null]);
-    if (readingLayouts.get(node)?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') continue;
-    readingLayouts.set(node, { dimensions, signature });
+    if (!scaleChanged && previous?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') continue;
+    readingLayouts.set(node, { dimensions, signature, fontSize });
     readingStep(node.dataset.key, node, 'layout');
     if (completing && location) revealHistoryLocation(location);
   }
@@ -1413,7 +1575,7 @@ let backdropPress = null;
 function rememberBackdropPress(event) {
   if (event.isPrimary && event.button === 0) {
     for (const voice of surface.querySelectorAll('[data-voice-controls][open]')) {
-      if (!voice.contains(event.target) && !renderer.nodeRecords.get(voice)?.attributes.has('open')) voice.open = false;
+      if (!voice.contains(event.target)) voice.open = false;
     }
   }
   const modal = renderer.modalRecord();
@@ -1443,9 +1605,10 @@ document.addEventListener('click', dismiss);
 
 const audioEventNames = {
   Capabilities: 'audio_capabilities', CapabilitiesFailed: 'audio_capabilities_failed',
+  MicrophoneAvailable: 'audio_microphone_available',
   Refresh: 'audio_refresh', Captured: 'audio_captured', Transcribed: 'audio_transcribed',
-  TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', LiveText: 'voice_text',
-  Failed: 'audio_failed', Ended: 'audio_ended', Released: 'audio_released',
+  TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', VoiceObserved: 'voice_observed', LiveText: 'voice_text',
+  Failed: 'audio_failed', Ended: 'audio_ended', VoiceSettled: 'voice_settled', Released: 'audio_released',
 };
 const audio = new AudioRuntime({
   emit(name, values) {
@@ -1510,6 +1673,16 @@ async function authenticate(effect) {
       ready() {
         if (ready) return;
         ready = true; dispatch({ type: 'authenticated', ticket: effect.ticket, ok: true, value: null });
+        if (conversationLinkPending) {
+          conversationLinkPending = false;
+          dispatch({ type: 'open_conversation_link', task_id: new JsonNumber(initialConversation) });
+        } else if (voiceSupportPending) {
+          voiceSupportPending = false;
+          const url = new URL(location.href);
+          url.searchParams.delete('voice-support');
+          history.replaceState(history.state, '', url);
+          dispatch({ type: 'open_voice_support' });
+        }
       },
       notice(value) {
         if (value.type === 'tool_activity') {
@@ -1615,6 +1788,20 @@ for (const name of ['pointerout', 'focusout']) surface.addEventListener(name, ev
   const node = event.target.closest?.('[data-help-dismissed]');
   if (node && !node.contains(event.relatedTarget)) node.removeAttribute('data-help-dismissed');
 });
+surface.addEventListener('click', event => {
+  const send = event.target.closest?.('[data-semantic-key="composer/submit"]');
+  if (event.detail > 0 && send && send.getAttribute('aria-disabled') !== 'true')
+    send.setAttribute('data-help-dismissed', '');
+}, true);
+for (const name of ['focusin', 'input']) surface.addEventListener(name, event => {
+  if (event.target.matches('[data-composer-dock] > textarea')) {
+    const heading = event.target.closest('[data-view^="main-task/"]')?.querySelector('[data-workspace-heading]');
+    for (const node of heading?.querySelectorAll(
+      '[data-semantic-key="task-actions"] > button:is([data-help], [data-overflow-help]):hover') ?? []) {
+      node.setAttribute('data-help-dismissed', '');
+    }
+  }
+}, true);
 // The DOM supplies clipping and responsive visibility. A button's existing help
 // takes precedence so the measured label uses the same visual channel.
 for (const name of ['pointerover', 'focusin']) surface.addEventListener(name, event => {
@@ -1622,12 +1809,19 @@ for (const name of ['pointerover', 'focusin']) surface.addEventListener(name, ev
   if (button) {
     if (button.hasAttribute('data-help') || button.getAttribute('aria-busy') === 'true') {
       button.removeAttribute('data-overflow-help');
-      return;
+    } else {
+      const label = Array.from(button.querySelectorAll('[data-overflow-label]')).find(node =>
+        node.scrollWidth > node.clientWidth || !node.getClientRects().length);
+      if (label) button.dataset.overflowHelp = label.dataset.overflowLabel;
+      else button.removeAttribute('data-overflow-help');
     }
-    const label = Array.from(button.querySelectorAll('[data-overflow-label]')).find(node =>
-      node.scrollWidth > node.clientWidth || !node.getClientRects().length);
-    if (label) button.dataset.overflowHelp = label.dataset.overflowLabel;
-    else button.removeAttribute('data-overflow-help');
+    const taskActions = button.closest('[data-workspace-heading] [data-semantic-key="task-actions"]');
+    if (taskActions && button.matches('[data-help], [data-overflow-help]') &&
+        (name === 'focusin' ? button.matches(':focus-visible') : !button.contains(event.relatedTarget))) {
+      button.removeAttribute('data-help-dismissed');
+      taskActions.querySelector('[data-task-help-current]')?.removeAttribute('data-task-help-current');
+      button.setAttribute('data-task-help-current', '');
+    }
     return;
   }
   const label = event.target.closest?.('[data-overflow-label]');
@@ -1729,7 +1923,7 @@ async function completeCommand(effect) {
   }
 }
 
-async function settled(type, ticket, work) {
+async function settled(type, ticket, work, diagnostic = error => error.message) {
   const namespace = publication.namespace;
   try {
     const value = await work();
@@ -1737,7 +1931,7 @@ async function settled(type, ticket, work) {
   }
   catch (error) {
     // DEFENSE: Network and browser resource operations fail through their matching completion ticket.
-    if (publication.namespace === namespace) dispatch({ type, ticket, ok: false, error: error.message });
+    if (publication.namespace === namespace) dispatch({ type, ticket, ok: false, error: diagnostic(error) });
   }
 }
 function assessCommand(effect) {
@@ -1779,33 +1973,7 @@ function configurationReply(reply) {
   if (reply?.ok !== true) throw new Error(reply?.error?.message ?? 'Configuration request failed');
   return reply.result;
 }
-async function copyText(text) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch {
-      // DEFENSE: Browser clipboard permissions can reject a direct write after a button click.
-    }
-  }
-  // DEFENSE: The async Clipboard API is absent on the VPN's HTTP origin.
-  const active = document.activeElement;
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.readOnly = true;
-  field.style.cssText = 'position:fixed;inset:0;inline-size:1px;block-size:1px;opacity:0;pointer-events:none';
-  (active?.closest('dialog:modal') ?? document.body).append(field);
-  try {
-    field.focus({ preventScroll: true });
-    field.select();
-    if (!document.execCommand('copy')) throw new Error('Clipboard write rejected');
-  } finally {
-    field.remove();
-    active?.focus({ preventScroll: true });
-  }
-}
-
-async function execute(effect) {
+async function execute(effect, collectionPosition) {
   const namespace = publication.namespace;
   const current = () => publication.namespace === namespace;
   const emit = input => { if (current()) dispatch(input); };
@@ -1843,7 +2011,7 @@ async function execute(effect) {
         const body = await request(`/api/board/attachments?name=${encodeURIComponent(file.name)}`,
           { method: 'POST', body: file, signal: controller.signal });
         return body.result;
-      });
+      }, error => typeof error.body?.error?.code === 'string' ? error.body.error.code : error.message);
       transfers.delete(ticketKey(effect.ticket)); return;
     }
     case 'abort_upload': transfers.get(ticketKey(effect.ticket))?.abort(); return;
@@ -1902,6 +2070,31 @@ async function execute(effect) {
       retryFocus();
       return;
     }
+    case 'push_history_result': {
+      const entry = { selvedgeSearchResult: { namespace, task_id: effect.task_id,
+        message_index: effect.message_index, trigger: effect.trigger } };
+      if (history.state?.selvedgeSearchResult?.namespace !== namespace) {
+        history.replaceState(null, '');
+        history.pushState(entry, '');
+      } else history.replaceState(entry, '');
+      return;
+    }
+    case 'leave_history_result': {
+      if (history.state?.selvedgeSearchResult?.namespace === namespace) history.back();
+      return;
+    }
+    case 'push_collection_conversation': {
+      const payload = stringifyJson({ ...effect.origin, task_id: effect.task_id });
+      const current = history.state?.selvedgeCollectionConversation;
+      if (current?.namespace === namespace && current.payload === payload) return;
+      history.replaceState({ selvedgeCollectionSource: { namespace, payload, position: collectionPosition } }, '');
+      history.pushState({ selvedgeCollectionConversation: { namespace, payload } }, '');
+      return;
+    }
+    case 'leave_collection_conversation': {
+      if (history.state?.selvedgeCollectionConversation?.namespace === namespace) history.back();
+      return;
+    }
     case 'follow_latest': {
       const node = renderer.resolveTarget(effect.key, { modal: false });
       if (node) { retireHistoryLocation(node); readingStep(node.dataset.key, node, 'follow'); }
@@ -1909,7 +2102,9 @@ async function execute(effect) {
     }
     case 'scroll_to_message': {
       retireHistoryLocation();
-      pendingHistoryLocation = { ...effect, namespace: publication.namespace, invokingFocus: document.activeElement,
+      const active = document.activeElement;
+      const invokingFocus = active?.closest(historyResultsSelector) ? active : null;
+      pendingHistoryLocation = { ...effect, namespace: publication.namespace, invokingFocus,
         navigationGeneration: integral(state.navigation.generation), readerGeneration: integral(effect.reader_generation).toString(),
         taskId: integral(effect.task_id).toString() };
       retryHistoryLocation();
@@ -1941,6 +2136,7 @@ async function execute(effect) {
     case 'release_audio': return audio.execute('Release', { ...effect, ticket: integral(effect.ticket) });
     case 'voice_create_task': return audio.execute('CreateTask', { ...effect, ticket: integral(effect.ticket) });
     case 'connect_voice': return audio.execute('ConnectVoice', { ...effect, ticket: integral(effect.ticket), task: integral(effect.task_id) });
+    case 'finish_voice': return audio.execute('FinishVoice', { ticket: integral(effect.ticket) });
     case 'voice_input_mute': return audio.execute('SetInputMute', { ...effect, ticket: integral(effect.ticket) });
     case 'voice_output_mute': return audio.execute('SetOutputMute', { ...effect, ticket: integral(effect.ticket) });
     case 'interactive_parse': {
@@ -1974,7 +2170,7 @@ async function execute(effect) {
     }
     case 'interactive_clipboard': {
       let ok = true, message = '';
-      try { await navigator.clipboard.writeText(effect.text); }
+      try { await copyText(effect.text); }
       catch (error) {
         // DEFENSE: Clipboard permission and browser activation requirements can reject a declared copy effect.
         ok = false; message = error.message;
@@ -2007,6 +2203,30 @@ function selectionChanged() {
   dispatch({ ...renderer.input(record, binding.action), gesture: 'selection', value: selection });
 }
 document.addEventListener('selectionchange', selectionChanged);
+
+window.addEventListener('popstate', event => {
+  const source = event.state?.selvedgeCollectionSource;
+  if (source?.namespace === publication.namespace) {
+    const origin = parseJson(source.payload);
+    const restored = dispatch({ ...origin, type: 'browser_collection_back' });
+    if (restored?.handled && restored.error === null) {
+      surface.querySelector('[data-measure-region="main"] > main')?.scrollTo(0, source.position.page);
+      boardTrack?.scrollTo({ left: source.position.board, behavior: 'instant' });
+      if (Number.isFinite(source.position.detail)) {
+        cardDetailsBody()?.scrollTo({ top: source.position.detail, behavior: 'instant' });
+      }
+    }
+    return;
+  }
+  const conversation = event.state?.selvedgeCollectionConversation;
+  if (conversation?.namespace === publication.namespace) {
+    dispatch({ ...parseJson(conversation.payload), type: 'browser_collection_forward' });
+    return;
+  }
+  const result = event.state?.selvedgeSearchResult;
+  if (result?.namespace === publication.namespace) dispatch({ ...result, type: 'browser_history_forward' });
+  else dispatch({ type: 'browser_history_back' });
+});
 
 window.addEventListener('pageshow', event => {
   if (event.persisted) dispatch({ type: 'connect' });

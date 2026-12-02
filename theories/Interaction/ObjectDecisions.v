@@ -29,7 +29,8 @@ Definition task_decisions task := [
  immediate "freeze" "暂停对话" (G.Cmd_freeze(G.Build_freeze task));
  immediate "unfreeze" "恢复对话" (G.Cmd_unfreeze(G.Build_unfreeze task));
  immediate "stop" "工具完成后停止" (G.Cmd_stop(G.Build_stop task));
- immediate "archive" "归档对话" (G.Cmd_archive(G.Build_archive task))].
+ immediate "archive" "归档对话" (G.Cmd_archive(G.Build_archive task));
+ immediate "restore_task" "恢复到工作区" (G.Cmd_restore_task(G.Build_restore_task task))].
 Definition card_decisions snapshot clock (card:Read.card) :=
  match clock with None=>[] | Some now=>
   let id:=Read.card_id card in
@@ -52,24 +53,32 @@ Definition card_decisions snapshot clock (card:Read.card) :=
 Definition decisions snapshot clock subject :=
  if subject_exists snapshot subject then match subject with
  |TaskActions id=>task_decisions id
- |ProjectActions id=>[confirmed "delete" "删除项目" (G.Cmd_delete_project(G.Build_delete_project id))]
+ |ProjectActions id=>match Read.find_project id snapshot with
+  |Some project=>
+   let archived:=Read.project_archived project in
+   [immediate "project/archive" (if archived then "恢复项目" else "归档项目")
+      (G.Cmd_set_project_archived(G.Build_set_project_archived id (negb archived)));
+    confirmed "delete" "删除项目" (G.Cmd_delete_project(G.Build_delete_project id))]
+  |None=>[] end
  |CardActions id=>match Read.find_card id snapshot with
   |Some card=>card_decisions snapshot clock card|None=>[] end
- |GraphActions id=>[confirmed "delete" "Delete task graph" (G.Cmd_delete_task_graph(G.Build_delete_task_graph id))]
+ |GraphActions id=>[confirmed "delete" "删除对话转发" (G.Cmd_delete_task_graph(G.Build_delete_task_graph id))]
  end else [].
 
 Definition return_decision snapshot task :=
  parent<-Read.task_side_parent snapshot task;;
- Some(immediate "return" ("追加回 task #"++show_natural parent)%string
+ let target:=value_or ("会话 #"++show_natural parent)%string
+   (option_map Read.task_title (Read.find_task parent snapshot)) in
+ Some(immediate "return" ("追加回 "++target)%string
    (G.Cmd_return_side_conversation(G.Build_return_side_conversation task))).
 Definition approval_decision task operation (allow:bool) :=
  let decision : denote(KEnum "allow" ["deny"]) := if allow then exist _ "allow"(or_introl eq_refl)
   else exist _ "deny"(or_intror(or_introl eq_refl)) in
  immediate ((if allow then "approve/" else "deny/")++show_natural operation)%string
-   (if allow then "Approve once" else "Deny")
+   (if allow then "批准一次" else "拒绝")
    (G.Cmd_review_approval(G.Build_review_approval task operation decision None)).
 Definition cancellation_decision task operation :=
- immediate ("cancel/"++show_natural operation)%string "Cancel tool call"
+ immediate ("cancel/"++show_natural operation)%string "取消工具调用"
    (G.Cmd_cancel_operation(G.Build_cancel_operation task operation)).
 Definition worktree_retry_decision snapshot task :=
  value<-Read.task_workspace task snapshot;;

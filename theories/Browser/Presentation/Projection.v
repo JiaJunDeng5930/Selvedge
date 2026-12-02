@@ -6,7 +6,7 @@ From Selvedge.Interaction Require Import Identity Codec.
 From Selvedge.Browser Require Import DocumentState.
 From Selvedge.Interaction.Experience Require Model.
 From Selvedge.Interaction.Experience Require Export Read.
-From Selvedge.Browser.Session Require State Context Observation.
+From Selvedge.Browser.Session Require State Context Observation Speech.
 From Selvedge.Browser.Scene Require Import Model.
 Module SessionObservation := Selvedge.Browser.Session.Observation.
 Import ListNotations.
@@ -15,6 +15,12 @@ Open Scope string_scope.
 Definition domain_availability(value:Selvedge.Interaction.Experience.Model.availability):availability:=match value with
 |Selvedge.Interaction.Experience.Model.Available=>Available
 |Selvedge.Interaction.Experience.Model.Unavailable reason=>Unavailable reason end.
+
+Definition current_board_save snapshot s :=
+ receipt<-State.last_board_save(State.authoring_state s);;
+ if N.eqb(State.board_save_visit receipt)(State.generation(State.navigation_state s)) then
+   card<-Read.find_card (State.saved_card receipt) snapshot;;Some(receipt,card)
+ else None.
 
 Inductive task_tree := TaskTree (entry:task)(children:list task_tree).
 Module TaskIdMap := FMapAVL.Make OrderedTypeEx.N_as_OT.
@@ -44,6 +50,20 @@ Definition forest (values:list task) :=
  if existsb (fun entry=>match task_parent entry with Some _=>true|None=>false end) values
  then fst (assemble_forest (TaskIdMap.empty unit) values)
  else map (fun entry=>TaskTree entry []) values.
+Definition current_tasks := filter (fun task=>negb(task_archived task)).
+Definition active_voice_task s :=
+ match Speech.current(State.speech_state s) with
+ |Speech.ConnectingVoice _ task|Speech.Voice _ task _ _ _|Speech.EndingVoice _ task=>Some task
+ |_=>None end.
+Definition visible_task_title s task :=
+ let title:=task_title task in
+ if same_id (active_voice_task s) (Some (task_id task)) && String.prefix "Task #" title
+ then "语音对话 · #"++show_natural(task_id task)
+ else title.
+Definition task_with_visible_title s task :=
+ ObservedTask (task_id task) (visible_task_title s task) (task_status task) (task_caption task)
+   (task_working task) (task_project task) (task_work task) (task_parent task)
+   (task_awaiting_human task) (task_execution_failed task).
 Definition task_selected route value := match route with
 |Conversation id=>N.eqb id(task_id value)|SharedUI _ (Some id)=>N.eqb id(task_id value)|_=>false end.
 Definition task_details_observation snapshot id :=

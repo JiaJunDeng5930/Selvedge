@@ -3,7 +3,7 @@ From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Features Require Domain BoardFacts Titles.
 From Selvedge.Kernel Require Domain.
-From Selvedge.Browser.Session Require Services.
+From Selvedge.Browser.Session Require Services Speech.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Context SkillMention.
 From Selvedge.Browser.Session Require Import Input.
@@ -24,6 +24,7 @@ Module Observe := Selvedge.Interaction.Experience.Observation.
 
 Definition graph_creation_label := "创建对话转发".
 Definition graph_edit_label := "编辑对话转发".
+Definition server_workspace_label := "服务端".
 Definition editor_title e := match e with
 |NewTask _=>"New conversation"|Message _=>"Message"
 |Identity.Project None=>"新建项目"|Identity.Project(Some _)=>"编辑项目"|Card None=>"新建卡片"|Card(Some _)=>"编辑卡片"
@@ -34,12 +35,16 @@ Definition editor_title e := match e with
 |WorkName None=>"新建工作组"|WorkName(Some _) =>"重命名工作组"
 |TitlePrompts ConversationTitles=>Settings.conversation_titles_label
 |TitlePrompts BoardTitles=>"卡片提示词" end.
-Definition submit_label snapshot draft e :=match Draft.contents draft with
+Definition editor_title_for draft e :=
+ if Session.voice_support_draft draft then "申请语音入口" else editor_title e.
+Definition submit_label snapshot draft e :=
+ if Session.voice_support_draft draft then "提交申请" else
+ match Draft.contents draft with
 |Draft.MessageBody _ _ Fields.Steer=>
  if Observe.delivery_responding(Observe.delivery_task snapshot e)
  then Observe.delivery_label Fields.Steer else "发送"
 |_=>match e with
-|NewTask _=>"Start task"|Message _=>"发送"|Identity.Project None=>"创建项目"|Identity.Project(Some _)=>"保存"|Card None=>"创建卡片"
+|NewTask _=>"发送新对话"|Message _=>"发送"|Identity.Project None=>"创建项目"|Identity.Project(Some _)=>"保存"|Card None=>"创建卡片"
 |CardForConversation _=>"添加卡片"
 |WorkflowDefinition None _=>"创建工作流"|WorkflowDefinition (Some _) _=>"保存"|WorkflowStart _=>"启动工作流"
 |TaskGraph None _=>graph_creation_label|TaskGraph(Some _) _=>"保存"|Fork _=>"创建分支"|Card(Some _)=>"保存"
@@ -93,7 +98,7 @@ Definition workspace_directory_controls snapshot s parent e (workspace : Domain.
     let machines:=match current with
      |Some id=>if existsb (String.eqb id) machines then machines else id::machines
      |None=>machines end in
-    let options:=Fields.ChoiceValue "" "本机"::map (fun id=>Fields.ChoiceValue id id) machines in
+    let options:=Fields.ChoiceValue "" server_workspace_label::map (fun id=>Fields.ChoiceValue id id) machines in
     let receive value:=id<-as_string value;;
       Some(Input.ChooseWorkspaceMachine e (if String.eqb id "" then None else Some id)) in
     Node(part parent "workspace-machine-picker")"workspace-machine-picker" "目录所在机器" Roles.Field
@@ -201,12 +206,13 @@ Definition composer_tools snapshot (s:Session.state) e parent :=
  let selected property:=match UX.property_kind_of property with
  |UX.ModelProperty|UX.PermissionsProperty|UX.DeliveryProperty=>true|_=>false end in
  property_controls snapshot s e parent(filter selected(Observe.observe_properties snapshot s e)).
+Definition workspace_machine workspace := value_or server_workspace_label (Domain.workspace_environment workspace).
 Definition creation_workspace snapshot (s:Session.state) e parent (property:UX.property e) :=
  let draft:=Session.current_draft s e in
  let key:="composer/workspace" in
  let caption:=if Selvedge.Browser.Session.Observation.cloud_workspace_requested draft then "腾讯云 CVM"
    else match Selvedge.Browser.Session.Observation.workspace_for_edit snapshot draft with
-   |inr workspace=>value_or "本机" (Domain.workspace_environment workspace)
+   |inr workspace=>workspace_machine workspace
    |inl _=>"Workspace" end in
  let subject:=UX.property_subject property in
  let display:=UX.Property UX.WorkspaceProperty subject (UX.property_members property)
@@ -233,8 +239,17 @@ Definition creation_context snapshot (s:Session.state) e parent :=
    |UX.ProjectProperty=>[property_button snapshot s e parent property]
    |UX.WorkspaceProperty=>[creation_workspace snapshot s e parent property]
    |_=>[]end)(Observe.observe_properties snapshot s e)in
+ let draft:=Session.current_draft s e in
+ let environment_source:=match Selvedge.Interaction.Submission.Observation.draft_preview snapshot draft with
+  |Context.ProspectiveContext (Context.ProjectDefaults _) _ (Context.InheritedWorkspace workspace) _ _ _=>
+    if Selvedge.Browser.Session.Observation.cloud_workspace_requested draft then [] else
+    [information parent "project-workspace-source" Information.Description
+      ("沿用项目的工作目录 · "++workspace_machine workspace++
+        (if Selvedge.Browser.Session.Observation.worktree_selected draft
+         then " · 新建临时工作树" else " · 使用当前目录"))]
+  |_=>[]end in
  region parent "composer/context" "任务工作环境" Roles.Toolbar
-   (controls++match creation_worktree snapshot s e parent with Some toggle=>[toggle]|None=>[]end)%list.
+   (controls++(match creation_worktree snapshot s e parent with Some toggle=>[toggle]|None=>[]end)++environment_source)%list.
 Definition assessment_nodes {e} parent (assessment:UX.assessment e):node Input.input :=
  Node(part parent "assessment")"assessment" ""Roles.Content(ActionExplanation e assessment)
   (match Observe.action_obstruction(UX.assessment_outcome assessment)with
@@ -261,7 +276,7 @@ Definition skill_nodes snapshot s e parent :=
   [information parent "skills-status" Information.Status
    (match Selvedge.Browser.Session.Authoring.skill_error view with
     |Some reason=>"Could not load skills: "++reason
-    |None=>if Selvedge.Browser.Session.Authoring.skill_loading view||Selvedge.Browser.Session.Authoring.skill_unrequested view then "Loading skills…"else"No matching skills"end)]end in
+    |None=>if Selvedge.Browser.Session.Authoring.skill_loading view||Selvedge.Browser.Session.Authoring.skill_unrequested view then "正在读取技能…"else"没有匹配的技能"end)]end in
  [Node(part parent "skill-completion")"skill-completion" "Skills"Roles.Menu
    (SkillSuggestions(part parent "message")true active)(List.app entries empty)]
  |_=>[Node(part parent "skill-completion")"skill-completion" "Skills"Roles.Menu
@@ -277,25 +292,40 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let message_label:=match e with NewTask _=>"Task"|_=>"Message"end in
  let submitting:=UX.action_pending unit in
  let status:=message_submission_status (Selvedge.Browser.Session.Authoring.received_draft_submission e s) in
- let availability:=unit_availability unit assessment
-   (visible_obstruction_code (Observe.action_obstruction (UX.assessment_outcome assessment))) in
+ let speech:=Session.speech_state s in
+ let availability:=match unit_availability unit assessment
+   (visible_obstruction_code (Observe.action_obstruction (UX.assessment_outcome assessment))) with
+ |Busy reason=>Busy reason
+ |normal=>match Speech.submission_obstruction e speech with
+   |Some _=>Unavailable ""|None=>normal end end in
  let label:=if submitting then status else submit_label snapshot(Session.current_draft s e)e in
  let commit:=Control "submit" label Primary(Input.Submit e(part parent "submit"))availability in
  let '(failed, files):=partition (fun item=>match node_role item with Roles.Alert=>true|_=>false end)
    (ServiceControls.file_items e parent s) in
+ let guidance:=match Observe.action_obstruction (UX.assessment_outcome assessment) with
+   |Some cause=>if String.eqb (UX.obstruction_message cause) Observe.attachment_transfer_message then []
+                else [assessment_nodes parent assessment]
+   |None=>[assessment_nodes parent assessment]end in
  let attachments:=match List.app failed files with
   |[]=>[]|items=>[region parent "attachments" "Attachments" Roles.Section items]end in
  let tools:=composer_tools snapshot s e parent in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
-  (attachments++[assessment_nodes parent assessment]++skill_nodes snapshot s e parent)%list
-  [ServiceControls.file_picker e parent s "Attach files";
-   ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent(Session.speech_state s)]
+  (attachments++guidance++skill_nodes snapshot s e parent++
+   (match Speech.connections speech, Speech.notice speech with
+    |[],_|_,""=>[]
+    |_,notice=>
+      [region parent "speech-notice" "语音提示" Roles.Alert
+        [information parent "speech-message" Information.Status notice]] end))%list
+  (ServiceControls.file_picker e parent s "添加附件" ::
+   ((if ServiceControls.voice_in_timeline e speech then [] else
+     [ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech])++
+    ServiceControls.active_speech_controls e parent speech))%list
   tools assessment commit feedback)end.
 
 (** Product sections reference the shared parameter declaration; they do not
     repeat field types, codecs, validation or assignments. *)
 Definition execution_section :=("Execution context",Parameters.context_fields).
-Definition model_section :=("Model",Parameters.model_fields).
+Definition model_section :=("模型",Parameters.model_fields).
 Definition editor_sections e :=match e with
 |NewTask _=>[("Message",[Fields.MessageText]);model_section;execution_section;("Workspace",[Fields.TaskEnvironment])]
 |Message _=>[("Message",[Fields.MessageText;Fields.DeliveryIntent]);model_section;
@@ -331,9 +361,14 @@ Definition card_editor snapshot s e parent (target:Identity.card_subject) :=
  let stage:=match target with Identity.BoardCard _=>[Fields.CardStage]|_=>[]end in
  let pair key fields:=Node(part parent key)"card-option-pair" "" Roles.Content Region
    (field_nodes snapshot s e parent fields)in
+ let destination:=match target with
+  |Identity.BoardCard None=>[pair "destination" [Fields.CardStage;Fields.CardProject]]
+  |_=>[] end in
  let details:=List.app
-   [pair "classification" (List.app stage [Fields.CardPriority]);
-    pair "ownership" [Fields.CardOwner;Fields.CardProject]]
+   (match target with
+    |Identity.BoardCard None=>[pair "classification" [Fields.CardPriority];pair "ownership" [Fields.CardOwner]]
+    |_=>[pair "classification" (List.app stage [Fields.CardPriority]);pair "ownership" [Fields.CardOwner;Fields.CardProject]]
+    end)
    (field_nodes snapshot s e parent [Fields.CardLabels]) in
  let assistance:=match target with
   |Identity.BoardCard None=>match Draft.contents(Session.current_draft s e)with
@@ -341,9 +376,10 @@ Definition card_editor snapshot s e parent (target:Identity.card_subject) :=
       |_=>[Fields.AssistedCapture] end
   |_=>[]end in
  let content:=Node(part parent "card-content")"card-content" "" Roles.Content Region
-   (field_nodes snapshot s e parent ([Fields.CardDescription;Fields.CardAttachments]++assistance)) in
- (source++field_nodes snapshot s e parent [Fields.CardTitle]++
- [content;editor_options parent "card-options" "更多卡片选项" details])%list.
+   (field_nodes snapshot s e parent [Fields.CardDescription;Fields.CardAttachments]) in
+ (source++field_nodes snapshot s e parent [Fields.CardTitle]++destination++[content]++
+ field_nodes snapshot s e parent assistance++
+ [editor_options parent "card-options" "更多卡片选项" details])%list.
 Definition fork_editor snapshot s e parent task :=
  let source:=value_or ("对话 #"++show_natural task)(option_map task_title(find_task task snapshot)) in
  [read_only parent "fork-source" "来源对话" source;
@@ -450,12 +486,6 @@ Definition section_nodes snapshot s e parent :=
  |Card id=>card_editor snapshot s e parent (Identity.BoardCard id)
  |CardForConversation task=>card_editor snapshot s e parent (Identity.ConversationCard task)
  |Fork task=>fork_editor snapshot s e parent task
- |WorkflowDefinition id work=>
-  let key := "workflow-options" in
-  let repair := WorkflowForms.definition_needs_repair (Session.current_draft s e) in
-  (WorkflowForms.definition snapshot s parent e id work ++
-   [Node (part parent key) key (if repair then "修正 JSON 定义" else "高级选项") Roles.Section (EditorOptions repair)
-     (field_nodes snapshot s e parent [Fields.TaskGraphDeclaration])])%list
  |WorkflowStart id=>WorkflowForms.start snapshot s parent e id
  |TaskGraph graph work=>graph_editor snapshot s e parent graph work
  |Compact _=>field_nodes snapshot s e parent [Fields.CompactionSummary]
@@ -471,7 +501,28 @@ Definition title_prompt_help e parent : list (node Input.input) := match e with
  [information parent "title-prompts/help" Information.Description
    "新建时勾选模型整理，会生成标题和描述。重新生成标题时保留描述。"]
 |_=>[]end.
-Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:string) : list (node Input.input) :=
+Definition reconnect_notice (s:Session.state) parent name : list (node Input.input) :=
+ match Services.connection_failure (Services.connection (Session.service_state s)) with
+ |None=>[]
+ |Some _=>
+   let key:=part parent name in
+   [region parent name "服务连接" Roles.Section
+     [information key "connection-status" Information.Status Settings.connection_failure_message;
+      declared key Roles.Button (secondary "connect" Settings.reconnect_label (Input.ServiceInput Services.Connect))]]
+ end.
+
+Definition continuing_card_notice snapshot s draft occurrence parent : list (node Input.input) :=
+ match Draft.contents draft,Projection.current_board_save snapshot s with
+ |Draft.CardBody (Identity.BoardCard None) _ _ _ _ true,Some(receipt,card)=>
+   if Session.saved_card_created receipt &&
+      value_or false (option_map (N.eqb occurrence) (Session.board_save_editor receipt)) then
+     [information parent "card-capture-receipt" Information.Status
+       ("已创建「"++Read.card_title card++"」，位于「"++
+        Selvedge.Features.Domain.stage_label(Read.card_stage card)++"」列。")]
+   else []
+ |_,_=>[]
+ end.
+Definition editor_view snapshot (s:Session.state) (e:Identity.editor) occurrence (parent:string) : list (node Input.input) :=
  let draft:=Session.current_draft s e in
  let assessment : UX.assessment e :=match e with
  |WorkflowStart _=>
@@ -506,14 +557,31 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
       |None=>[] end
    |None=>[] end))%list
    else []
+ |Card (Some _)=>match Session.pending_card_save e s with
+   |Some entry=>[information parent "editor-commit-status" Information.Status
+     (match Session.outcome_unknown entry with
+      |Some _=>"保存结果待确认。可关闭编辑器后在看板查看。"
+      |None=>"正在保存卡片…" end)]
+   |None=>[] end
  |_=>commit_status parent unit end in
  let submit:=Control "submit"(submit_label snapshot draft e)Primary(Input.Submit e(part parent "submit"))
   availability in
- let fields : list (node Input.input) :=section_nodes snapshot s e parent in
+ let support := Session.voice_support_draft draft in
+ let '(fields, creation_notice) :=
+    if support then (field_nodes snapshot s e parent [Fields.CardTitle;Fields.CardDescription], [])
+    else match e with
+    |WorkflowDefinition id work=>
+      let '(fields, notice) := WorkflowForms.definition snapshot s parent e id work in
+      let key := "workflow-options" in
+      let repair := WorkflowForms.definition_needs_repair draft in
+      ((fields ++ [Node (part parent key) key (if repair then "修正 JSON 定义" else "高级选项")
+        Roles.Section (EditorOptions repair) (field_nodes snapshot s e parent [Fields.TaskGraphDeclaration])])%list, notice)
+    |_=> (section_nodes snapshot s e parent, [])
+    end in
  let reason : list (node Input.input) :=match e,Draft.draft_feedback draft with
  |WorkflowStart _,_|_,Draft.DuplicateWorkflowNodeName _ _=>[]
  |_,_=>commit_reason parent assessment [] end in
- let consequence : list (node Input.input) :=if UX.action_pending unit then [] else match e with
+ let consequence : list (node Input.input) :=if UX.action_pending unit || support then [] else match e with
  |Card card=>match Observe.card_save_consequence snapshot s card draft with
   |Some BoardFacts.SaveLinked|None=>[]
   |Some value=>[information parent "card-save-consequence" Information.Description
@@ -536,23 +604,29 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) (parent:st
  |WorkflowStart _,Draft.Rejected _ diagnostic=>
    if busy then None else Some(value_or (Codec.diagnostic_message diagnostic) (string_field "message" diagnostic))
  |_,_=>draft_feedback draft end in
- let body : list (node Input.input) := (title_prompt_help e parent ++
+ let guidance := if support then
+   [information parent "voice-support-guidance" Information.Description
+     "提交后申请会进入待处理。请记下申请编号，之后在卡片看板查阅维护者回复。"]
+   else continuing_card_notice snapshot s draft occurrence parent in
+ let body : list (node Input.input) := (reconnect_notice s parent "editor-reconnect" ++ title_prompt_help e parent ++ guidance ++
    fields ++
    assessment_feedback ++
    Composer.action_feedback parent unit feedback)%list in
  let context : list (node Input.input) := match e with
    |TitlePrompts ConversationTitles=>[Settings.editor_context parent Services.SettingsGeneral]
    |_=>[]end in
- let capture : list (node Input.input) :=match e with
+ let capture : list (node Input.input) :=if support then [] else match e with
    |Card None=>field_nodes snapshot s e parent [Fields.ContinueCapture]
    |_=>[]end in
- [dialog_header parent (context ++ [title parent(editor_title e)]);
-  Node parent "editor"(editor_title e)Roles.Section(ActionUnit e unit)
+ let caption := editor_title_for draft e in
+ [dialog_header parent (context ++ [title parent caption]);
+  Node parent "editor" caption Roles.Section(ActionUnit e unit)
    (dialog_body parent body::
     [dialog_actions parent
-      (reason ++ status ++
-       consequence ++ capture ++ [declared parent Roles.Button(secondary "cancel"
+      (creation_notice ++ reason ++ status ++
+       consequence ++ capture ++ [declared parent Roles.Button(Control "cancel"
         (match e with WorkflowStart _=>if busy then "关闭" else "取消"
-         |Card _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Input.ClosePanel)] ++
+         |Card _|CardForConversation _|TaskGraph _ _|WorkflowDefinition _ _|Fork _|Compact _|WorkName _|TitlePrompts _=>"取消"|_=>"Cancel"end) Secondary Input.ClosePanel
+         (if Session.card_save_in_progress e s then Unavailable "请等待卡片保存完成。" else Available))] ++
        [Node(part parent "submit")"submit"(control_label submit)
          (commit_role unit(draft_feedback draft))(ActionCommit e assessment submit)[]])%list])].

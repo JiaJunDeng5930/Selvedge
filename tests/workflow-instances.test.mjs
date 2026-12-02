@@ -19,6 +19,102 @@ function requestFor(fixture, text, after = -1) {
   `Expected a model request containing ${text}`);
 }
 
+test('a card can select a workflow entrance as soon as an unpin is published', { timeout: 60000 }, async t => {
+  const { command, page, profile } = await browserFixture(t);
+  const name = 'Card workflow entrance';
+  await command({ op: 'create_workflow', name,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'work', kind: 'task', profile, creation: 'once' },
+      { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'begin', source: 'start', target: 'work' },
+      { key: 'complete', source: 'work', target: 'finish' }] });
+  const title = 'Card that changes before selecting an entrance';
+  const description = 'Review the acceptance notes before starting the workflow.';
+  await command({ op: 'create_card', title, description });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.getByRole('button', { name: `打开 ${title}`, exact: true }).click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  const unpin = details.getByRole('button', { name: '取消置顶', exact: true });
+  const select = details.getByRole('button', { name: `选择 ${name} · start`, exact: true });
+  await details.getByText(description, { exact: true }).waitFor();
+  await select.waitFor({ state: 'hidden' });
+  await details.getByText('选择工作流入口', { exact: true }).click();
+  await select.waitFor();
+  await details.getByRole('button', { name: '置顶卡片', exact: true }).click();
+  await unpin.and(page.locator(':enabled')).waitFor();
+  const committed = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  await page.route('**/api/browser/command', async route => {
+    const { command } = route.request().postDataJSON();
+    if (command.op !== 'pin_card' || command.pinned) return route.continue();
+    const response = await route.fetch();
+    committed.resolve({ command, reply: (await response.json()).reply });
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await unpin.click();
+  const unpinned = await committed.promise;
+  assert.equal(unpinned.reply.ok, true, JSON.stringify(unpinned.reply));
+  await details.getByRole('status', { name: '正在更新这张卡片，请稍候。', exact: true }).waitFor();
+  assert.equal(await select.isDisabled(), true);
+  assert.equal(await details.getByRole('button', { name: '移动卡片', exact: true }).isDisabled(), true);
+  release.resolve();
+  const selected = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
+    && response.request().postDataJSON()?.command?.op === 'configure_ticket_workflow');
+  await select.click();
+  const receipt = await selected;
+  const { reply } = await receipt.json();
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  assert.ok(receipt.request().postDataJSON().command.revision > unpinned.command.revision);
+  await details.getByText(`${name} · start`, { exact: true }).waitFor();
+});
+
+test('closing a completed workflow returns focus to the same card in its new lane', { timeout: 60000 }, async t => {
+  const fixture = await browserFixture(t);
+  const { command, page, profile } = fixture;
+  const workflow = 'Close workflow at the finished card';
+  await command({ op: 'create_workflow', name: workflow,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'work', kind: 'task', profile, creation: 'once' },
+      { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'begin', source: 'start', target: 'work' },
+      { key: 'complete', source: 'work', target: 'finish' }] });
+  const title = 'Review the acceptance notes';
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  await board.getByRole('heading', { name: '卡片看板', exact: true }).waitFor();
+  await page.setViewportSize({ width: 640, height: 740 });
+  await board.getByRole('button', { name: '新建卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  await editor.getByRole('textbox', { name: '标题', exact: true }).fill(title);
+  await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  const card = board.getByRole('button', { name: `打开 ${title}`, exact: true });
+  await card.click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText('选择工作流入口', { exact: true }).click();
+  await details.getByRole('button', { name: `选择 ${workflow} · start`, exact: true }).click();
+  await details.getByRole('button', { name: '启动工作流实例', exact: true }).click();
+  const work = await requestFor(fixture, title);
+  await details.getByRole('button', { name: /^实例 #\d+ · 进行中$/ }).click();
+  const instance = page.getByRole('dialog', { name: /^实例 #\d+$/ });
+  await instance.waitFor();
+  fixture.finish(work.index, { text: 'Reviewed the acceptance notes.' });
+  await instance.getByText('已完成', { exact: true }).first().waitFor();
+  await instance.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await details.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await card.and(page.locator(':focus')).waitFor();
+  assert.equal(await card.evaluate(button => button.closest('[data-board-stage]').dataset.boardStage), 'done');
+  await board.getByRole('status').filter({ hasText: /工作流已完成，卡片当前位于「已完成」/ }).waitFor();
+  await card.click();
+  await details.getByRole('button', { name: '归档卡片', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const archive = board.getByRole('status').filter({ hasText: `「${title}」已归档。` });
+  await archive.waitFor();
+  assert.doesNotMatch(await archive.textContent(), /当前筛选未显示/);
+  await board.getByRole('button', { name: '查看归档卡片', exact: true }).click();
+  await page.getByRole('dialog', { name: '归档卡片', exact: true }).getByText(title, { exact: true }).waitFor();
+});
+
 test('a ticket waits for every exit, with a fresh reviewer and a reused implementer', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { command, page, profile } = fixture;
@@ -59,6 +155,7 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   });
   await page.getByRole('button', { name: '打开 Workflow acceptance ticket', exact: true }).click();
   const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText('选择工作流入口', { exact: true }).click();
   await details.getByRole('button', { name: '选择 Implement and review · alternative', exact: true }).click();
   await details.getByText('Implement and review · alternative', { exact: true }).waitFor();
   await page.setViewportSize({ width: 768, height: 1024 });
@@ -107,7 +204,7 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '任务图', exact: true }).click();
   const graph = page.getByRole('region', { name: 'Implement and review', exact: true });
-  const dots = graph.locator('[data-semantic-key="workflow-instance-dot"]');
+  const dots = graph.locator('[data-semantic-key="workflow-instance-dot"]:visible');
   await until(async () => await dots.count() === 2, 'The active instance appears at both nodes');
   const color = dot => dot.evaluate(el => getComputedStyle(el).backgroundColor);
   assert.notEqual(await color(dots.first()), 'rgba(0, 0, 0, 0)');
@@ -124,7 +221,7 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   await conversation.waitFor();
   assert.equal(await conversation.locator('h1,h2,h3').first().innerText(), taskTitle);
   await conversation.getByRole('button', { name: /关闭|Close/ }).first().click();
-  await instance.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await instance.getByRole('button', { name: '关闭面板', exact: true }).click();
 
   fixture.finish(first.index, { text: 'Implementation version one' });
   let review = await requestFor(fixture, 'Implementation version one');
@@ -170,8 +267,8 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
   await history.getByRole('button', { name: `实例 #${instance_id} · 已完成`, exact: true }).click();
   await instance.getByText('review → finish', { exact: true }).waitFor();
   await instance.getByText('parallel → finish', { exact: true }).waitFor();
-  await instance.getByRole('button', { name: 'Close panel', exact: true }).click();
-  await history.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await instance.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await history.getByRole('button', { name: '关闭面板', exact: true }).click();
 
   await page.getByRole('button', { name: '卡片看板', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -183,6 +280,244 @@ test('a ticket waits for every exit, with a fresh reviewer and a reused implemen
     const card = el.getBoundingClientRect();
     return card.left < track.right && card.right > track.left;
   }), true);
+});
+
+test('large-type workflow views share a readable name and expose history without a horizontal gesture', async t => {
+  const { page, command, profile } = await browserFixture(t);
+  const names = ['Release workflow · 交接会议甲', 'Release workflow · 交接会议乙'];
+  const alternate = '海外提货入口';
+  const primaryTask = '检查发布活动并完成现场装运交接';
+  const alternateTask = '核对临时调整';
+  for (const name of names) {
+    await command({ op: 'create_workflow', name,
+      nodes: [{ key: 'start', kind: 'entrance' }, { key: 'done', kind: 'exit' }, { key: alternate, kind: 'entrance' },
+        { key: primaryTask, kind: 'task', profile, creation: 'once' },
+        { key: alternateTask, kind: 'task', profile, creation: 'once' }],
+      connections: [{ key: 'begin', source: 'start', target: primaryTask },
+        { key: 'alternate', source: alternate, target: alternateTask },
+        { key: 'direct', source: 'start', target: 'done' },
+        { key: 'complete', source: primaryTask, target: 'done' },
+        { key: 'finish-alternate', source: alternateTask, target: 'done' }] });
+  }
+  await page.getByRole('button', { name: '任务图', exact: true }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '创建工作流', exact: true }).waitFor();
+  const picker = main.getByRole('combobox', { name: '定位工作流', exact: true });
+  await picker.selectOption({ label: names[0] });
+  const nodes = main.getByRole('button', { name: '节点与连线', exact: true });
+  await nodes.waitFor();
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const nameDisplay = main.locator('[data-workflow-selected-name]');
+  async function requireWholeName(name) {
+    await nameDisplay.filter({ hasText: name }).waitFor();
+    assert.ok(await nameDisplay.evaluate(label => {
+      const picker = label.parentElement.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(label.querySelector('[data-single-line-content]'));
+      return getComputedStyle(label).maskImage === 'none' &&
+        Array.from(range.getClientRects()).filter(rect => rect.width > 0).every(rect =>
+          rect.left >= picker.left - 1 && rect.right <= picker.right - 2 &&
+          rect.top >= picker.top - 1 && rect.bottom <= picker.bottom + 1);
+    }), name);
+  }
+  for (const width of [420, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    await nodes.click();
+    for (const name of names) {
+      await picker.selectOption({ label: name });
+      await requireWholeName(name);
+    }
+    const relationships = main.getByRole('region', { name: '节点与连线', exact: true });
+    assert.deepEqual(await relationships.getByRole('heading').allTextContents(),
+      ['start', alternate, primaryTask, alternateTask, 'done']);
+    const node = name => relationships.getByRole('region', { name, exact: true });
+    const next = node('start').getByRole('button', { name: primaryTask, exact: true });
+    assert.ok(await next.evaluate(button => {
+      const label = button.querySelector('span').getBoundingClientRect();
+      const arrow = button.querySelector('svg').getBoundingClientRect();
+      return arrow.left >= label.right - 1 && arrow.top < label.bottom && label.top < arrow.bottom;
+    }), 'The connector arrow stays beside its target');
+    await next.click();
+    await node(primaryTask).and(page.locator(':focus')).waitFor();
+    assert.ok(await node(primaryTask).getByRole('heading').evaluate(heading => {
+      const view = heading.closest('[data-workflow-canvas]').getBoundingClientRect();
+      const box = heading.getBoundingClientRect();
+      return box.top >= view.top && box.bottom <= view.bottom;
+    }));
+    await node(primaryTask).getByRole('button', { name: 'done', exact: true }).press('Enter');
+    await node('done').and(page.locator(':focus')).waitFor();
+    await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
+    await requireWholeName(names[1]);
+    for (const action of ['适应工作流', '查看所有工作流', '节点与连线']) {
+      assert.ok(await main.getByRole('button', { name: action, exact: true }).evaluate(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const bounds = button.getBoundingClientRect();
+        const text = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+        return text.length === 1 && text[0].left >= bounds.left && text[0].right <= bounds.right;
+      }), action);
+    }
+    const diagramActions = main.getByRole('button', { name: '显示工作流操作', exact: true });
+    const canvas = main.getByRole('region', { name: '工作流画布', exact: true });
+    const toolPosition = await diagramActions.boundingBox();
+    await main.getByRole('button', { name: '放大画布', exact: true }).click();
+    await canvas.focus();
+    await canvas.press('ArrowRight');
+    const artPosition = () => canvas.evaluate(node => [
+      node.getBoundingClientRect().toJSON(),
+      getComputedStyle(node.querySelector('[data-workflow-plane]')).transform,
+    ]);
+    const initial = await artPosition();
+    await diagramActions.click();
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await diagramActions.boundingBox(), toolPosition);
+    assert.deepEqual(await artPosition(), initial);
+    const edit = main.getByRole('button', { name: '编辑工作流', exact: true });
+    await edit.and(page.locator(':focus')).waitFor();
+    await edit.click();
+    const editor = page.getByRole('dialog', { name: '编辑工作流', exact: true });
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'true');
+    await page.keyboard.press('Escape');
+    await diagramActions.and(page.locator(':focus')).waitFor();
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(await artPosition(), initial);
+    await diagramActions.click();
+    await diagramActions.click();
+    assert.equal(await diagramActions.getAttribute('aria-expanded'), 'false');
+    await main.getByRole('button', { name: '节点与连线', exact: true }).click();
+    await requireWholeName(names[1]);
+    const actions = main.getByRole('button', { name: '工作流操作', exact: true });
+    if (width === 420) {
+      await actions.waitFor();
+      await main.getByRole('button', { name: '编辑工作流', exact: true }).waitFor({ state: 'hidden' });
+      const firstNode = main.locator('[data-workflow-selected] [data-semantic-key="workflow-relationship"]').first();
+      assert.ok((await firstNode.boundingBox()).y < 500, 'The node list begins in the first screen');
+    }
+    const openHistory = main.getByRole('button', { name: '运行记录', exact: true });
+    assert.ok(await openHistory.evaluate(button => {
+      const toolbar = button.closest('[data-workflow-actions]').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return rect.left >= toolbar.left - 1 && rect.right <= toolbar.right + 1 && button.contains(target);
+    }));
+    await openHistory.click();
+    const history = page.getByRole('dialog', { name: '运行记录', exact: true });
+    await history.waitFor();
+    await history.getByRole('button', { name: '关闭面板', exact: true }).click();
+    let selectionPosition;
+    const manage = main.locator('summary').filter({ hasText: /^任务图管理$/u });
+    const create = main.getByRole('button', { name: '创建工作流', exact: true });
+    if (width === 420) {
+      selectionPosition = await picker.boundingBox();
+      await create.waitFor({ state: 'hidden' });
+      await actions.click();
+      assert.deepEqual(await picker.boundingBox(), selectionPosition);
+      await create.waitFor({ state: 'hidden' });
+    }
+    for (const action of ['编辑工作流', '启动工作流', '归档工作流'])
+      await main.getByRole('button', { name: action, exact: true }).waitFor();
+    if (width === 420) {
+      await actions.click();
+      await manage.click();
+      assert.deepEqual(await picker.boundingBox(), selectionPosition);
+      await create.click();
+      const form = page.getByRole('dialog', { name: '创建工作流', exact: true });
+      await form.waitFor();
+      await page.keyboard.press('Escape');
+      await form.waitFor({ state: 'hidden' });
+      await manage.click();
+    }
+    await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
+  }
+});
+
+test('workflows identify an unconnected task before launch and in the completed result', async t => {
+  const { page } = await browserFixture(t);
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.getByRole('button', { name: '全局导航', exact: true }).click();
+  await page.getByRole('button', { name: '任务图', exact: true }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '创建工作流', exact: true }).click();
+  const create = page.getByRole('dialog', { name: '创建工作流', exact: true });
+  await create.getByRole('textbox', { name: '工作流名称', exact: true }).fill('核对展台工作流');
+  await create.getByRole('button', { name: '添加任务', exact: true }).click();
+  const added = create.getByRole('region', { name: '任务 3', exact: true });
+  const model = added.getByRole('combobox', { name: '模型', exact: true });
+  await model.selectOption({ label: await model.getByRole('option', { name: /interactive-fixture/ }).innerText() });
+  await added.getByRole('textbox', { name: '节点名称', exact: true }).fill('确认灯光');
+  const warning = create.getByText('这些任务没有连入任何入口：确认灯光。请在「连线」中接入执行路径。', { exact: true });
+  const submit = create.getByRole('button', { name: '创建工作流', exact: true });
+  await warning.waitFor();
+  assert.ok(await warning.evaluate(node => {
+    const actions = node.closest('[data-surface-role="dialog-actions"]');
+    const box = node.getBoundingClientRect();
+    const port = actions.getBoundingClientRect();
+    return box.top >= port.top && box.bottom <= Math.min(port.bottom, innerHeight) && node.scrollHeight <= node.clientHeight + 1;
+  }));
+  await submit.click({ trial: true });
+  await create.getByRole('button', { name: '去添加连线', exact: true }).click();
+  const addConnection = create.getByRole('button', { name: '添加连线', exact: true });
+  await addConnection.and(page.locator(':focus')).waitFor();
+  await addConnection.click({ trial: true });
+  await submit.click();
+  await create.waitFor({ state: 'hidden' });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await page.setViewportSize({ width: 1100, height: 680 });
+  await main.getByRole('button', { name: '启动工作流', exact: true }).click();
+  const launch = page.getByRole('dialog', { name: '启动工作流', exact: true });
+  await launch.getByRole('combobox', { name: '入口', exact: true }).selectOption('start');
+  await launch.getByText('从入口「start」启动会跳过：确认灯光。如要运行这些任务，请先补全连线。', { exact: true }).waitFor();
+  await launch.getByRole('textbox', { name: '消息', exact: true }).fill('走完当前已连接的路径。');
+  await launch.getByRole('button', { name: '启动工作流', exact: true }).click();
+  const result = page.getByRole('dialog', { name: /^实例 #\d+$/ });
+  await result.getByText('已完成 · 有任务未执行', { exact: true }).waitFor();
+  await result.getByText('以下任务未执行，从入口「start」不可到达：确认灯光。', { exact: true }).waitFor();
+  await result.getByText('start → finish', { exact: true }).first().waitFor();
+});
+
+test('restoring a workflow shows pending feedback and a named receipt in the archive', async t => {
+  const { page, command } = await browserFixture(t);
+  const name = '验收用恢复工作流';
+  const { workflow_id } = await command({ op: 'create_workflow', name,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'complete', source: 'start', target: 'finish' }] });
+  await command({ op: 'set_workflow_archived', workflow_id, archived: true });
+  await page.getByRole('button', { name: '任务图', exact: true }).click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: '已归档工作流', exact: true }).click();
+  const archive = page.getByRole('dialog', { name: '已归档工作流', exact: true });
+  const row = archive.getByRole('region', { name, exact: true });
+  const submitted = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  let requests = 0;
+  await page.route('**/api/browser/command', async route => {
+    const request = route.request().postDataJSON()?.command;
+    if (request?.op !== 'set_workflow_archived' || request.archived !== false) return route.continue();
+    requests++;
+    const response = await route.fetch();
+    submitted.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await row.getByRole('button', { name: '恢复工作流', exact: true }).click();
+  await submitted.promise;
+  const busy = row.getByRole('button', { name: '正在恢复…', exact: true });
+  await busy.waitFor();
+  assert.equal(await busy.isDisabled(), true);
+  await busy.press('Enter');
+  assert.equal(requests, 1);
+  release.resolve();
+  const receipt = archive.getByRole('status').filter({
+    hasText: `已恢复「${name}」。可在活动工作流中选择。`,
+  });
+  await receipt.and(page.locator(':focus')).waitFor();
+  await row.waitFor({ state: 'hidden' });
+  await archive.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await main.getByRole('combobox', { name: '定位工作流', exact: true }).selectOption({ label: name });
 });
 
 test('workflows can be authored and started in place from the browser', { timeout: 60000 }, async t => {
@@ -222,6 +557,14 @@ test('workflows can be authored and started in place from the browser', { timeou
   const panned = await transform();
   await page.mouse.wheel(0, -130);
   await until(async () => await transform() !== panned, 'The wheel zooms the shared canvas');
+  const zoomedAndPanned = await transform();
+  await main.getByRole('button', { name: '节点与连线', exact: true }).click();
+  await canvas.getByRole('region', { name: '节点与连线', exact: true }).waitFor();
+  await main.getByRole('button', { name: '返回工作流画布', exact: true }).click();
+  assert.equal(await transform(), zoomedAndPanned);
+  await main.getByRole('button', { name: '查看所有工作流', exact: true }).click();
+  await canvas.getByRole('button', { name: 'Browser workflow', exact: true }).click();
+  assert.equal(await transform(), zoomedAndPanned);
   await canvas.focus();
   await canvas.press('0');
 
@@ -397,7 +740,7 @@ test('workflows can be authored and started in place from the browser', { timeou
       await launchPanel.getByRole('button', { name: '取消', exact: true }).click();
     }
     if (width === 844) {
-      const tasks = page.getByRole('button', { name: 'Open Task list', exact: true });
+      const tasks = page.getByRole('button', { name: '打开对话列表', exact: true });
       await tasks.waitFor();
       const frame = await canvas.boundingBox();
       assert.ok(frame.width >= 550);
@@ -566,7 +909,7 @@ test('workflows can be authored and started in place from the browser', { timeou
   await receipt.click();
   assert.ok(Math.abs(await receipt.evaluate(el => el.getBoundingClientRect().top) - receiptTop) <= 1);
   assert.equal(await firstRun.getByText(first, { exact: true }).innerText(), first);
-  await firstRun.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await firstRun.getByRole('button', { name: '关闭面板', exact: true }).click();
   assert.equal(await graph.getByRole('button', { name: /^实例 #/ }).count(), 0);
   const workflow_id = (await command({ op: 'list_workflows' })).definitions.find(entry => entry.name === 'Browser workflow').workflow_id;
   const later = 'Second run with a different input';
@@ -579,7 +922,7 @@ test('workflows can be authored and started in place from the browser', { timeou
   const laterRow = history.getByRole('button', { name: /^实例 #\d+ · 已完成$/ }).filter({ hasText: later });
   await laterRow.click();
   await page.getByRole('dialog', { name: /^实例 #\d+$/ })
-    .getByRole('button', { name: 'Close panel', exact: true }).click();
+    .getByRole('button', { name: '关闭面板', exact: true }).click();
   const row = history.getByRole('button', { name: /^实例 #\d+ · 已完成$/ }).filter({ hasText: first.replace('\n', ' ') });
   assert.match(await row.locator('time').getAttribute('datetime'), /^\d{4}-\d{2}-\d{2}T/);
   await row.getByText(first, { exact: true }).waitFor();
@@ -588,8 +931,8 @@ test('workflows can be authored and started in place from the browser', { timeou
   await row.getByText('入口 · start', { exact: true }).click();
   await receipt.click();
   assert.equal(await firstRun.getByText(first, { exact: true }).innerText(), first);
-  await firstRun.getByRole('button', { name: 'Close panel', exact: true }).click();
-  await history.getByRole('button', { name: 'Close panel', exact: true }).click();
+  await firstRun.getByRole('button', { name: '关闭面板', exact: true }).click();
+  await history.getByRole('button', { name: '关闭面板', exact: true }).click();
   assert.equal(await transform(), beforeHistory);
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -621,13 +964,23 @@ test('workflows can be authored and started in place from the browser', { timeou
   assert.equal(await save.isEnabled(), false);
   const longExit = 'finish-renamed-with-a-long-label-that-wraps-across-several-lines-even-on-a-tablet-screen';
   await exitName.fill(longExit);
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
   await editor.getByRole('button', { name: '添加任务', exact: true }).click();
   const node = editor.getByRole('region', { name: '任务 3', exact: true });
   const model = node.getByRole('combobox', { name: '模型', exact: true });
   await node.getByText('请选择用于创建对话的模型。', { exact: true }).waitFor();
+  await model.and(page.locator(':focus')).waitFor();
+  assert.ok(await model.evaluate(select => {
+    const port = select.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+    const box = select.getBoundingClientRect();
+    return box.top >= port.top - 1 && box.bottom <= port.bottom + 1;
+  }), 'Adding a task reveals the model selector before asking the user to choose one');
   assert.equal(await save.isEnabled(), false);
   const modelLabel = await model.getByRole('option', { name: /interactive-fixture/ }).innerText();
   await model.selectOption({ label: modelLabel });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   assert.equal(await editor.getByRole('region', { name: '连线 1', exact: true })
     .getByRole('combobox', { name: '来源节点' }).getByRole('option', { name: longExit }).count(), 0);
   await editor.getByRole('region', { name: '连线 1', exact: true })

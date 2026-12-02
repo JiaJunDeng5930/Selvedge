@@ -10,12 +10,12 @@ From Selvedge.Browser.Session Require Import Input ObjectActions.
 From Selvedge.Browser Require Import AuditReading Documents.
 From Selvedge.Interaction.Experience Require Model Observation Read HistoryObservation Activity.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Browser.Session Require State Observation Navigation Services.
+From Selvedge.Browser.Session Require State Observation Navigation Services Authoring Speech.
 Module SessionNavigation := Selvedge.Browser.Session.Navigation.
 From Selvedge.Interaction.Submission Require Fields.
 From Selvedge.Browser.Scene Require Import Surface Model Construction.
 From Selvedge.Browser.Presentation Require Import Projection Editors Navigation Collections.
-From Selvedge.Browser.Presentation Require Roles Information Composition WorkspaceDetails.
+From Selvedge.Browser.Presentation Require Roles Information Composition WorkspaceDetails ServiceControls.
 From Selvedge.Browser.Session Require Import EditorContext.
 Import ListNotations.
 Open Scope string_scope.
@@ -60,13 +60,22 @@ Definition creating_conversation_page parent (message:Draft.text) received : lis
         [Node(part pending "message-text")"message-text" "" Roles.Content (ReadOnly text)[]]])++
       [information pending "pending-first-reply" Information.Status (Editors.message_submission_status received)])]]].
 Definition approval_availability value:=match ObjectActions.action_status value with
-|ObjectActions.Available=>Available|ObjectActions.InFlight=>Busy "This action is pending"
+|ObjectActions.Available=>Available|ObjectActions.InFlight=>Busy "正在提交这条请求的处理决定。"
 |ObjectActions.Unavailable reason=>Unavailable reason end.
 Definition approval_argument_label name := match name with
-| "command" => "Command" | "justification" => "Reason" | other => other end.
+ | "command" => "命令" | "justification" => "申请理由" | other => other end.
+Definition approval_argument {A} parent name value : node A :=
+ let text := match value with JString text=>text|_=>TextJson.render_json value end in
+ let label := approval_argument_label name in
+ let field := "argument/"++name in
+ if String.eqb name "command" then
+   let key := part parent field in
+   region parent field label Roles.Content
+     [information key "label" Information.FieldLabel label;
+      Node (part key "command-source") "approval-command-source" "" Roles.Content (Fact text) []]
+ else read_only parent field label text.
 Definition approval_arguments {A} parent operation:list(node A):=match Read.operation_arguments operation with
-|Some(JObject arguments)=>map(fun '(name,value)=>read_only parent("argument/"++name)(approval_argument_label name)
- (match value with JString value=>value|_=>TextJson.render_json value end))arguments
+|Some(JObject arguments)=>map(fun '(name,value)=>approval_argument parent name value)arguments
 |Some value=>[read_only parent "arguments" "Arguments"(TextJson.render_json value)]|None=>[]end.
 Definition operation_cancel_control s task parent id :=
  match ObjectActions.cancellation_action s task id with
@@ -78,28 +87,42 @@ Definition approval_node s task parent operation :=
  let id:=Read.operation_id operation in
  let key:=part parent("approval/"++show_natural id)in
  let human:=Read.operation_human operation in
- let status:=if human then"Approval required"else"Automatic review"in
+ let pending:=State.pending_operation_decision task id s in
+ let status:=match pending with
+ |Some entry=>match State.outcome_unknown entry with
+   |Some _=>"审批结果待确认"
+   |None=>"正在提交审批决定…"
+   end
+ |None=>if human then"需要审批"else"自动审批中"
+ end in
+ let status_node:=information key "approval-status" Information.Status status in
+ let '(command,other_arguments):=partition
+   (fun argument=>String.eqb (semantic_key argument) "argument/command")
+   (approval_arguments key operation) in
  let decisions:=if human then flat_map(fun allow=>match ObjectActions.approval_action s task id allow with
     |Some action=>match ObjectActions.command action with
      |Some command=>[declared key(if allow then Roles.PrimaryButton else Roles.Button)
        (Control(ObjectActions.action_key action)(ObjectActions.action_label action)Secondary(Input.Command command)(approval_availability action))]
      |None=>[]end|None=>[]end)[false;true] else [] in
  Node key "approval" status Roles.Approval Region
-  ([region key "approval-heading" "" Roles.Section
-     [group_title key(Read.operation_tool operation);information key "approval-status" Information.Description status];
-    region key "approval-details" "" Roles.Section
-     (approval_arguments key operation ++
+  [region key "approval-heading" "" Roles.Section
+     [group_title key(Read.operation_tool operation);status_node];
+    region key "approval-details" "待执行内容" Roles.ApprovalQueue
+     (command ++
       (match Read.operation_environment operation with
-       |Some environment=>[read_only key "workspace-machine" "Workspace machine" environment]|None=>[]end) ++
+       |Some environment=>[read_only key "workspace-machine" "执行机器" environment]|None=>[]end) ++
       (match Read.operation_directory operation with
-       |Some directory=>[read_only key "directory" "Default working directory" directory]|None=>[]end) ++
-      if human then [] else [read_only key "reviewer" "Reviewer model"
-       (value_or "Reviewer observation unavailable"(Read.operation_reviewer operation))])]
-   ++ [region key "approval-actions" "Approval decision" Roles.Toolbar
-       (decisions++operation_cancel_control s task key id)])%list.
+       |Some directory=>[read_only key "directory" "工作目录" directory]|None=>[]end) ++
+      other_arguments ++
+      if human then [] else [read_only key "reviewer" "审批模型"
+       (value_or "审批模型暂不可用"(Read.operation_reviewer operation))]);
+    region key "approval-actions" "审批决定" Roles.Toolbar
+       (decisions++operation_cancel_control s task key id)].
 Definition approvals s task parent operations :=
- match Read.pending_approvals operations with []=>[]|pending=>[page_region parent Composition.ApprovalDecisions Composition.DockPosition
-  [region parent "approval-queue" "Approvals"Roles.ApprovalQueue(map(approval_node s task parent)pending)]]end.
+ match Read.pending_approvals operations with []=>[]|first::rest=>
+  [page_region parent Composition.ApprovalDecisions Composition.DockPosition
+   [Node (part parent("approval-queue/"++show_natural(Read.operation_id first))) "approval-queue" "待审批请求"
+     Roles.ApprovalQueue Region (map(approval_node s task parent)(first::rest))]]end.
 Definition reader_disclosures task s :=State.disclosures(SessionNavigation.reader_for s task).
 Definition reading_actions := AuditReading.ReadingActions Input.SetDisclosure Input.Interactive Input.RetainedOutput.
 Definition worktree_feedback {A} snapshot task parent:list(node A):=match Read.task_workspace task snapshot with
@@ -123,7 +146,7 @@ Definition worktree_details snapshot s task parent:=match Read.task_workspace ta
     |Some command=>[declared parent Roles.Button(Control(ObjectActions.action_key action)(ObjectActions.action_label action)Secondary(Input.Command command)(approval_availability action))]
    |None=>[]end|None=>[]end)))end.
 Definition show_side_control parent task : node Input.input :=
- declared parent Roles.Button(secondary "side/show" "Open side conversation"
+ declared parent Roles.Button(secondary "side/show" "打开侧对话"
    (Input.ShowSide task(part parent "side/show"))).
 Definition task_side_controls snapshot s task parent:=match ObjectActions.return_action snapshot s task with
 |None=>match Read.side_children snapshot task with
@@ -163,28 +186,72 @@ Definition task_run_controls snapshot s (task:Read.task) parent :=
  let status:=Read.task_status task in
  let working:=Read.task_working task && negb(String.eqb status "archived") in
  let paused:=String.eqb status "frozen" in
- ((if String.eqb status "active" then []
-   else[information parent "run-status" Information.Status(Read.task_caption task)])++
+ let owner:=Message(Read.task_id task) in
+ let submitting:=negb(String.eqb status "active") &&
+   Authoring.has_draft_submission owner (fun _=>true) s in
+ ((if submitting then [information parent "run-status" Information.Status
+   (Editors.message_submission_status (Authoring.received_draft_submission owner s))]
+  else match status with
+   |"active"=>[]
+   |"frozen"=>[information parent "run-status" Information.Status "已暂停"]
+   |"stopped"=>[information parent "run-status" Information.Status "已停止"]
+   |"archived"=>[information parent "run-status" Information.Status "已归档"]
+   |_=>[information parent "run-status" Information.Status(Read.task_caption task)] end)++
  (if paused then run_control snapshot s task parent "unfreeze" else [])++
  (if working then run_control snapshot s task parent "interrupt" else []))%list.
 Definition task_details_controls s task parent (hidden : bool) :=
  if hidden then [] else [task_details_control s task parent].
-Definition task_actions_with_details snapshot s task parent hide_details :=
+Definition archive_restore_control snapshot s task parent :=
+ match Read.archive_restore snapshot (task_id task) with
+ | Some "available" => run_control snapshot s task parent "restore_task"
+ | Some "settling" => [information parent "archive-restore-status" Information.Status
+     "正在结束执行。完成后可以恢复会话。"]
+ | Some "workspace_unavailable" => [information parent "archive-restore-status" Information.Status
+     "原工作环境暂不可用。可以在这里阅读历史记录。"]
+ | _ => []
+ end.
+Definition archived_settings_action parent label :=
+ declared parent Roles.Button (secondary "open-archived-settings" label
+  (Input.ServiceInput (Services.OpenArchivedSettings (part parent "open-archived-settings")))).
+Definition task_actions_with_details snapshot s task parent hide_details (has_return:bool) :=
  let id:=task_id task in
  page_region parent Composition.TaskActions Composition.HeadingPosition
   (task_run_controls snapshot s task parent++
-   task_details_controls s id parent hide_details++[Collections.more parent(TaskActions id)]++
+   task_details_controls s id parent hide_details++
+   (if task_archived task then
+     archive_restore_control snapshot s task parent ++
+     (if has_return then [] else [archived_settings_action parent "返回已归档会话"])
+    else [Collections.more parent(TaskActions id)])++
    task_side_controls snapshot s id parent).
-Definition task_has_composer s task :=negb(String.eqb(task_status task)"archived")||
- match Draft.find_draft(Message(task_id task))(State.drafts(State.authoring_state s))with Some _=>true|None=>false end.
+Definition task_has_composer s task :=negb(task_archived task)||
+ match option_map Draft.contents (Draft.find_draft(Message(task_id task))(State.drafts(State.authoring_state s))) with
+ |Some (Draft.MessageBody _ message _)=>
+   negb (String.eqb (Draft.text_value message) "") ||
+   match Draft.text_images message with []=>false|_=>true end
+ |_=>false end.
 Definition task_composer_mounted snapshot s view :=
  match find_task (NavigationIdentity.task_view_task view) snapshot with
  |Some task=>task_has_composer s task
  |None=>false end.
+Definition approval_composer_receipt s parent task : list (node Input.input) :=
+ let state:=State.authoring_state s in
+ let submitting:=existsb(fun request=>match State.operation_decision_target(State.accepted_command request)with
+  |Some(owner,_)=>N.eqb owner task|None=>false end)(State.awaiting state)in
+ if submitting then [] else match State.last_approval state with
+ |Some receipt=>if N.eqb task(State.approval_task receipt) &&
+      N.eqb (State.reader_generation(SessionNavigation.reader_for s task))(State.approval_visit receipt) then
+    let key:=part parent "approval-receipt" in
+    [region parent "approval-receipt" "" Roles.Section
+      [information key "approval-outcome" Information.Status
+        (if State.approval_allowed receipt then "审批已批准。" else "审批已拒绝。");
+       declared key Roles.Button (secondary "review" "查看处理记录"(Input.FollowLatest task))]]
+   else []
+ |None=>[]end.
 Definition task_composer snapshot s view parent task :=
  let owner:=Message(task_id task)in
  if task_has_composer s task then match Editors.composer_view snapshot s owner(NavigationIdentity.task_view_key view(editor_key owner))with
- |Some composer=>Some(page_region parent Composition.ComposerInput Composition.DockPosition[composer])
+ |Some composer=>Some(page_region parent Composition.ComposerInput Composition.DockPosition
+   (approval_composer_receipt s parent (task_id task)++[composer]))
  |None=>None end else None.
 Definition conversation_composer snapshot s view parent :=
  bind(find_task(NavigationIdentity.task_view_task view)snapshot)(task_composer snapshot s view parent).
@@ -196,27 +263,86 @@ Definition fork_history_control view :=
   [declared parent Roles.Button(Control key (ObjectActions.action_label action) Secondary
     (Input.OpenEditor owner(part parent key))(approval_availability action))]
  |_=>[]end.
-Definition search_return_controls s view parent :=
- match view,State.search_return(SessionNavigation.search_state s)with
- |PrimaryTask _,Some _=>[declared parent Roles.Button
+Definition conversation_return_controls s view parent :=
+ match view with
+ |SideTask _=>[]
+ |PrimaryTask _=>match State.search_return(SessionNavigation.search_state s),
+    option_map State.collection_route (State.collection_return(State.navigation_state s)) with
+  |Some _,_=>[declared parent Roles.Button
       (secondary "return-to-search" "返回搜索结果" Input.ReturnToHistorySearch)]
- |_,_=>[]end.
-Definition task_title_region snapshot task parent : node Input.input :=
+  |None,Some(ProjectHome _)=>[declared parent Roles.Button
+      (secondary "return-to-collection" "返回项目" Input.ReturnToCollection)]
+  |None,Some Board=>[declared parent Roles.Button
+      (secondary "return-to-collection" "返回看板" Input.ReturnToCollection)]
+  |_,_=>[]end end.
+Definition task_title_region snapshot s task parent : node Input.input :=
  page_region parent Composition.ConversationTitle Composition.HeadingPosition
-   (title parent(task_title task)::worktree_feedback snapshot(task_id task)parent).
+   (title parent(visible_task_title s task)::worktree_feedback snapshot(task_id task)parent).
 Definition task_header snapshot s view parent task hide_details :=
+ let returns:=conversation_return_controls s view parent in
+ let has_return:=match returns with []=>false|_=>true end in
  page_region parent Composition.ConversationHeader Composition.HeadingPosition
-   (search_return_controls s view parent ++
-    [task_title_region snapshot task parent;task_actions_with_details snapshot s task parent hide_details]).
+   (returns ++
+    (if has_return && task_archived task then [archived_settings_action parent "查看全局归档"] else []) ++
+    [task_title_region snapshot s task parent;
+     task_actions_with_details snapshot s task parent hide_details has_return]).
+Definition voice_activity s parent (view : NavigationIdentity.task_view) : node Input.input :=
+ let speech:=State.speech_state s in
+ let task:=NavigationIdentity.task_view_task view in
+ let status message:=[information parent "voice-completion" Information.Status message] in
+ let contents:=match Speech.current speech with
+ |Speech.ConnectingVoice _ owner=>if N.eqb owner task then
+    status "正在连接语音…" else []
+ |Speech.Voice _ owner mic speaker phase=>if N.eqb owner task then
+    let key:=part parent "voice-call-controls" in
+    [region parent "voice-call-controls" "语音控制" Roles.Toolbar
+      (information key "voice-call-phase" Information.Status (ServiceControls.active_voice_label phase mic speaker) ::
+       ServiceControls.voice_actions key mic speaker)] else []
+ |Speech.EndingVoice _ owner=>if N.eqb owner task then
+    [information parent "voice-saving" Information.Status "语音对话已结束，正在将收到的转写写入对话…"] else []
+ |Speech.VoiceFinished owner saved=>if N.eqb owner task then
+    match saved with
+    |Some N0=>status "语音对话已结束。本次没有可保存的转写。"
+    |Some count=>status ("语音对话已结束。已保存 "++show_natural count++" 段转写，可在对话中查看。")
+    |None=>status "语音对话已结束。无法确认转写是否保存。" end
+    else []
+ |_=>[]end in
+ Node (NavigationIdentity.task_view_key view "voice-activity") "voice-activity" "" Roles.Content Region contents.
+Definition voice_reading s parent task : list (node Input.input) :=
+ let speech:=State.speech_state s in
+ let captured:=Speech.live_text speech in
+ if String.eqb captured "" then [] else
+ match Speech.current speech with
+ |Speech.Voice _ owner _ _ _=>if N.eqb owner task then [read_only parent "voice-live" "实时转写" captured] else []
+ |Speech.EndingVoice _ owner=>if N.eqb owner task then [read_only parent "voice-live" "待保存的转写" captured] else []
+ |Speech.VoiceFinished owner None=>if N.eqb owner task then
+    [read_only parent "voice-unconfirmed-text" "最后收到的转写" captured;
+     declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))] else []
+ |_=>[]end.
 Definition timeline_tail snapshot s view parent task has_history :=
- let reply:=AuditReading.task_reading_tail reading_actions (document_context snapshot s)
+ let context:=document_context snapshot s in
+ let reply:=AuditReading.task_reading_tail reading_actions context
    (State.document_retention s) (State.interactive_state s) view in
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
- let contents:=List.app reply fork in
- let contents:=match has_history,contents with false,[]=>
-   [information parent "conversation-empty" Information.Description "Messages and task activity will appear here."]
-  |_,_=>contents end in
+ let contents:=(reply ++ voice_reading s parent (task_id task) ++ fork)%list in
+ let status:=if String.eqb (Read.task_status task) "frozen" then
+   [information parent "reply-paused" Information.Status "对话已暂停。恢复后可继续处理。"]
+ else let id:=task_id task in
+ match AuditReading.task_reply context id with
+ |AuditReading.AwaitingReply=>
+   if Read.task_working task && negb(Read.task_awaiting_human task) &&
+      (Observe.delivery_responding (Observe.delivery_task snapshot (Message id)) ||
+       (negb(AuditReading.waiting_for_input id snapshot) &&
+        String.eqb (text "role" (List.last (AuditReading.task_messages context id) JNull)) "user")) then
+     [information parent "reply-waiting" Information.Status "消息已发送，正在等待回复…";
+      information parent "reply-waiting-help" Information.Description
+        "模型还未返回内容。若等待较久，可以停止当前执行，已发送的消息会保留。"]
+   else []
+ |_=>[]end in
+ let contents:=match has_history || same_id (active_voice_task s) (Some (task_id task)),contents with false,[]=>
+   [information parent "conversation-empty" Information.Description "消息和任务进展会显示在这里。"]
+  |_,_=>List.app contents status end in
  Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region contents.
 Definition task_timeline_tail snapshot s view parent task :=
  timeline_tail snapshot s view parent task
@@ -224,7 +350,7 @@ Definition task_timeline_tail snapshot s view parent task :=
 Definition task_latest_action s task parent : list (node Input.input) :=
  if SessionNavigation.return_latest s task then
  [page_region parent Composition.LatestAction Composition.BodyPosition
-   [declared parent Roles.Button(secondary "latest" "Return to latest"(Input.FollowLatest task))]]
+   [declared parent Roles.Button(secondary "latest" "返回最新消息"(Input.FollowLatest task))]]
  else [].
 Definition task_timeline snapshot s view parent task :=
  let id:=task_id task in
@@ -237,7 +363,8 @@ Definition task_timeline snapshot s view parent task :=
  let has_history:=match history with []=>false|_=>true end in
  let tail:=timeline_tail snapshot s view parent task has_history in
  page_region parent Composition.TimelineContent Composition.BodyPosition
-   ([task_discarded_notice s id parent;
+   ([voice_activity s parent view;
+     task_discarded_notice s id parent;
      Node(NavigationIdentity.task_view_key view "timeline")"timeline" "Conversation"Roles.Timeline
       (ReadingTimeline view(State.reader_generation(SessionNavigation.reader_for s id)))(List.app history [tail]);
      information parent "reading-initial-status" Information.Status "正在加载对话…"] ++
@@ -255,7 +382,7 @@ Definition conversation_page_with_details snapshot s view parent hide_details :=
    [region parent "conversation-unavailable" "" Roles.Section
      ([title parent "Conversation unavailable";
       information parent "conversation-unavailable-message" Information.Description "This task no longer exists."]++
-       search_return_controls s view parent)]]
+       conversation_return_controls s view parent)]]
  |Some task=>[Node(part parent "conversation")"conversation" ""Roles.Section(PageContext(Some view))
   (task_contents snapshot s view parent task hide_details)]end.
 Definition conversation_page snapshot s view parent := conversation_page_with_details snapshot s view parent false.
@@ -327,6 +454,7 @@ Definition history_page snapshot s parent :=
  let results_parent:=match page with None=>parent|Some result=>
    part parent("search-page/"++show_natural(State.search_page_ticket result))end in
  let pending:=State.pending_search s in
+ let reconnect:=Editors.reconnect_notice s parent "history-reconnect" in
  let availability input:=if pending then Busy "" else
    domain_availability(Selvedge.Browser.Session.Authoring.input_availability snapshot s input)in
  let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch 0))in
@@ -335,13 +463,24 @@ Definition history_page snapshot s parent :=
  [browse_heading parent
    (page_region parent Composition.CollectionTitle Composition.HeadingPosition[title parent "搜索对话"]) [];
   page_region parent Composition.CollectionActions Composition.HeadingPosition
-   [Node(part parent "history/query")"history-query" "标题或消息关键词"Roles.Field
+   ([Node(part parent "history/query")"history-query" "标题或消息关键词"Roles.Field
      (HistorySearchQuery(State.keyword search)(fun value=>option_map Input.WriteHistoryQuery(as_string value))submit)[];
     history_scope true(State.project_filter search)project_choices parent;
     history_scope false(State.work_filter search)work_choices parent;
-    declared parent Roles.PrimaryButton submit];
+    declared parent Roles.PrimaryButton submit]++reconnect);
+  region parent "history-query-summary" "" Roles.Section
+   (if State.search_editing search then [] else
+    match option_map (fun result=>HistoryObservation.search_result(State.search_reply result)) page with
+    |Some(inr result)=>match HistoryObservation.hits result with
+      |[]=>[]
+      |_=>[information parent "history-query-keyword" Information.Description
+         ("关键词 · "++State.keyword search);
+        declared parent Roles.Button(secondary "history-query-edit" "修改搜索条件"
+          (Input.FocusHistoryQuery(part parent "history/query")))] end
+    |_=>[]
+    end);
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
-   (if pending then [] else
+   (if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
     match page with
    |None=>[]
    |Some result=>match HistoryObservation.search_result(State.search_reply result)with
@@ -361,8 +500,9 @@ Definition history_page snapshot s parent :=
           (secondary "history/previous" "上一页"(Input.SubmitHistorySearch(N.sub after 20))))])++
       match HistoryObservation.next_after result with
       |Some next=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch next)))]|None=>[]end)%list
-    |inl reason=>[information parent "search-error" Information.Status
-       ("未能完成搜索，请重试。 "++reason)]end end)].
+    |inl _=>match reconnect with
+     |[]=>[information parent "search-error" Information.Status "未能完成搜索，请重试。"]
+     |_=>[]end end end)].
 Definition shared_page snapshot s work parent :=
  match find_work work snapshot with
  |None=>missing parent "This Work no longer exists"

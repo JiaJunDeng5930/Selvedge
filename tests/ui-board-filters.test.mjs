@@ -17,6 +17,235 @@ async function assertConversationActivity(card, caption) {
   assert.ok(statusId && (await action.getAttribute('aria-describedby'))?.split(/\s+/).includes(statusId));
 }
 
+test('the large-type touch board shows the full query and opens views and filters', async t => {
+  const { browser, running, command } = await browserFixture(t);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch: true, isMobile: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const query = '发布前检查';
+  const title = `${query}清单`;
+  await command({ op: 'create_card', title, task_id, priority: 'urgent' });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  await board.getByRole('heading', { name: '卡片看板', exact: true }).waitFor();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const views = board.getByRole('combobox', { name: '看板视图', exact: true });
+  const filters = board.getByRole('button', { name: '筛选卡片', exact: true });
+  const stages = board.getByRole('combobox', { name: '跳到状态列', exact: true });
+  await views.waitFor();
+  await filters.getByText('筛选', { exact: true }).waitFor();
+  const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  const linked = board.getByRole('article', { name: title, exact: true }).getByRole('button', { name: '打开对话', exact: true });
+  for (const width of [420, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    const [searchBox, viewBox, filterBox, stageBox, cardAction] = await Promise.all([
+      search.boundingBox(), views.boundingBox(), filters.boundingBox(), stages.boundingBox(), linked.boundingBox(),
+    ]);
+    assert.ok(Math.abs(searchBox.y - filterBox.y) < Math.max(searchBox.height, filterBox.height));
+    assert.ok(Math.abs(viewBox.y - stageBox.y) < Math.max(viewBox.height, stageBox.height));
+    if (width === 420) assert.ok(viewBox.y >= searchBox.y + searchBox.height);
+    else assert.ok(Math.abs(viewBox.y - searchBox.y) < Math.max(viewBox.height, searchBox.height));
+    assert.ok(cardAction.y + cardAction.height <= 718, `The linked conversation action is visible at ${width}px`);
+  }
+  await page.setViewportSize({ width: 420, height: 720 });
+  await search.fill(query);
+  await linked.click();
+  await page.getByRole('button', { name: '返回看板', exact: true }).click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), query);
+  assert.ok(await search.evaluate(input => {
+    const style = getComputedStyle(input);
+    const canvas = document.createElement('canvas').getContext('2d');
+    canvas.font = style.font;
+    const usable = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return input.scrollLeft === 0 && canvas.measureText(input.value).width + parseFloat(style.fontSize) <= usable;
+  }), 'The full query and its clear affordance fit after returning from the linked conversation');
+  assert.equal(await filters.evaluate(button => {
+    const box = button.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === button;
+  }), true);
+  await search.fill('');
+  await views.selectOption('working');
+  await board.getByText('没有正在执行的卡片', { exact: true }).waitFor();
+  const dialog = page.getByRole('dialog', { name: '筛选卡片', exact: true });
+  const options = dialog.getByRole('region', { name: '状态', exact: true }).getByRole('checkbox');
+  for (const [width, height, scale] of [[420, 720, 200], [667, 375, 100]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), scale);
+    await filters.click();
+    await options.first().waitFor();
+    if (width === 420) assert.equal(await options.evaluateAll(choices => new Set(
+      choices.map(choice => Math.round(choice.getBoundingClientRect().top))).size), 3);
+    assert.ok(await options.evaluateAll(choices => choices.every(choice =>
+      choice.getAttribute('aria-checked') === 'false' &&
+      getComputedStyle(choice).backgroundColor === 'rgba(0, 0, 0, 0)')));
+    const inProgress = dialog.getByRole('checkbox', { name: '进行中', exact: true });
+    await inProgress.tap();
+    await inProgress.and(page.locator('[aria-checked="true"]')).locator('[data-choice-mark] svg').waitFor();
+    await page.keyboard.press('Escape');
+    await board.getByText('状态 · 进行中', { exact: true }).waitFor();
+    await board.getByRole('button', { name: '清除高级筛选', exact: true }).tap();
+  }
+});
+
+test('a short landscape board leaves room for a complete card and its actions on first view', async t => {
+  const { page, command } = await browserFixture(t);
+  const title = '发布之前核对所有交付卡片';
+  await command({ op: 'create_card', title, description: '查看剩余条件后打开对话。', priority: 'high' });
+  await command({ op: 'create_card', title: '备份完成本次交接操作', status: 'todo' });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  const card = board.getByRole('article', { name: title, exact: true });
+  await card.waitFor();
+  for (const [width, height] of [[667, 375], [844, 390], [760, 420]]) {
+    await page.setViewportSize({ width, height });
+    const bounds = await card.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= height + 1,
+      `The first card fits without scrolling at ${width}×${height}`);
+    assert.ok(await board.getByRole('button', { name: '筛选卡片', exact: true }).evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return button.contains(hit);
+    }));
+  }
+});
+
+test('the board explains an empty advanced filter and clearing it preserves the search', async t => {
+  const { page, command } = await browserFixture(t);
+  const title = 'Repair the launch notes';
+  await command({ op: 'create_card', title });
+  await command({ op: 'create_card', title: 'Another maintenance card' });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const board = page.getByRole('main');
+  const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  await search.fill('launch');
+  await board.getByRole('button', { name: '筛选卡片', exact: true }).click();
+  const filters = page.getByRole('dialog', { name: '筛选卡片', exact: true });
+  for (const condition of ['紧急', '最近 24 小时']) {
+    const choice = filters.getByRole('checkbox', { name: condition, exact: true });
+    await choice.click();
+    await choice.and(page.locator('[aria-checked="true"]')).waitFor();
+  }
+  await page.keyboard.press('Escape');
+  await filters.waitFor({ state: 'hidden' });
+  const applied = board.getByRole('region', { name: '当前高级筛选', exact: true });
+  await applied.getByText('优先级 · 紧急', { exact: true }).waitFor();
+  await applied.getByText('更新时间 · 最近 24 小时', { exact: true }).waitFor();
+  await board.getByText('没有卡片符合当前筛选。', { exact: true }).waitFor();
+  await board.getByRole('button', { name: '清除高级筛选', exact: true }).click();
+  await board.getByRole('article', { name: title, exact: true }).waitFor();
+  assert.equal(await search.inputValue(), 'launch');
+  assert.equal(await board.getByRole('article', { name: 'Another maintenance card', exact: true }).count(), 0);
+  assert.equal(await board.getByRole('button', { name: '清除高级筛选', exact: true }).count(), 0);
+});
+
+test('identically named project filters select different cards and stay distinguishable on the board', async t => {
+  const { page, command } = await browserFixture(t);
+  const name = '站台交接';
+  const { project_id: active } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  const { project_id: archived } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  await command({ op: 'create_card', title: '当前交接清单', project: String(active) });
+  await command({ op: 'create_card', title: '历史交接清单', project: String(archived) });
+  await command({ op: 'set_project_archived', project_id: archived, archived: true });
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 667, height: 375 });
+  const board = page.getByRole('main');
+  const open = board.getByRole('button', { name: '筛选卡片', exact: true });
+  const filters = page.getByRole('dialog', { name: '筛选卡片', exact: true });
+  const choices = [
+    [name + ' · #' + active, '当前交接清单', '历史交接清单'],
+    [name + ' · #' + archived + ' · 已归档', '历史交接清单', '当前交接清单'],
+  ];
+  for (const [label, expected, excluded] of choices) {
+    await open.click();
+    const choice = filters.getByRole('checkbox', { name: label, exact: true });
+    await choice.click();
+    await choice.and(page.locator('[aria-checked="true"]')).waitFor();
+    await page.keyboard.press('Escape');
+    await filters.waitFor({ state: 'hidden' });
+    await board.getByText('项目 · ' + label, { exact: true }).waitFor();
+    await board.getByRole('article', { name: expected, exact: true }).waitFor();
+    assert.equal(await board.getByRole('article', { name: excluded, exact: true }).count(), 0);
+    await board.getByRole('button', { name: '清除高级筛选', exact: true }).click();
+  }
+});
+
+test('the new-card destination remains visible before submission in large type', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.getByRole('main').getByRole('button', { name: '新建卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  await editor.getByRole('textbox', { name: '标题', exact: true }).fill('核对发布记录');
+  await editor.getByRole('textbox', { name: '描述', exact: true }).fill('检查剩余条件后补一条说明。');
+  const project = editor.getByRole('combobox', { name: '所属项目', exact: true });
+  assert.equal(await project.locator('option:checked').textContent(), '不关联项目');
+  for (const field of ['状态', '所属项目']) {
+    assert.ok(await editor.getByRole('combobox', { name: field, exact: true }).evaluate(input => {
+      const rect = input.getBoundingClientRect();
+      const body = input.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return rect.top >= body.top - 1 && rect.bottom <= body.bottom + 1 && input.contains(hit);
+    }), field);
+  }
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.waitForFunction(() => {
+    const body = document.querySelector('dialog[open] [data-semantic-key="card-option-pair"]');
+    const [stage, project] = body?.querySelectorAll('select') ?? [];
+    const attachments = document.querySelector('dialog[open] [data-semantic-key="card-content"] [data-file-picker]');
+    if (!stage || !project || !attachments) return false;
+    const stageBox = stage.getBoundingClientRect();
+    const projectBox = project.getBoundingClientRect();
+    const bodyBox = body.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
+    const attachmentBox = attachments.getBoundingClientRect();
+    return Math.abs(stageBox.y - projectBox.y) < 1 && projectBox.left > stageBox.left &&
+      attachmentBox.top >= bodyBox.top && attachmentBox.bottom <= bodyBox.bottom;
+  });
+  await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+});
+
+test('continuous capture confirms each created card inside the open editor', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const board = page.getByRole('main');
+  const open = board.getByRole('button', { name: '新建卡片', exact: true });
+  const editor = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  const title = editor.getByRole('textbox', { name: '标题', exact: true });
+  const stage = editor.getByRole('combobox', { name: '状态', exact: true });
+  const continuous = editor.getByRole('checkbox', { name: '创建后继续添加', exact: true });
+  const feedback = editor.locator('[data-semantic-key="card-capture-receipt"]');
+  await open.click();
+  const cancel = editor.getByRole('button', { name: '取消', exact: true });
+  const create = editor.getByRole('button', { name: '创建卡片', exact: true });
+  const [optionBox, cancelBox, createBox] = await Promise.all([
+    continuous.boundingBox(), cancel.boundingBox(), create.boundingBox(),
+  ]);
+  assert.ok(optionBox.y + optionBox.height <= cancelBox.y && Math.abs(cancelBox.y - createBox.y) <= 2,
+    'Cancel and Create share an action row below the continuous-capture option');
+  await stage.selectOption('todo');
+  await continuous.check();
+  for (const name of ['Review the release draft', 'Collect the remaining replies']) {
+    await title.fill(name);
+    await editor.getByRole('button', { name: '创建卡片', exact: true }).click();
+    await feedback.filter({ hasText: `已创建「${name}」，位于「待办」列。` }).waitFor();
+    assert.equal(await title.inputValue(), '');
+    assert.equal(await stage.inputValue(), 'todo');
+    await title.and(page.locator(':focus')).waitFor();
+  }
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await open.click();
+  await continuous.check();
+  assert.equal(await feedback.count(), 0, 'A new editor does not announce a card saved in a previous editor');
+});
+
 test('board filters provide a compact keyboard-searchable assignee list', async t => {
   const fixture = await browserFixture(t);
   const { page } = fixture;
@@ -32,6 +261,8 @@ test('board filters provide a compact keyboard-searchable assignee list', async 
   await page.getByRole('button', { name: '筛选卡片', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '筛选卡片', exact: true });
   await dialog.waitFor();
+  const clear = dialog.getByRole('button', { name: '清除筛选', exact: true });
+  assert.equal(await clear.count(), 0, 'An untouched board has nothing to clear');
   const desktop = await dialog.boundingBox();
   assert.ok(desktop && desktop.width < 600 && desktop.height < 450, 'Collapsed filters fit a compact desktop dialog');
   for (const [stage, label] of [['in_progress', '进行中'], ['in_review', '待审核']]) {
@@ -111,7 +342,8 @@ test('board filters provide a compact keyboard-searchable assignee list', async 
   assert.equal(await summary.textContent(), '负责人 · 1');
   await summary.press('Enter');
   await worker.waitFor();
-  await dialog.getByRole('button', { name: '清除筛选', exact: true }).click();
+  await clear.click();
+  await clear.waitFor({ state: 'hidden' });
   await options.getByText('没有匹配的负责人。', { exact: true }).waitFor();
   await search.clear();
   for (const label of ['interactive-fixture', '未分配', '未分配项目']) {
@@ -121,6 +353,137 @@ test('board filters provide a compact keyboard-searchable assignee list', async 
     await choice.click();
     await choice.and(page.locator('[aria-checked="false"]')).waitFor();
   }
+});
+
+test('narrow board search brings a matching card into view again after opening its conversation', async t => {
+  const { page, command } = await browserFixture(t);
+  const title = 'Completed milestone for board search';
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  await command({ op: 'create_card', title, status: 'done', task_id });
+  await page.setViewportSize({ width: 320, height: 568 });
+  const visitBoard = async () => {
+    await page.getByRole('button', { name: '全局导航', exact: true }).click();
+    await page.getByRole('button', { name: '卡片看板', exact: true }).filter({ visible: true }).click();
+  };
+  await visitBoard();
+  const search = page.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  const assertCardInView = () => page.waitForFunction(text => {
+    const card = [...document.querySelectorAll('[data-card-id]')].find(node => node.dataset.cardTitle === text);
+    if (!card) return false;
+    const track = card.closest('[data-page-region="board-stages"]');
+    const bounds = card.getBoundingClientRect();
+    const port = track.getBoundingClientRect();
+    return bounds.left >= port.left - 1 && bounds.right <= port.right + 1;
+  }, title);
+  await search.fill(title);
+  await assertCardInView();
+  const open = page.getByRole('article', { name: title, exact: true })
+    .getByRole('button', { name: '打开对话', exact: true });
+  await open.click();
+  const reader = page.locator(`main[data-view="main-task/${task_id}"], main [data-view="main-task/${task_id}"]`);
+  await reader.waitFor();
+  await page.goBack();
+  const verifyReturn = async () => {
+    await open.and(page.locator(':focus')).waitFor();
+    assert.equal(await search.inputValue(), title);
+    await assertCardInView();
+  };
+  await verifyReturn();
+  await page.goForward();
+  await reader.waitFor();
+  await reader.getByRole('button', { name: '返回看板', exact: true }).click();
+  await verifyReturn();
+});
+
+test('returning from a linked conversation restores the card detail and its scroll position', { timeout: 60000 }, async t => {
+  const { page, command } = await browserFixture(t);
+  const title = '发布前检查的关联对话';
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const { task: { title: linkedTitle } } = await command({ op: 'read', task_id });
+  await command({ op: 'create_card', title, status: 'done', task_id,
+    description: '请记录本次验收的版本和关键操作。'.repeat(90) });
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await page.getByRole('button', { name: '全局导航', exact: true }).click();
+  await page.getByRole('button', { name: '卡片看板', exact: true }).filter({ visible: true }).click();
+  const search = page.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  const opener = page.getByRole('button', { name: `打开 ${title}`, exact: true });
+  const dialog = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  const link = dialog.getByRole('button', { name: linkedTitle, exact: true });
+  const body = dialog.locator(':scope > [data-surface-role="dialog-body"]');
+  const reader = page.locator(`[data-view="main-task/${task_id}"]`).filter({ visible: true });
+  await search.fill('发布前检查');
+  for (const width of [420, 900]) {
+    await page.setViewportSize({ width, height: 720 });
+    await opener.click();
+    await link.waitFor();
+    assert.equal(await dialog.getByText('生成', { exact: true }).count(), 0);
+    for (const field of ['项目', '负责人', '标签']) {
+      assert.equal(await dialog.getByText(field, { exact: true }).count(), 0);
+    }
+    for (const control of [link, dialog.getByRole('button', { name: '编辑卡片', exact: true })]) {
+      assert.ok(await control.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }), 'The link and common card action are on the first screen');
+    }
+    await body.hover({ position: { x: 15, y: 80 } });
+    await page.mouse.wheel(0, 38);
+    await page.waitForFunction(() =>
+      document.querySelector('dialog[data-semantic-key="card-details"] > [data-surface-role="dialog-body"]').scrollTop > 15);
+    const position = await body.evaluate(node => node.scrollTop);
+    await link.click();
+    await reader.waitFor();
+    if (width === 420) await reader.getByRole('button', { name: '返回看板', exact: true }).click();
+    else await page.goBack();
+    await link.and(page.locator(':focus')).waitFor();
+    assert.equal(await body.evaluate(node => node.scrollTop), position);
+    assert.equal(await search.inputValue(), '发布前检查');
+    await dialog.getByRole('button', { name: '关闭面板', exact: true }).click();
+    await opener.and(page.locator(':focus')).waitFor();
+  }
+});
+
+test('a renamed card remains accessible when the current query excludes it', async t => {
+  const { page, command } = await browserFixture(t);
+  const oldTitle = 'Prior release check';
+  const newTitle = 'VPSUXDA8 · 窄屏新卡去向';
+  const { card_id } = await command({ op: 'create_card', title: oldTitle });
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '卡片看板', exact: true }).click();
+  const board = page.getByRole('main');
+  const search = board.getByRole('searchbox', { name: '搜索卡片', exact: true });
+  await search.fill(oldTitle);
+  await board.getByRole('article', { name: oldTitle, exact: true })
+    .getByRole('button', { name: '卡片操作', exact: true }).click();
+  await page.getByRole('menu', { name: '卡片操作', exact: true })
+    .getByRole('button', { name: '编辑卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑卡片', exact: true });
+  await editor.getByRole('textbox', { name: '标题', exact: true }).fill(newTitle);
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  const saved = board.getByRole('status').filter({ hasText: `「${newTitle}」已保存。当前筛选未显示这张卡片。` });
+  await saved.waitFor();
+  assert.equal(await search.inputValue(), oldTitle);
+  assert.equal((await command({ op: 'read_card', card_id })).title, newTitle);
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await board.getByRole('button', { name: '查看已保存的卡片', exact: true }).click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  const rendered = details.getByText(newTitle, { exact: true });
+  await rendered.waitFor();
+  assert.deepEqual(await rendered.evaluate(node => [...node.children].map(part => {
+    const range = document.createRange();
+    range.selectNodeContents(part);
+    return { text: part.textContent, lines: [...range.getClientRects()].filter(rect => rect.width > 0).length };
+  })), [{ text: 'VPSUXDA8 ·', lines: 1 }, { text: '窄屏新卡去向', lines: 1 }]);
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await search.fill(newTitle);
+  await board.getByRole('article', { name: newTitle, exact: true }).waitFor();
+  await saved.waitFor({ state: 'hidden' });
 });
 
 test('enabling board automation includes existing eligible cards and disabling preserves active conversations', async t => {
@@ -230,6 +593,35 @@ test('an archived card can be restored and its active actions are immediately av
   for (const action of await actions.getByRole('button').all()) assert.equal(await action.isEnabled(), true);
   await move.click();
   await page.getByRole('dialog', { name: '移动卡片', exact: true }).waitFor();
+});
+
+test('a card with a running conversation explains why deletion has to wait', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile } = fixture;
+  await command({ op: 'board_settings', automatic: false, draft_profile: '' });
+  const { task_id } = await command({ op: 'create', profile, message: 'Conversation still running' });
+  const title = 'Card with ongoing work';
+  await command({ op: 'create_card', title, task_id });
+  for (let attempt = 0; !fixture.requests.length && attempt < 200; attempt++) await delay(25);
+  assert.ok(fixture.requests.length, 'The linked conversation has work in flight');
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  const card = page.getByRole('article', { name: title, exact: true });
+  await card.getByRole('button', { name: '卡片操作', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '卡片操作', exact: true });
+  const remove = menu.getByRole('button', { name: '删除卡片', exact: true });
+  await remove.waitFor();
+  assert.ok(await remove.isDisabled());
+  assert.equal(await remove.getAttribute('data-help'), '正在执行的对话或工作流结束后，才能删除这张卡片。');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+
+  fixture.finish(fixture.requests[0].index, { output: [] });
+  await taskIdle(fixture.running.service, task_id);
+  await card.getByRole('button', { name: '卡片操作', exact: true }).click();
+  await remove.click();
+  const confirmation = page.locator('dialog[data-semantic-key="confirmation"]');
+  await confirmation.getByRole('button', { name: '删除', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
 });
 
 test('new card text checks guide the relevant field in Chinese', async t => {
@@ -468,12 +860,12 @@ test('card save shows whether a model will start, wait, or remain manual', async
   await page.getByText(`Task #${task_id}`, { exact: true }).waitFor({ state: 'attached' });
   await consequence(first, '只保存卡片。移到「待办」可自动排队。');
   assert.equal(assessments, assessed, 'Unrelated commits retain the board preview without a request');
-  const optionFields = ['状态', '优先级', '负责人', '所属项目']
+  const optionFields = ['状态', '所属项目']
     .map(name => first.getByRole('combobox', { name, exact: true }));
   await page.waitForFunction(ids => {
     const boxes = ids.map(id => document.getElementById(id)?.getBoundingClientRect());
     const beside = (first, second) => first && second && Math.abs(first.y - second.y) <= 1 && first.right <= second.left;
-    return beside(boxes[0], boxes[1]) && beside(boxes[2], boxes[3]);
+    return beside(boxes[0], boxes[1]);
   }, await Promise.all(optionFields.map(field => field.getAttribute('id'))));
   const upload = first.locator('input[type="file"]').and(first.getByLabel('添加附件', { exact: true }));
   const labels = first.getByRole('textbox', { name: '标签', exact: true });
@@ -599,6 +991,11 @@ test('the mobile card editor keeps real repairs visible and missing model choice
   await reason.filter({ hasText: titleError }).waitFor();
   await titleReason.waitFor({ state: 'hidden' });
   await description.focus();
+  for (const label of ['所属项目', '状态']) {
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await dialog.getByRole('combobox', { name: label, exact: true })
+      .evaluate(element => element === document.activeElement), true);
+  }
   await page.keyboard.press('Shift+Tab');
   assert.equal(await title.evaluate(element => element === document.activeElement), true);
   await body.evaluate(node => { node.scrollTop = 0; });
@@ -609,7 +1006,7 @@ test('the mobile card editor keeps real repairs visible and missing model choice
 
   await options.click();
   const stage = dialog.getByRole('combobox', { name: '状态', exact: true });
-  await stage.waitFor({ state: 'hidden' });
+  await stage.waitFor({ state: 'visible' });
   await description.fill('Review this step and keep the details in the card.\n'.repeat(18));
   const assisted = dialog.getByRole('checkbox', { name: '用模型整理标题和描述', exact: true });
   const model = dialog.getByRole('combobox', { name: '整理用的模型', exact: true });
@@ -639,10 +1036,14 @@ test('the mobile card editor keeps real repairs visible and missing model choice
   assert.deepEqual((await command({ op: 'list_cards' })).cards, []);
 
   await title.focus();
-  await page.keyboard.press('Tab');
   const focused = locator => locator.evaluate(element => element === document.activeElement);
+  for (const label of ['状态', '所属项目']) {
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(dialog.getByRole('combobox', { name: label, exact: true })), true);
+  }
+  await page.keyboard.press('Tab');
   assert.equal(await focused(description), true);
-  for (let index = 0; index < 4 && !(await focused(model)); index++) await page.keyboard.press('Tab');
+  for (let index = 0; index < 5 && !(await focused(model)); index++) await page.keyboard.press('Tab');
   assert.equal(await focused(model), true, 'Tab reaches the required model selector');
   await page.keyboard.press('i');
   assert.equal(await model.inputValue(), 'interactive');
@@ -696,8 +1097,8 @@ test('the board keeps empty stages visible and counts only matching cards linked
   const { task_id } = await command({ op: 'create', profile: 'interactive', message });
   const { task } = await command({ op: 'read', task_id });
   const nav = page.getByRole('navigation', { name: 'Task tree', exact: true });
-  await nav.locator(`[data-task-id="${task_id}"]`).getByRole('img', { name: '运行中', exact: true }).waitFor();
-  await page.getByRole('radio', { name: '仅执行中 · 0', exact: true }).waitFor();
+  await nav.locator(`[data-task-id="${task_id}"]`).getByRole('button', { name: /^运行中 · /u }).waitFor();
+  await page.getByRole('radio', { name: '关联任务执行中 · 0', exact: true }).waitFor();
 
   const title = 'Plan the release';
   const { card_id } = await command({ op: 'create_card', title });
@@ -751,7 +1152,7 @@ test('the board keeps empty stages visible and counts only matching cards linked
   assert.equal(reply.error.code, 'card_conflict');
   const failure = link.getByRole('alert');
   await failure.waitFor();
-  assert.equal(await failure.innerText(), `${reply.error.code}: ${reply.error.message}`);
+  assert.equal(await failure.innerText(), '卡片已更新。请查看当前卡片后再操作。');
   await choice.click();
   await link.waitFor({ state: 'hidden' });
 
@@ -764,13 +1165,13 @@ test('the board keeps empty stages visible and counts only matching cards linked
   await editor.getByText(task.title, { exact: true }).waitFor();
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   await editor.waitFor({ state: 'hidden' });
-  const working = page.getByRole('radio', { name: '仅执行中 · 1', exact: true });
+  const working = page.getByRole('radio', { name: '关联任务执行中 · 1', exact: true });
   await working.click();
   await board.locator('[data-board-stage="in_progress"]').getByRole('article', { name: title, exact: true }).waitFor();
-  const search = page.getByPlaceholder('搜索卡片', { exact: true });
+  const search = page.getByRole('searchbox', { name: '搜索卡片', exact: true });
   await search.fill('different card title');
-  await page.getByRole('radio', { name: '仅执行中', exact: true, checked: true }).waitFor();
-  const noWorkingCards = page.getByRole('status').filter({ hasText: /^没有正在执行的卡片$/ });
+  await page.getByRole('radio', { name: '关联任务执行中', exact: true, checked: true }).waitFor();
+  const noWorkingCards = page.getByRole('status').filter({ hasText: /^没有匹配的卡片。$/ });
   await noWorkingCards.waitFor();
   assert.equal(await board.locator('[data-board-stage]').count(), 0);
   await card.waitFor({ state: 'hidden' });
@@ -802,6 +1203,47 @@ test('the board keeps empty stages visible and counts only matching cards linked
   assert.equal(await observedCard.getByText('工作中', { exact: true }).count(), 0);
 });
 
+test('creating and editing a card distinguishes same-name projects by their identifiers', async t => {
+  const { page, command } = await browserFixture(t);
+  const project = 'Release planning project';
+  const { project_id: otherProject } = await command({ op: 'create_project', name: project, workspace: { roots: [] } });
+  const { project_id } = await command({ op: 'create_project', name: project, workspace: { roots: [] } });
+  const selectedLabel = '#' + project_id + ' · ' + project;
+  const otherLabel = '#' + otherProject + ' · ' + project;
+  const title = 'Card linked to a project from the board';
+  await page.getByRole('button', { name: '卡片看板', exact: true }).click();
+  await page.getByRole('button', { name: '新建卡片', exact: true }).click();
+  const capture = page.getByRole('dialog', { name: '新建卡片', exact: true });
+  await capture.getByRole('textbox', { name: '标题', exact: true }).fill(title);
+  await capture.getByText('更多卡片选项', { exact: true }).click();
+  const projectChoice = dialog => dialog.getByRole('combobox', { name: '所属项目', exact: true });
+  await projectChoice(capture).getByRole('option', { name: otherLabel, exact: true }).waitFor({ state: 'attached' });
+  await projectChoice(capture).selectOption({ label: selectedLabel });
+  const created = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
+    && response.request().postDataJSON()?.command?.op === 'create_card');
+  await capture.getByRole('button', { name: '创建卡片', exact: true }).click();
+  const { reply } = await (await created).json();
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  const { card_id } = reply.result;
+  const card = await command({ op: 'read_card', card_id });
+  assert.equal(card.project, String(project_id));
+  await page.getByRole('button', { name: `打开 ${title}`, exact: true }).click();
+  const details = page.getByRole('dialog', { name: '卡片详情', exact: true });
+  await details.getByText(project, { exact: true }).waitFor();
+  await details.getByRole('button', { name: '编辑卡片', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑卡片', exact: true });
+  await editor.getByText('更多卡片选项', { exact: true }).click();
+  const projectField = projectChoice(editor);
+  await projectField.waitFor();
+  assert.equal(await projectField.inputValue(), String(project_id));
+  await projectField.getByRole('option', { name: selectedLabel, exact: true, selected: true }).waitFor({ state: 'attached' });
+  await projectField.getByRole('option', { name: otherLabel, exact: true }).waitFor({ state: 'attached' });
+  await projectField.selectOption({ label: '不关联项目' });
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  assert.equal((await command({ op: 'read_card', card_id })).project, '');
+});
+
 test('adding an existing conversation to the board restores its defaults on cancel and never starts another conversation', async t => {
   const { page, command, running, requests, finish } = await browserFixture(t);
   const { project_id } = await command({ op: 'create_project', name: 'Release planning', workspace: { roots: [] } });
@@ -820,7 +1262,7 @@ test('adding an existing conversation to the board restores its defaults on canc
   }
   await openCardEditor();
   await titleField.fill('Discard this draft title');
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual((await command({ op: 'list_cards' })).cards, []);
   await openCardEditor();

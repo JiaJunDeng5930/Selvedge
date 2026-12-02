@@ -5,7 +5,7 @@ From Selvedge.Features Require BoardFilter BoardParameters Domain.
 From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Interaction Require Attachments Audit World ModelSelection.
 From Selvedge.Interaction.Experience Require ContextObservation.
-From Selvedge.Interaction.Submission Require Observation.
+From Selvedge.Interaction.Submission Require Observation GraphAuthoring.
 Import ListNotations.
 Open Scope string_scope.
 Module KernelDomain := Selvedge.Kernel.Domain.
@@ -38,29 +38,59 @@ Definition task_history_loaded id snapshot :=
  | None => false end.
 Definition same_id lhs rhs := match lhs,rhs with
 |None,None=>true|Some lhs,Some rhs=>N.eqb lhs rhs|_,_=>false end.
+Definition task_archived (value:task) := String.eqb (task_status value) "archived".
+Definition archive_restore snapshot id :=
+ bind (World.find_task id snapshot) (string_field "archive_restore").
 Definition project_tasks selected := filter(fun value=>same_id selected(task_project value)).
 Definition work_tasks selected :=
  filter (fun value=>match selected with None=>true|Some work=>same_id(Some work)(task_work value)end).
 
+Inductive project_reference := ProjectConversation (id:N) | ProjectBoardCard | ProjectConnection.
+Definition observe_project_reference value :=
+ reference<-field "deletion_reference" value;;
+ kind<-string_field "kind" reference;;
+ match kind with
+ |"conversation"=>option_map ProjectConversation(natural_field "task_id" reference)
+ |"card"=>Some ProjectBoardCard
+ |"connection"=>Some ProjectConnection
+ |_=>None end.
 Record project := ObservedProject {
  project_id : N; project_name : string; project_workspace : KernelDomain.workspace;
- project_guidance : Guidance.t
+ project_guidance : Guidance.t; project_archived : bool;
+ project_deletion_reference : option project_reference
 }.
 Definition observe_project value :=
  id<-natural_field "project_id" value;;name<-string_field "name" value;;
  workspace<-bind(field "workspace" value)KernelCodec.parse_workspace;;
  guidance<-bind(field "guidance" value)(KernelCodec.parse_guidance workspace);;
- Some(ObservedProject id name workspace guidance).
+ archived<-bool_field "archived" value;;
+ Some(ObservedProject id name workspace guidance archived (observe_project_reference value)).
 Definition projects snapshot := list_field observe_project "projects" snapshot.
+Definition project_choice_label projects empty_label (display:string->string->string) project :=
+ let id:=project_id project in let name:=project_name project in
+ if String.eqb name empty_label ||
+   existsb (fun other=>negb(N.eqb id (project_id other)) && String.eqb name (project_name other)) projects
+ then display name ("#"++show_natural id)++(if project_archived project then " · 已归档" else "")
+ else name.
 Definition find_project id snapshot :=
  bind(World.find_world "projects" "project_id" id snapshot)observe_project.
+Definition project_delete_reason snapshot project :=
+ match project_deletion_reference project with
+ |Some(ProjectConversation id)=>
+   let label:=show_natural id in
+   let named:=match find_task id snapshot with Some task=>task_title task++"（#"++label++"）" |None=>"对话 #"++label end in
+   Some("仍有关联对话「"++named++"」，无法删除。")
+ |Some ProjectBoardCard=>Some "仍有关联卡片，无法删除。"
+ |Some ProjectConnection=>Some "仍有关联的 ChatGPT 授权或执行记录，无法删除。"
+ |None=>None end.
 Definition guidance_instructions guidance :=
  match Guidance.json guidance with JNull=>None|value=>string_field "instructions" value end.
 Definition project_instructions value := guidance_instructions(project_guidance value).
 
-Record work := ObservedWork { work_id : N; work_name : string; work_source : string }.
+Record work := ObservedWork { work_id : N; work_name : string; work_source : string; work_archived : bool }.
 Definition observe_work value := id<-natural_field "work_id" value;;
- name<-string_field "name" value;;source<-string_field "source" value;;Some(ObservedWork id name source).
+ name<-string_field "name" value;;source<-string_field "source" value;;
+ archived<-bool_field "archived" value;;Some(ObservedWork id name source archived).
 Definition works snapshot := list_field observe_work "works" snapshot.
 Definition find_work id snapshot := bind(World.find_work id snapshot)observe_work.
 
@@ -134,24 +164,22 @@ Definition task_workspace id snapshot :=
  bind(World.find_world "worktrees" "task_id" id snapshot)observe_worktree.
 
 Record task_details := TaskDetails {
- task_detail_model : string; task_detail_reasoning : string; task_detail_phase : string;
- task_detail_lineage : list N; task_detail_tools : list(string*string);
+ task_detail_model : string; task_detail_reasoning : string;
  task_detail_queued : list string
 }.
-Definition observe_tool value :=
- name<-string_field "name" value;;description<-string_field "description" value;;Some(name,description).
 Definition observe_task_details value :=
  model<-string_field "model" value;;reasoning<-string_field "reasoning" value;;
- phase<-string_field "phase" value;;lineage<-list_field natural "lineage" value;;
- tools<-list_field observe_tool "tools" value;;
  queued<-list_field (fun value=>option_map KernelDomain.content_text(Images.parse_content value)) "queued_messages" value;;
- Some(TaskDetails model reasoning phase lineage tools queued).
+ Some(TaskDetails model reasoning queued).
 Definition task_details_for id snapshot :=
  bind(World.find_task id snapshot)observe_task_details.
 Definition observed_side_parent := natural_field "side_parent".
 Definition task_side_parent snapshot task :=
  value<-World.find_task task snapshot;;
  observed_side_parent value.
+Definition task_side_return_status snapshot task :=
+ value<-World.find_task task snapshot;;
+ string_field "side_return_status" value.
 Definition side_children snapshot parent :=
  let observe value:=entry<-observe_task value;;Some (task_id entry, observed_side_parent value) in
  option_map (fun entries=>map fst (filter (fun entry=>same_id (Some parent) (snd entry)) entries))
@@ -180,7 +208,8 @@ Record card := ObservedCard {
  card_revision : N; card_pinned : bool; card_archived : bool; card_activity : string;
  card_project : option N; card_owner : BoardDomain.owner; card_labels : list string;
  card_updated : N; card_start_error : string; card_generation : generation;
- card_attachments : list Attachments.attachment; card_task : option N
+ card_attachments : list Attachments.attachment; card_task : option N;
+ card_deletable : bool
 }.
 Definition observe_card value :=
  id<-natural_field "card_id" value;;identifier<-string_field "identifier" value;;
@@ -193,8 +222,9 @@ Definition observe_card value :=
  updated<-bind(string_field "updated_at" value)parse_natural;;start_error<-string_field "start_error" value;;
  generation<-bind(field "enrichment" value)observe_generation;;
  attachments<-list_field Attachments.decode_attachment "attachments" value;;task<-id_field "task_id" value;;
+ deletable<-bind(field "capabilities" value)(bool_field "delete");;
  Some(ObservedCard id identifier title description stage priority revision pinned archived activity project owner labels
-  updated start_error generation attachments task).
+  updated start_error generation attachments task deletable).
 Definition board_cards snapshot := bind(board_value snapshot)(list_field observe_card "cards").
 Definition find_card id snapshot := value<-board_value snapshot;;
  bind(World.find_world "cards" "card_id" id value)observe_card.
@@ -204,9 +234,15 @@ Definition find_workflow_instance snapshot id :=
  World.find_world "workflow_instances" "instance_id" id snapshot.
 Definition ticket_instance snapshot id :=
  bind (bind (ticket_workflow snapshot id) (natural_field "instance_id")) (find_workflow_instance snapshot).
+Definition workflow_instance_skipped_tasks value :=
+ match field "definition" value,string_field "entrance" value with
+ |Some definition,Some entrance=>GraphAuthoring.workflow_unreachable_tasks definition [entrance]
+ |_,_=>[]end.
 Definition workflow_instance_status value :=
  match string_field "state" value with
- | Some "completed" => "已完成" | Some "blocked" => "已阻塞" | _ => "进行中" end.
+ |Some "completed"=>match workflow_instance_skipped_tasks value with
+   |[]=>"已完成"|_=>"已完成 · 有任务未执行" end
+ |Some "blocked"=>"已阻塞"|_=>"进行中" end.
 Definition card_activity_from (task_at instance_at:N->option json) card:=
  match instance_at (card_id card) with
  |Some instance=>workflow_instance_status instance

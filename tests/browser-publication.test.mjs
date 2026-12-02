@@ -5,6 +5,7 @@ import { defaultConfig, validateConfig } from '../host/config.mjs';
 import { events } from '../host/network.mjs';
 import { startServer } from '../host/server.mjs';
 import { home, taskIdle } from './support.mjs';
+import { observeConnection } from '../host/public/connection.mjs';
 
 test('opening the browser reads a conversation history only when that conversation becomes visible', async t => {
   const { page, command, running } = await browserFixture(t);
@@ -31,6 +32,26 @@ test('opening the browser reads a conversation history only when that conversati
     return (await opened).body();
   }
   const small = await loadSidebar();
+  const outline = JSON.parse(small);
+  assert.ok(outline.program.tasks.some(row => row.id === selected));
+  assert.ok(outline.program.tasks.every(row => !Object.hasOwn(row, 'context')));
+  const state = async headers => {
+    const response = await fetch(running.address + snapshotPath, {
+      headers: { authorization: `Bearer ${running.token}`, ...headers },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const complete = await state({});
+  assert.ok(Object.hasOwn(complete.program.tasks.find(row => row.id === selected), 'context'));
+  const { task_id: introduced } = await command({ op: 'create_idle', profile: 'demo' });
+  const introducedRow = observation => observation.updates.flatMap(update => update.tasks)
+    .find(row => Number(row.id) === introduced).value;
+  const cursor = { 'x-selvedge-browser-sequence': String(complete.sequence) };
+  assert.ok(Object.hasOwn(introducedRow(await state(cursor)), 'context'));
+  assert.ok(!Object.hasOwn(introducedRow(await state({
+    ...cursor, 'x-selvedge-browser-outline': 'true',
+  })), 'context'));
   const backgroundMessage = 'Unrelated transcript text. '.repeat(400);
   await command({ op: 'send', task_id: unrelated, message: backgroundMessage });
   await taskIdle(running.service, unrelated);
@@ -55,6 +76,12 @@ test('opening the browser reads a conversation history only when that conversati
   await entry.click();
   await captured.promise;
   await page.getByText('正在加载对话…', { exact: true }).waitFor();
+  const detailsButton = page.getByRole('button', { name: '任务详情', exact: true });
+  await detailsButton.click();
+  const details = page.getByRole('complementary', { name: '任务详情', exact: true });
+  await details.getByText('运行信息', { exact: true }).waitFor();
+  assert.equal(await details.getByText('这条对话已不存在', { exact: true }).count(), 0);
+  await details.getByRole('button', { name: '关闭任务详情', exact: true }).click();
   const appended = 'Arrived while the selected history was in flight';
   await command({ op: 'send', task_id: selected, message: appended });
   await taskIdle(running.service, selected);
@@ -164,7 +191,7 @@ test('a stale browser confirms creation while synchronization waits and opens th
   page.on('request', request => { if (creates(request)) submissions++; });
   const response = page.waitForResponse(response => creates(response.request()));
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill(prompt);
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const receipt = await (await response).text();
   const { reply } = JSON.parse(receipt);
   assert.equal(reply.ok, true, receipt);
@@ -286,4 +313,28 @@ test('browser command receipts stay small when older conversations and messages 
   await taskIdle(service, taskId);
   const { reply } = await service.command({ op: 'read', task_id: taskId });
   assert.ok(JSON.stringify(reply.result.messages).includes(current), 'The new text is durably readable');
+});
+
+test('a state snapshot alone does not report a renewed event connection', async () => {
+  const opened = Promise.withResolvers();
+  const events = Promise.withResolvers();
+  const controller = new AbortController();
+  const snapshot = { namespace: 'fixture', sequence: 11 };
+  let received = null;
+  let ready = false;
+  const connection = observeConnection({
+    request: async () => snapshot,
+    fetchEvents: () => { opened.resolve(); return events.promise; },
+    signal: controller.signal,
+    sequence: () => snapshot.sequence,
+    namespace: () => snapshot.namespace,
+    snapshot: value => { received = value; },
+    ready: () => { ready = true; controller.abort(); },
+  });
+  await opened.promise;
+  assert.equal(received, snapshot);
+  assert.equal(ready, false);
+  events.resolve(new Response(new ReadableStream()));
+  await connection;
+  assert.equal(ready, true);
 });

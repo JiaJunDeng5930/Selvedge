@@ -10,6 +10,7 @@ From Selvedge.Programming Require Import Resource.
 From Selvedge.Interaction Require Import ModelSelection.
 From Selvedge.Interaction.Submission Require Draft DraftCodec Observation.
 From Selvedge.Interaction Require CommandAssessment.
+From Selvedge.Kernel Require Images.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
 Open Scope string_scope.
@@ -21,7 +22,8 @@ Record preview_request := PreviewRequest { preview_file:attachment; preview_trig
 Definition encode_preview p := JObject[("file",encode_attachment(preview_file p));("trigger",JString(preview_trigger p))].
 Definition decode_preview j := f <- bind(field "file" j) decode_attachment ;; t <- string_field "trigger" j ;; Some(PreviewRequest f t).
 Record directory_request := DirectoryRequest { directory_editor:editor; directory_path:string;
- directory_trigger:string; directory_previous:option string; directory_environment:option string }.
+ directory_trigger:string; directory_previous:option string; directory_environment:option string;
+ directory_add_occurrence:option N }.
 Definition directory_environment_fields (environment : option string) :=
  match environment with Some id=>[("environment",JString id)] |None=>[]end.
 Definition decode_directory_environment j :=
@@ -29,12 +31,14 @@ Definition decode_directory_environment j :=
  |None=>Some None |Some value=>option_map (@Some string) (as_string value) end.
 Definition encode_directory d := JObject
  ([("editor",encode_editor(directory_editor d));("path",JString(directory_path d));
-   ("trigger",JString(directory_trigger d));("previous",DraftCodec.optional_value JString(directory_previous d))]++
+   ("trigger",JString(directory_trigger d));("previous",DraftCodec.optional_value JString(directory_previous d));
+   ("add_occurrence",DraftCodec.optional_value number(directory_add_occurrence d))]++
   directory_environment_fields (directory_environment d))%list.
 Definition decode_directory j := e<-bind(field "editor" j)decode_editor;;p<-string_field "path" j;;
  t<-string_field "trigger" j;;previous<-bind(field "previous" j)(DraftCodec.parse_optional as_string);;
  environment<-decode_directory_environment j;;
- Some(DirectoryRequest e p t previous environment).
+ occurrence<-bind(field "add_occurrence" j)(DraftCodec.parse_optional natural);;
+ Some(DirectoryRequest e p t previous environment occurrence).
 Definition directory_entry_schema := [Schema.Field "name" Schema.KText;Schema.Field "path" Schema.KText].
 Definition directory_catalog_schema := [Schema.Field "ok" Schema.KBool;Schema.Field "path" Schema.KText;
  Schema.Field "parent" Schema.KJson;Schema.Field "entries" (Schema.KArray Schema.KJson);
@@ -51,6 +55,12 @@ Definition decode_directory_catalog value : option json :=
    forallb valid_directory_entry(items "entries" value)
    then Some value else None end.
 Definition directory_unavailable := "directory_unavailable".
+Definition directory_error_message code := match code with
+ |"ENOENT"=>"找不到这个目录，请检查路径。"
+ |"ENOTDIR"=>"这个路径不是目录。"
+ |"EACCES"|"EPERM"=>"无法访问此目录，请检查权限。"
+ |_=>"无法读取目录，请检查路径或稍后再试。"
+ end.
 (** A failed directory resource retains the observed code for presentation. *)
 Definition directory_response value : sum string json :=
  match decode_directory_catalog value with
@@ -111,10 +121,10 @@ Definition decode_connection value := match string_field "status" value with
  |_=>None end.
 Inductive SettingsSection :=
 | SettingsGeneral | SettingsModels | SettingsTools | SettingsExtensions
-| SettingsTasks | SettingsContext | SettingsConnection.
+| SettingsTasks | SettingsContext | SettingsConnection | SettingsArchived.
 Definition settings_sections :=
   [SettingsGeneral; SettingsModels; SettingsTools; SettingsExtensions;
-   SettingsTasks; SettingsContext; SettingsConnection].
+   SettingsTasks; SettingsContext; SettingsConnection; SettingsArchived].
 Definition settings_section_name section :=
   match section with
   | SettingsGeneral => "general"
@@ -124,12 +134,14 @@ Definition settings_section_name section :=
   | SettingsTasks => "tasks"
   | SettingsContext => "context"
   | SettingsConnection => "connection"
+  | SettingsArchived => "archived-conversations"
   end.
 Definition decode_settings_section name :=
   find (fun section => String.eqb (settings_section_name section) name)
     settings_sections.
 Record services := Services {
   connection:connection_observation; settings_return:option string; settings_section:SettingsSection;
+  requested_settings_section:option SettingsSection;
   theme:appearance; next_ticket:N;
   uploads:list(resource upload_request attachment); preview:resource preview_request string;
   directory:resource directory_request json; directory_location:string;
@@ -137,8 +149,8 @@ Record services := Services {
   preparations:list(resource preparation directory_observation); workspace_git:resource Observation.git_request bool;
   cloud_repository:resource Observation.git_request bool;
   command_assessments:list(resource CommandAssessment.request CommandAssessment.observation);
-  service_configuration:Configuration.state }.
-Definition initial := Services ConnectionDormant None SettingsGeneral SystemAppearance 0 [] Dormant Dormant "" None None [] Dormant Dormant [] Configuration.initial.
+  service_configuration:Configuration.state; archived_query:string }.
+Definition initial := Services ConnectionDormant None SettingsGeneral None SystemAppearance 0 [] Dormant Dormant "" None None [] Dormant Dormant [] Configuration.initial "".
 Definition connected s := match connection s with ConnectionReady _ => true | _ => false end.
 Definition retained_file_handles s := flat_map(fun resource=>match resource with
  |Loading _ request|Failed _ request _=>[file_handle(upload_file request)]
@@ -149,15 +161,28 @@ Definition settings_focus_target trigger :=
 Definition settings_open s := match settings_return s with Some _=>true|None=>false end.
 Definition with_connection c s := set connection (fun _ => c) s.
 Definition with_configuration value s := set service_configuration (fun _ => value) s.
-Definition with_settings_section section s := set settings_section (fun _ => section) s.
+Definition request_settings_section section s := set requested_settings_section (fun _ => section) s.
+Definition with_settings_section section s := set settings_section (fun _ => section) (request_settings_section None s).
 Definition with_settings_return trigger s :=
   set settings_return (fun _ => trigger)
-    (match trigger with None => with_configuration (Configuration.cancel (service_configuration s)) s | Some _ => s end).
+    (match trigger with None => request_settings_section None (with_configuration (Configuration.cancel (service_configuration s)) s) | Some _ => s end).
 Definition with_theme t s := set theme (fun _ => t) s.
 Definition with_next n s := set next_ticket (fun _ => n) s.
 Definition with_uploads u s := set uploads (fun _ => u) s.
 Definition with_preview p s := set preview (fun _ => p) s.
 Definition with_directory d location s := set directory_location (fun _ => location) (set directory (fun _ => d) s).
+Definition directory_path_check occurrence owner path s :=
+ let pending:=directory s in
+ match resource_request pending with
+ |Some request=>match directory_add_occurrence request with
+   |Some current=>if N.eqb current occurrence && same_editor owner(directory_editor request) &&
+      String.eqb path(directory_path request) then pending else Dormant
+   |None=>Dormant end
+ |None=>Dormant end.
+Definition cancel_directory_path_check occurrence s :=
+ match bind(resource_request(directory s)) directory_add_occurrence with
+ |Some current=>if N.eqb current occurrence then with_directory Dormant "" s else s
+ |None=>s end.
 Definition with_model_preference value s := set model_preference (fun _ => value) s.
 Definition with_storage_problem value s := set storage_problem (fun _ => value) s.
 Definition with_preparations ps s := set preparations (fun _ => ps) s.
@@ -185,6 +210,8 @@ Inductive service_input :=
 | WorkspaceGitCompleted(ticket:N)(outcome:sum string bool)
 | CloudRepositoryCompleted(ticket:N)(outcome:sum string bool) | RefreshCloudRepository(owner:editor)
 | OpenSettings | OpenModelSettings(trigger:string) | CloseSettings | SelectSettingsSection(section:SettingsSection)
+| KeepEditingSettings | DiscardSettingsAndSwitch
+| OpenArchivedSettings(trigger:string) | WriteArchivedQuery(query:string)
 | LoadConfiguration | SelectConfiguration(path:list string)
 | EditConfigurationAt(path:list string)(raw:string) | CancelConfigurationEdit
 | SelectConfigurationItem(path:list string)(name:string) | BeginAddConfigurationItem(path:list string)
@@ -213,7 +240,8 @@ Inductive service_effect :=
 | FetchPreview(ticket:N)(file:attachment) | ReleasePreview(url:string) | DownloadFile(file:attachment)
 | ObserveDirectories(ticket:N)(workspace:json)(owner:editor) | ObserveWorkspaceGit(ticket:N)(request:Observation.git_request)
 | ObserveCloudRepository(ticket:N)(primary:string)
-| ListDirectory(ticket:N)(path:string)(owner:editor)(environment:option string) | DirectoryChosen(owner:editor)(path:string) | Focus(trigger:string).
+| ListDirectory(ticket:N)(path:string)(owner:editor)(environment:option string) | DirectoryChosen(owner:editor)(path:string)
+| DirectoryValidated(owner:editor)(occurrence:N)(typed canonical:string) | Focus(trigger:string).
 Record service_result := ServiceResult { service_state:services; service_effects:list service_effect; attached:option(editor*attachment) }.
 Definition keep s := ServiceResult s [] None.
 Definition effects s es := ServiceResult s es None.
@@ -275,11 +303,34 @@ Definition auth_result t (result:sum string unit) s :=
       end
     else keep s
   | None=>keep s end.
+Definition upload_image_problem := "请选择 PNG、JPEG、GIF 或 WebP 图片。".
+Definition upload_size_problem := "单个附件不能超过 10 MiB，请选择较小的文件。".
+Definition upload_file_problem e f :=
+ if N.ltb Images.image_byte_limit (file_bytes f) then Some upload_size_problem else
+ match e with
+ |NewTask _|Message _=>
+   if existsb (String.eqb (file_mime f)) ["";"application/octet-stream"] || passive_mime (file_mime f)
+   then None else Some upload_image_problem
+ |_=>None end.
+Definition upload_repair reason :=
+ if String.eqb reason upload_image_problem || String.eqb reason upload_size_problem then Some reason else
+ match reason with
+ |"invalid_png"=>Some "PNG 图片无法读取。请重新导出，或换一张图片。"
+ |"png_pixel_limit"=>Some "PNG 图片像素过多。请缩小图片后上传。"
+ |_=>None end.
+Definition upload_can_retry reason :=
+ match upload_repair reason with None=>true|Some _=>false end.
 Definition begin_upload e f s := let t:=next_ticket s in
-  let r:=UploadRequest e f in effects(with_next(N.succ t)(with_uploads(Loading t r::uploads s)s))[Upload t r].
+  let r:=UploadRequest e f in
+  let updated:=with_next (N.succ t) s in
+  match upload_file_problem e f with
+  |Some reason=>keep (with_uploads (Failed t r reason :: uploads s) updated)
+  |None=>effects(with_uploads(Loading t r::uploads s)updated)[Upload t r]
+  end.
 Definition retry_upload t s :=
   if connected s then match find(ticket_matches t)(uploads s) with
-  | Some(Failed _ a _) => begin_upload(upload_editor a)(upload_file a)(forget_upload t s)
+  | Some(Failed _ a reason) => if upload_can_retry reason then
+     begin_upload(upload_editor a)(upload_file a)(forget_upload t s) else keep s
   | _=>keep s end else keep s.
 Definition finish_upload t result s :=
   match find(ticket_matches t)(uploads s) with
@@ -287,8 +338,8 @@ Definition finish_upload t result s :=
     | inl error=>keep(with_uploads(map(settle t (inl error))(uploads s))s)
     | inr value=>ServiceResult(forget_upload t s)[] (Some(upload_editor a,value)) end
   | _=>keep s end.
-Definition begin_directory e path trigger previous environment s := let t:=next_ticket s in
-  effects(with_next(N.succ t)(with_directory(Loading t (DirectoryRequest e path trigger previous environment))path s))
+Definition begin_directory e path trigger previous environment occurrence s := let t:=next_ticket s in
+  effects(with_next(N.succ t)(with_directory(Loading t (DirectoryRequest e path trigger previous environment occurrence))path s))
     [ListDirectory t path e environment].
 Definition visit_directory path s :=
  let browsing:=directory s in
@@ -297,7 +348,7 @@ Definition visit_directory path s :=
  |Some request=>let previous:=match browsing with
    |Loaded _ _ catalog=>string_field "path" catalog
    |_=>directory_previous request end in
-  begin_directory(directory_editor request)path(directory_trigger request)previous(directory_environment request)s
+  begin_directory(directory_editor request)path(directory_trigger request)previous(directory_environment request)None s
  end.
 Definition configuration_write (reset:bool) s :=
   let view := service_configuration s in
@@ -353,14 +404,30 @@ Definition service_step input s :=
   | DismissStorageProblem => keep (with_storage_problem None s)
   | OpenSettings => open_settings SettingsGeneral "nav/settings" s
   | OpenModelSettings trigger => open_settings SettingsModels trigger s
+  | OpenArchivedSettings trigger =>
+      keep (with_settings_section SettingsArchived (with_settings_return (Some trigger) s))
+  | WriteArchivedQuery query =>
+      match settings_open s, settings_section s with
+      | true, SettingsArchived => keep (set archived_query (fun _ => query) s)
+      | _, _ => keep s
+      end
   | CloseSettings=>effects(with_settings_return None s)(match settings_return s with Some trigger=>[Focus(settings_focus_target trigger)]|None=>[]end)
   | SelectSettingsSection section =>
       if settings_open s then
         let view := service_configuration s in
-        let next := if Configuration.has_unsaved_work view || Configuration.pending view
-                    then view else Configuration.cancel view in
-        keep (with_settings_section section (with_configuration next s))
+        if String.eqb (settings_section_name section) (settings_section_name (settings_section s))
+        then keep (request_settings_section None s)
+        else if Configuration.has_unsaved_work view || Configuration.pending view
+        then keep (request_settings_section (Some section) s)
+        else keep (with_settings_section section (with_configuration (Configuration.cancel view) s))
       else keep s
+  | KeepEditingSettings => keep (request_settings_section None s)
+  | DiscardSettingsAndSwitch =>
+      match requested_settings_section s with
+      |Some section=>if Configuration.pending (service_configuration s) then keep s else
+        keep (with_settings_section section (with_configuration (Configuration.cancel (service_configuration s)) s))
+      |None=>keep s
+      end
   | LoadConfiguration => configuration_read s
   | SelectConfiguration path => keep (with_configuration (Configuration.select path (service_configuration s)) s)
   | EditConfigurationAt path raw => keep (with_configuration (Configuration.write_input_at path raw (service_configuration s)) s)
@@ -416,16 +483,24 @@ Definition service_step input s :=
       effects s(match r with inr url=>[ReleasePreview url]|inl _=>[]end)end
   | ClosePreview=>effects(with_preview Dormant s)(release_preview s++match preview s with Loading _ p|Loaded _ p _|Failed _ p _=>[Focus(preview_trigger p)]|Dormant=>[]end)
   | Download f=>effects s[DownloadFile f]
-  | OpenDirectory e path trigger environment=>begin_directory e path trigger None environment s
+  | OpenDirectory e path trigger environment=>begin_directory e path trigger None environment None s
   | WriteDirectoryLocation v=>keep(with_directory(directory s)v s)
   | VisitDirectory path=>visit_directory path s
   | GoDirectory=>visit_directory(directory_location s)s
   | DirectoryListed t r=>let ready:=settle t r(directory s)in
-    let location:=directory_location s in
-    let address:=match directory s,ready with
+    match directory s,ready with
     |Loading _ request,Loaded _ _ catalog=>
-     if String.eqb location(directory_path request)then text "path" catalog else location
-    |_,_=>location end in keep(with_directory ready address s)
+     let canonical:=text "path" catalog in
+     match directory_add_occurrence request with
+     |Some occurrence=>effects(with_directory Dormant "" s)
+       [DirectoryValidated(directory_editor request)occurrence(directory_path request)canonical;Focus(directory_trigger request)]
+     |None=>let location:=directory_location s in
+       keep(with_directory ready (if String.eqb location(directory_path request)then canonical else location) s) end
+    |Loading _ request,Failed _ _ _=>
+     let next:=with_directory ready(directory_location s)s in
+     match directory_add_occurrence request with
+     |Some _=>effects next [Focus(directory_trigger request)]|None=>keep next end
+    |_,_=>keep(with_directory ready(directory_location s)s) end
   | ChooseDirectory=>match directory s with Loaded _ r catalog=>effects(with_directory Dormant "" s)[DirectoryChosen(directory_editor r)(text "path" catalog);Focus(directory_trigger r)]|_=>keep s end
   | CloseDirectory=>effects(with_directory Dormant "" s)(match directory s with Loading _ r|Loaded _ r _|Failed _ r _=>[Focus(directory_trigger r)]|Dormant=>[]end)
   end.
@@ -433,7 +508,8 @@ Definition encode_unit (_:unit):json:=JNull.
 Definition decode_unit(j:json):option unit:=match j with JNull=>Some tt|_=>None end.
 Definition encode_services s := JObject[("connection",encode_connection(connection s));("settings_return",match settings_return s with None=>JNull|Some trigger=>JString trigger end);("settings_section", JString (settings_section_name (settings_section s)));("appearance",JString(appearance_name(theme s)));("next",number(next_ticket s));("uploads",JArray(map(encode_resource encode_upload encode_attachment)(uploads s)));("preview",encode_resource encode_preview JString(preview s));("directory",encode_resource encode_directory(fun j=>j)(directory s));("directory_location",JString(directory_location s));("preparations",JArray(map(encode_resource encode_preparation encode_directory_observation)(preparations s)));("workspace_git",encode_resource encode_git_request JBool(workspace_git s));
   ("cloud_repository",encode_resource encode_git_request JBool(cloud_repository s));
-  ("command_assessments",JArray(map(encode_resource CommandAssessment.encode_request CommandAssessment.encode_observation)(command_assessments s)));("model_preference",match model_preference s with None=>JNull|Some value=>preference_json value end);("storage_problem",match storage_problem s with None=>JNull|Some message=>JString message end);("service_configuration", Configuration.encode (service_configuration s))].
+  ("command_assessments",JArray(map(encode_resource CommandAssessment.encode_request CommandAssessment.encode_observation)(command_assessments s)));("model_preference",match model_preference s with None=>JNull|Some value=>preference_json value end);("storage_problem",match storage_problem s with None=>JNull|Some message=>JString message end);("service_configuration", Configuration.encode (service_configuration s));("archived_query", JString (archived_query s));
+  ("requested_settings_section", match requested_settings_section s with Some section=>JString (settings_section_name section)|None=>JNull end)].
 Definition decode_services j :=
   c<-bind(field "connection" j)decode_connection;;o<-bind(field "settings_return" j)(fun value=>match value with JNull=>Some None|JString trigger=>Some(Some trigger)|_=>None end);;
   section<-bind(string_field "settings_section" j)decode_settings_section;;
@@ -443,7 +519,11 @@ Definition decode_services j :=
   d<-bind(field "directory" j)(decode_resource decode_directory decode_directory_catalog);;
   l<-string_field "directory_location" j;;pref<-bind(field "model_preference" j)(fun value=>match value with JNull=>Some None|_=>option_map (@Some (string*string))(decode_preference value)end);;problem<-bind(field "storage_problem" j)(fun value=>match value with JNull=>Some None|JString message=>Some(Some message)|_=>None end);;ps<-list_field(decode_resource decode_preparation decode_directory_observation) "preparations" j;;git<-bind(field "workspace_git" j)(decode_resource decode_git_request as_bool);;
   cloud<-bind(field "cloud_repository" j)(decode_resource decode_git_request as_bool);;
-  assessments<-list_field(decode_resource CommandAssessment.decode_request CommandAssessment.decode_observation)"command_assessments" j;;configuration<-bind(field "service_configuration" j)Configuration.decode;;Some(Services c o section a n u p d l pref problem ps git cloud assessments configuration).
+  assessments<-list_field(decode_resource CommandAssessment.decode_request CommandAssessment.decode_observation)"command_assessments" j;;configuration<-bind(field "service_configuration" j)Configuration.decode;;
+  query<-string_field "archived_query" j;;
+  requested<-bind(field "requested_settings_section" j)(fun value=>match value with
+    |JNull=>Some None|JString name=>option_map (@Some SettingsSection)(decode_settings_section name)|_=>None end);;
+  Some(Services c o section requested a n u p d l pref problem ps git cloud assessments configuration query).
 Definition encode_effect e :=
   let effect kind fields:=JObject(("type",JString kind)::fields)in
   match e with
@@ -468,6 +548,8 @@ Definition encode_effect e :=
   | ListDirectory t p e environment=>effect "list_directory"(task_observation_fields e
     ([("ticket",number t);("path",JString p)]++directory_environment_fields environment))
   | DirectoryChosen e p=>effect "directory_chosen"[("editor",encode_editor e);("path",JString p)]
+  | DirectoryValidated e occurrence typed canonical=>effect "directory_validated"
+    [("editor",encode_editor e);("occurrence",number occurrence);("entered",JString typed);("path",JString canonical)]
   | Focus t=>effect "focus"[("key",JString t)]end.
 Definition decode_outcome {A} (decode:json->option A) (j:json) : option(sum string A):=
   ok<-bool_field "ok" j;;if ok then v<-bind(field "value" j)decode;;Some(inr v)else e<-string_field "error" j;;Some(inl e).

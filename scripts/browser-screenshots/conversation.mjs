@@ -137,14 +137,14 @@ async function captureConversation(page, fixture) {
   await side.waitFor({ state: 'hidden' });
 
   await atEachSize(async viewport => {
-    await button(actions, 'Task details').click();
+    await button(actions, '任务详情').click();
     await details.waitFor();
     const body = details.locator('[data-surface-role="dialog-body"]');
     await body.evaluate(node => { node.scrollTop = 0; });
     await capture(page, 'task-details', viewport);
     await scrollToEnd(body);
     await capture(page, 'task-details', viewport, 'bottom');
-    await button(details, 'Close panel').or(button(details, 'Task details')).click();
+    await button(details, '关闭任务详情').or(button(details, '任务详情')).click();
     await details.waitFor({ state: 'hidden' });
 
     await button(actions, 'More actions').click();
@@ -190,11 +190,11 @@ async function captureConversation(page, fixture) {
     mimeType: 'text/plain',
     buffer: Buffer.from('unsupported'),
   });
-  await composer.getByText('Upload failed', { exact: true }).waitFor();
+  await composer.getByText('上传失败', { exact: true }).waitFor();
   await atEachSize(async viewport => {
     await capture(page, 'upload-error', viewport);
     if (viewport.id === 'large') {
-      await button(composer, 'Remove failed upload').scrollIntoViewIfNeeded();
+      await button(composer, '移除上传失败的附件').scrollIntoViewIfNeeded();
       await scrollToEnd(conversation);
       await capture(page, 'upload-error', viewport, 'bottom');
     }

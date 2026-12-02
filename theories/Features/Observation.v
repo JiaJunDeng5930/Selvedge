@@ -11,7 +11,8 @@ Open Scope string_scope.
 Open Scope list_scope.
 Definition work_json (id : N) (value : Selvedge.Features.Domain.work) := JObject [
  ("work_id", number id); ("name", JString (Selvedge.Features.Domain.work_name value));
- ("source", JString (Selvedge.Features.Domain.work_ui_source value)); ("revision", number (Selvedge.Features.Domain.work_ui_revision value))].
+ ("source", JString (Selvedge.Features.Domain.work_ui_source value)); ("revision", number (Selvedge.Features.Domain.work_ui_revision value));
+ ("archived", JBool (Selvedge.Features.Domain.work_archived value))].
 Definition stage_name := Selvedge.Features.Domain.stage_name.
 Definition priority_name := Selvedge.Features.Domain.priority_name.
 Definition owner_name := Selvedge.Features.Domain.owner_name.
@@ -92,7 +93,7 @@ Definition card_json_in_world (value:world) (id:N) (card:Selvedge.Features.Domai
      | Selvedge.Features.Domain.Completed=>"completed"|Selvedge.Features.Domain.Blocked=>"failed"|_=>"not_started"end
    else BoardFacts.activity card value));("capabilities",JObject [
  ("edit",JBool (BoardFacts.editable card));("metadata",JBool (BoardFacts.editable card));("regenerate",JBool (BoardFacts.request_available card));("drag",JBool (BoardFacts.editable card));
- ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (negb (BoardFacts.busy card value)))])]) | other=>other end.
+ ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (BoardFacts.deletable id card value))])]) | other=>other end.
 Definition board_json_in_world (value:world) :=
  let board:=Selvedge.Features.Domain.feature_board (world_features value) in JObject [
  ("cards", JArray (present_values (card_json_in_world value) (Selvedge.Features.Domain.board_cards board)));
@@ -104,11 +105,25 @@ Definition first_request := Selvedge.Kernel.Domain.first_request.
 Definition named_title (item:Selvedge.Features.Domain.title_state) :=
  match item with
  | Selvedge.Features.Domain.Named title=>Some title | _=>None end.
+Fixpoint first_spoken_title (messages : list message) : option string :=
+ match messages with
+ | [] => None
+ | SpeechTranscript _ _ _ UserSpeaker _ text :: rest =>
+   let title := Titles.spoken_preview text in
+   if String.eqb title "" then first_spoken_title rest else Some title
+ | _ :: rest => first_spoken_title rest
+ end.
 Definition task_title (id:N) (task:task) (features:Selvedge.Features.Domain.state) :=
  let named:=match IndexedRegistry.Slots.find (IndexedRegistry.key id)
    (Selvedge.Features.Domain.feature_titles features) with
    | Some item=>named_title item | None=>None end in
  match named with Some title=>title | None=>
  let request:=Titles.preview (first_request (task_history task)) in
- if String.eqb request "" then String.append "Task #" (Selvedge.Features.Domain.decimal_text id) else request
+ if String.eqb request "" then
+   let number := Selvedge.Features.Domain.decimal_text id in
+   match first_spoken_title (task_history task) with
+   | Some title => ("语音 · " ++ title ++ " · #" ++ number)%string
+   | None => ("Task #" ++ number)%string
+   end
+ else request
  end.

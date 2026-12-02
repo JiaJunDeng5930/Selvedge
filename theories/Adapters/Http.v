@@ -213,6 +213,10 @@ Definition audio_admission (source : json) :=
     if starts (str source "mime") "audio/" &&
        bound (get source "body_bytes") 0 Audio.asr_max_bytes && bound (get source "elapsed_ms") 0 Audio.request_timeout_ms
     then audio_limits else audio_reject "Audio upload requires audio MIME and is limited to 25 MiB and 120 seconds"
+  (* DEFENSE: The authenticated stop request can arrive after the same session's
+     event stream disconnected and released it. *)
+  else if String.eqb kind "stop" && nonempty_text (get source "browser_id") &&
+    negb (boolean_field source "exists") then audio_limits
   else if nonempty_text (get source "browser_id") && equal (get source "browser_id") (get source "owner") &&
     boolean_field source "exists" && bound (get source "elapsed_ms") 0 Audio.session_max_ms
   then audio_limits else audio_reject "Audio session is unavailable to this browser".

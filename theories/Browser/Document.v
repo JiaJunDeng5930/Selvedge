@@ -10,6 +10,7 @@ From Selvedge.Interaction Require Import Audit Identity.
 From Selvedge.Browser.Session Require Appearance.
 From Selvedge.Interaction.Submission Require Fields Parameters.
 From Selvedge.Features Require BoardFilter Domain.
+From Selvedge.Kernel Require Images.
 From Selvedge.Interaction.Interactive Require Expand Vocabulary Presentation Local State.
 From Selvedge.Browser.Presentation Require Roles Information Composition Gesture.
 From Selvedge.Browser.Scene Require Model Surface.
@@ -21,6 +22,18 @@ Module S := Surface.
 Module IP := Selvedge.Interaction.Interactive.Presentation.
 Module UX := Selvedge.Interaction.Experience.Model.
 Definition text_number n := show_natural n.
+Definition card_title_parts (text : string) : list DOM.node :=
+ let separator := " · "%string in
+ match String.index 0 separator text with
+ | Some boundary =>
+   let after := boundary + String.length separator in
+   if (0 <? boundary)%nat && (after <? String.length text)%nat then
+     let segment value := DOM.Element "" "span" [("data-card-title-part","")] [] [] (JObject []) [DOM.Text value] in
+     [segment (String.substring 0 (after - 1) text); DOM.Text " ";
+      segment (String.substring after (String.length text) text)]
+   else [DOM.Text text]
+ | None => [DOM.Text text]
+ end.
 Definition flag (value:bool) := if value then "true" else "false".
 Definition empty := JObject [].
 Definition task_row_native_key key := (key++"/row")%string.
@@ -67,15 +80,20 @@ Definition task_tool_observation (face:S.task_tool_face) :=
 Definition task_history_status key (face:option S.task_tool_face) :=
  DOM.Element (key++"/status")%string "span" [("data-tool-status","")] [] [] empty
  (match face with
- |Some value=>
-   if S.task_tool_running value then
+ |Some value=>match S.task_tool_status value with
+   |S.ToolRunning=>
     [DOM.Element (key++"/running")%string "span" [("data-tool-running","");("role","status");("aria-label","正在运行")] [] [] empty
      [DOM.Element "" "span" [("data-tool-spinner","");("aria-hidden","true")] [] [] empty [];
       DOM.Element (key++"/time")%string "time" ([("data-tool-elapsed","");("aria-hidden","true")]++task_tool_observation value)
        [] [] empty []]]
-   else if S.task_tool_failed value then
+   |S.ToolFailed=>
     [DOM.Element "" "span" [("data-tool-failed","");("role","img");("aria-label","调用失败")] [] [] empty (glyph "task-alert")]
-   else []
+   |S.ToolApprovalFailed=>
+    [DOM.Element "" "span" [("data-tool-failed","");("role","img");("aria-label","审批失败")] [] [] empty (glyph "task-alert")]
+   |S.ToolApprovalDenied=>
+    [DOM.Element "" "span" [("data-tool-approval-denied","")] [] [] empty
+      [DOM.Text "审批已拒绝 · 未执行"]]
+   |S.ToolQuiet=>[]end
  |None=>[]end).
 Definition agent_attribution key role : list DOM.node :=
  match role with
@@ -226,12 +244,65 @@ Fixpoint directory_path_parts (chunk path : string) : list DOM.node :=
      directory_path_segment chunk :: DOM.Element "" "wbr" [] [] [] (JObject []) [] :: directory_path_parts "" rest
    else directory_path_parts chunk rest
  end.
+Definition command_source_text reversed :=
+ DOM.Text (String.string_of_list_ascii (rev reversed)).
+Fixpoint command_word_parts (source : string) (chunk : list ascii) (parts : list DOM.node) :=
+ match source with
+ | EmptyString => rev (command_source_text chunk :: parts)
+ | String byte rest =>
+   let chunk := byte :: chunk in
+   if Ascii.eqb byte "_"%char || Ascii.eqb byte "-"%char then
+     command_word_parts rest []
+      (DOM.Element "" "wbr" [] [] [] (JObject []) [] :: command_source_text chunk :: parts)
+   else command_word_parts rest chunk parts
+ end.
+Definition add_command_word (reversed : list ascii) (parts : list DOM.node) :=
+ match reversed with
+ | [] => parts
+ | _ => DOM.Element "" "span" [("data-approval-command-word","")] [] [] (JObject [])
+      (command_word_parts (String.string_of_list_ascii (rev reversed)) [] []) :: parts
+ end.
+Fixpoint command_line_words (source : string) (word : list ascii) (parts : list DOM.node) :=
+ match source with
+ | EmptyString => rev (add_command_word word parts)
+ | String byte rest =>
+   if existsb (Ascii.eqb byte) [" "%char; ascii_of_nat 9; ascii_of_nat 13] then
+     match word, rest with
+     | _ :: _, String last EmptyString =>
+       (* Keep the terminal backslash beside its preceding word when that word wraps. *)
+       if Ascii.eqb last (ascii_of_nat 92) then rev (add_command_word (last :: byte :: word) parts)
+       else command_line_words rest [] (DOM.Text (String byte EmptyString) :: add_command_word word parts)
+     | _, _ => command_line_words rest [] (DOM.Text (String byte EmptyString) :: add_command_word word parts)
+     end
+   else command_line_words rest (byte :: word) parts
+ end.
+Definition command_source_line reversed ending :=
+ DOM.Element "" "span" [("data-approval-command-line","")] [] [] (JObject [])
+   (command_line_words (String.string_of_list_ascii (rev reversed)) [] [] ++ ending).
+Fixpoint command_source_parts (source : string) (line : list ascii) (parts : list DOM.node) :=
+ match source with
+ | EmptyString =>
+   match line, parts with
+   | [], _ :: _ => rev parts
+   | _, _ => rev (command_source_line line [] :: parts)
+   end
+ | String byte rest =>
+   if Ascii.eqb byte (ascii_of_nat 10) then
+     let '(text, separator) := match line with
+     | last :: previous =>
+       if Ascii.eqb last (ascii_of_nat 13) then (previous, String last (String byte EmptyString))
+       else (line, String byte EmptyString)
+     | [] => (line, String byte EmptyString)
+     end in
+     command_source_parts rest [] (command_source_line text [DOM.Text separator] :: parts)
+   else command_source_parts rest (byte :: line) parts
+ end.
 Definition native_string value := match value with
  | JString value=>value | JNull=>"" | value=>render_json value end.
 Definition native_checked value := match value with JBool value=>value|_=>false end.
-Definition physical_markdown env tier kind wrapper_key markdown_key text complete metadata : DOM.node :=
+Definition physical_markdown tier kind wrapper_key markdown_key text complete metadata : DOM.node :=
  DOM.Element wrapper_key "div" [("class","physical-markdown")]
-  (NativeAppearance.markdown_properties env tier kind) [] (JObject [])
+  (NativeAppearance.markdown_properties tier kind) [] (JObject [])
   [DOM.Markdown markdown_key text complete metadata].
 Definition selection_json text (value:option Draft.selection) := match value with
  |None=>JNull|Some value=>match DraftCodec.native_selection text value with Some value=>value|None=>JNull end end.
@@ -273,7 +344,7 @@ Definition editor {A} env (activity:bool) key label generation owner field (valu
    Fields.MessageText,Some _=>true|_,_=>false end))] in
  let attrs:=attributes ++ [("aria-label",label)] ++
  (match field with
- |Fields.MessageText=>[("placeholder",match owner with Identity.NewTask _=>"描述你想完成的任务…"|_=>"输入消息…"end);
+ |Fields.MessageText=>[("placeholder",match owner with Identity.NewTask _=>"你想完成什么？"|_=>"输入消息…"end);
    ("data-focus-alias","composer-message")]
  |Fields.CardLabels=>[("placeholder","每行一个标签")]
  |Fields.WorkName=>[("aria-required","true")]
@@ -403,7 +474,7 @@ Definition area_for {A} inherited role (meaning:S.meaning A) := match meaning wi
  |S.ActivityGroup _ _ _ behavior|S.LayerRegion behavior=>
    match Model.layer_presentation behavior with Model.AnchoredMenu|Model.ComposerMenu=>MenuArea|_=>DialogArea end
  |S.ChoiceGroup|S.DecisionGroup _ _=>match inherited with MenuArea=>MenuArea|_=>ChoiceGroupArea end
- |S.BoardGroup S.ViewChoices=>BoardViewArea
+ |S.BoardGroup S.ViewChoices|S.BoardGroup S.SearchArea=>BoardViewArea
  |S.BoardGroup S.SecondaryActions|S.BoardGroup S.PrimaryAction=>ToolbarArea
  |_=>match role with Roles.Composer|Roles.ComposerActions=>ComposerArea
  |Roles.Main=>PageArea|Roles.CodeBlock=>CodeArea|Roles.Field=>CollectionArea
@@ -422,7 +493,7 @@ Definition heading_properties env (activity:bool) context :=
   Typography.Medium.
 Definition purpose_icon purpose := let purpose:=C.action_purpose purpose in match purpose with
  |C.OpenPanel "inspector" _ true=>Some "inspector-close"
- |C.MessageSubmission=>Some "arrow-up"|C.CreateItem|C.ProjectTaskCreation=>Some "plus"
+ |C.MessageSubmission=>Some "arrow-up"|C.CreateItem=>Some "plus"|C.ProjectTaskCreation=>Some "conversation"
  |C.WorkCreation=>Some "plus"|C.EditItem=>Some "pencil"|C.NavigateTo icon|C.OpenPanel icon _ _=>Some icon
  |C.ApplicationSettings _=>Some "settings"|C.GlobalDestinations _=>Some "menu-lines"
  |C.ForkTask=>Some "branch"|C.CompactTask=>Some "compact"
@@ -444,7 +515,7 @@ Definition purpose_icon purpose := let purpose:=C.action_purpose purpose in matc
  |C.Connect true _=>Some "spinner"|_=>None end.
 Definition icon_only purpose area := let purpose:=C.action_purpose purpose in match purpose,area with
  |C.WorkCreation,DialogArea|C.WorkCreation,DialogActionsArea|C.WorkCreation,TouchNavigationArea|C.WorkCreation,MenuArea
- |C.Dismiss,DialogActionsArea=>false
+ |C.Dismiss,DialogActionsArea|C.OpenPanel "filter-funnel" _ _,BoardViewArea=>false
  |C.WorkCreation,_|C.EditItem,NavigationArea|C.EditItem,TouchNavigationArea
  |C.ForkTask,PageArea|C.ForkTask,DialogArea
  |C.MessageSubmission,ComposerArea|C.Dismiss,_|C.MoreActions _,_|C.Latest,_|C.ToggleNavigation _,_
@@ -562,11 +633,13 @@ Definition control_styles purpose role := let purpose:=C.action_purpose purpose 
  |_,Roles.CompactNavigationEntry _=>[("inline-size","100%");("justify-content","start")]
  |C.ActivityDestination,_=>[("inline-size","100%");("justify-content","space-between");("text-align","start")]
  |_,_=>[]end.
-Definition navigation_title key label children :=
+Definition word_break_attributes := [("data-chinese-word-breaks","")].
+Definition navigation_title key label word_breaks children :=
  DOM.Element key "span"
   ([("data-navigation-slot","title")]++ControlContent.single_line_attributes label)
   (ControlContent.single_line_properties++[("flex","1 1 0%");("text-align","start")]) [] empty
-  (ControlContent.single_line_content (match children with []=>[DOM.Text label]|_=>children end)).
+  [ControlContent.box "" "span" (("data-single-line-content","")::word_breaks) []
+    (match children with []=>[DOM.Text label]|_=>children end)].
 Definition navigation_glyph key slot attrs content :=
  DOM.Element key "span" (("data-navigation-slot",slot)::attrs)
   [("display","inline-grid");("place-items","center");("inline-size","16px");
@@ -578,22 +651,22 @@ Definition face_children purpose area role label children :=
    |_=>children end in
  let icon:=match purpose_icon purpose with Some name=>glyph name|None=>[]end in
  match role with
- |Roles.WorkTab _=>[navigation_title "" label children]
+ |Roles.WorkTab _=>[navigation_title "" label [] children]
  |Roles.WorkOverviewButton count=>artwork "columns"++[DOM.Text(text_number count)]
  |Roles.CompactWorkScope title _=>
    artwork "columns"++
    [ControlContent.single_line_span "" (ControlContent.single_line_attributes title)
      (ControlContent.single_line_properties++[("flex","1 1 0%");("text-align","start")]) title]++
    artwork "chevron-down"
- |Roles.GlobalNavigationEntry _ compact=>if compact then icon else icon++[navigation_title "" label children]
+ |Roles.GlobalNavigationEntry _ compact=>if compact then icon else icon++[navigation_title "" label [] children]
  |Roles.CompactNavigationEntry _=>
-   [navigation_glyph "" "leading" [] icon;navigation_title "" label children]
+   [navigation_glyph "" "leading" [] icon;navigation_title "" label [] children]
  |Roles.NavigationEntry _=>match purpose,area with
    |C.NavigateTo "home",NavigationArea=>
     [DOM.Element "" "span" [("data-selvedge-mark","");("aria-hidden","true")] [] [] empty [DOM.Text "S"];
      DOM.Element "" "span" [] [("font-weight","600")] [] empty [DOM.Text "Selvedge"]]
    |_,_=>match icon with []=>[]|_=>[navigation_glyph "" "leading" [] icon]end++
-    [navigation_title "" label children] end
+    [navigation_title "" label [] children] end
  |_=>match purpose with
  |C.ChooseValue _|C.WorkspacePicker _=>icon++text++artwork "chevron-down"
  |C.ActivityDestination=>text++artwork "chevron-right"
@@ -612,7 +685,7 @@ Definition choice_content env (activity : bool) key (selected : bool) (leading c
  [DOM.Element (key++"/choice-text")%string "span" []
    [("display","flex");("flex-direction","column");("gap",Typography.px(scale 2));
     ("flex","1 1 0%");("min-inline-size","0");("text-align","start")] [] empty content;
-  DOM.Element (key++"/choice-mark")%string "span" [("aria-hidden","true")]
+  DOM.Element (key++"/choice-mark")%string "span" [("aria-hidden","true");("data-choice-mark","")]
    [("display","flex");("align-items","center");("justify-content","center");
     ("inline-size",Typography.px(scale 20));("block-size",Typography.px(scale 20));
     ("--control-icon-size",Typography.px(scale 16));("flex","none")]
@@ -653,7 +726,7 @@ Definition card_part {A} (describe:A->C.purpose) (more:bool) (values:list(S.node
    |_=>rest end
  |_=>rest end)[]values.
 Definition task_notice_content notice := match notice with
- |S.NoticeRunning=>("running","play-triangle","运行中")
+ |S.NoticeRunning=>("running","spinner","运行中")
  |S.NoticeWaiting=>("waiting","clock","等待审批")
  |S.NoticeFailure=>("failure","warning","执行出错")
  |S.NoticePaused=>("paused","pause-bars","已暂停")
@@ -843,7 +916,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
   |_,S.InformationText Information.NavigationCaption=>true
   |_,S.InformationText Information.FieldValue=>String.eqb (S.semantic_key value) "name"
   |_,S.InformationText _=>existsb (String.eqb (S.semantic_key value))
-     ["side/parent";"model-name";"task-graph/title";"task-graph/project";"attachment-name"]
+     ["side/parent";"task-graph/title";"task-graph/project";"attachment-name"]
   |_,_=>false end in
  let current_area:=area_for inherited_area role meaning in
  let activity:=match meaning with S.ActivityGroup _ _ _ _|S.ActivityRow _=>true
@@ -880,6 +953,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  (match meaning with S.ActionUnit _ _=>[("data-focus-owner","aggregate")]|_=>[]end) ++
  (match role with
   | Roles.Timeline => [("tabindex","0")]
+  | Roles.ApprovalQueue => [("role","region");("tabindex","0")]
   | Roles.UserMessage | Roles.AssistantMessage | Roles.MonitoredMessage | Roles.Activity =>
     [("data-reading-anchor","true");("data-reading-identity",reading_identity value)]
   | Roles.Composer => [("data-composer-dock","true");("data-focus-owner","aggregate")]
@@ -914,7 +988,11 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  DOM.Element key tag (attrs++extra) (styles++field_styles) events metadata content in
  let button (submit:bool) action extra:=
  let purpose:=describe(Model.control_input action)in
- let focusable:=andb (icon_control purpose current_area role) (match role with Roles.NavigationEntry _=>false|_=>true end) in
+ let status_action:=match source,C.action_purpose purpose with
+   |S.TaskRow _ _ (Some notice) _,C.MoreActions _=>Some(task_notice_content notice)
+   |_,_=>None end in
+ let focusable:=match status_action with Some _=>true|None=>
+  andb (icon_control purpose current_area role) (match role with Roles.NavigationEntry _=>false|_=>true end)end in
  let available:=Model.available(Model.control_availability action) in
  let property_help:=match meaning with S.SettingEntry _ property _|S.SupportingControl _ _ property _=>Some(UX.property_help property)|_=>None end in
  let type_:=(if andb submit available then "submit" else "button") in
@@ -945,9 +1023,9 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  let has_help:=negb(String.eqb help "") in
  let describe_help:=has_help && negb(String.eqb help (Model.control_label action)) in
  let extra:=match summary_choice with Some (_,selected)=>("aria-pressed",flag selected)::extra|_=>extra end in
- let extra:=match source,C.action_purpose purpose with
-  |S.TaskRow _ _ (Some _) _,C.NavigateTo _=>("aria-describedby",(key++"/status-slot")%string)::extra
-  |_,_=>extra end in
+ let extra:=match status_action with
+  |Some(kind,_,_)=>("data-navigation-slot","status")::("data-task-notice",kind)::extra
+  |None=>extra end in
  DOM.Element key "button" (attrs++[("type",type_)] ++control_attributes (focusable || negb available) action++
  (match property_help with Some name=>[("aria-label",name)]|None=>[]end)++
  (match role with Roles.WorkOverviewButton count=>[("aria-label",("Work overview · "++text_number count++" tab(s)")%string)]
@@ -968,13 +1046,14 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  if N.eqb card(Model.card_identity face)then[DOM.Text(Model.card_title face)]
  else face_children purpose current_area role(Model.control_label action)children
  |S.WorkChoice _ _ _,_=>artwork "columns"++children
- |S.TaskRow _ _ notice _,C.NavigateTo _=>
- navigation_title (key++"/title-slot")%string (Model.control_label action) children ::
-  match notice with None=>[]|Some notice=>
-   let status_key:=(key++"/status-slot")%string in
-   let '(kind,symbol,caption):=task_notice_content notice in
-   [navigation_glyph status_key "status" [("id",status_key);("role","img");("aria-label",caption);
-     ("title",caption);("data-task-notice",kind)] (glyph symbol)] end
+ |S.TaskRow _ _ _ _,C.NavigateTo _=>
+   let word_breaks:=match current_area with NavigationArea|TouchNavigationArea=>[]|_=>word_break_attributes end in
+   match S.node_children value,children with
+   |heading::_::[], heading_node::identity::[]=>
+     [navigation_title (key++"/title-slot")%string (S.node_label heading) word_breaks [heading_node];identity]
+   |_,_=>[navigation_title (key++"/title-slot")%string (Model.control_label action) word_breaks children] end
+ |S.TaskRow _ _ _ _,C.MoreActions _=>
+   match status_action with Some(_,symbol,_)=>glyph symbol|None=>[]end
  |_,_=>match linked_status with
   |Some _=>glyph "conversation"++
       [DOM.Element (key++"/caption")%string "span" [("data-linked-conversation-caption","")]
@@ -1000,12 +1079,20 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    [("id",String.append key "/help");("class","visually-hidden")] [] [] empty
    [DOM.Text help]] else []))in
  match meaning with
- |S.InformationText info=>if String.eqb (S.semantic_key value) "workflow-run-time"
+ |S.InformationText info=>
+   let task_title:=String.eqb (S.semantic_key value) "task-visible-title" &&
+     match current_area with NavigationArea|TouchNavigationArea=>false|_=>true end in
+   if String.eqb (S.semantic_key value) "workflow-run-time"
    then element "time" [("data-epoch-seconds",label)] [] empty []
-   else element (text_tag info) ([("tabindex","-1")] ++
+   else element (text_tag info) ([("tabindex",
+     if String.eqb (S.semantic_key value) "workflow-disconnected-task-names" then "0" else "-1")] ++
+     (if task_title || String.eqb (S.semantic_key value) "title-prompts/help" then word_break_attributes else []) ++
    match info with Information.Status=>[("role","status")]|_=>[]end) [] empty
-   (if single_line then ControlContent.single_line_content [DOM.Text label]
-    else if String.eqb (S.semantic_key value) "full-path"
+   (if single_line then match source with
+    |S.PageRegion Composition.ProjectTitle _=>
+      [ControlContent.box "" "span" (("data-single-line-content","")::word_break_attributes) [] [DOM.Text label]]
+    |_=>ControlContent.single_line_content [DOM.Text label] end
+    else if existsb (String.eqb (S.semantic_key value)) ["full-path";"project-path-description"]
     then directory_path_parts "" label else [DOM.Text label])
  |S.ReadOnly text=>if String.eqb (S.semantic_key value) "workflow-instance-dot" then
    DOM.Element key "span" (attrs++[("aria-hidden","true")])
@@ -1017,11 +1104,15 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    else element "span" [] [] empty [DOM.Text text]
  |S.HistoryMatch before matched after=>element "span" [] [] empty
  [DOM.Text before;DOM.Element "" "mark" [] [] [] empty [DOM.Text matched];DOM.Text after]
- |S.Fact text=>element "span"
+ |S.Fact text=>if String.eqb (S.semantic_key value) "approval-command-source" then
+   element "code" [] [] empty (command_source_parts text [] [])
+ else let caption:=if String.eqb text ""then "—"else text in
+ element "span"
  [] [] empty
  (if String.eqb (S.semantic_key value) "directory-path-value"
   then directory_path_parts "" text
-  else [DOM.Text(if String.eqb text ""then "—"else text)])
+  else if String.eqb (S.semantic_key value) "card-title-value" then card_title_parts caption
+  else [DOM.Text caption])
  |S.ExternalLink url=>element "a"
  [("href",url);("target","_blank");("rel","noopener noreferrer")] [] empty [DOM.Text label]
  |S.ActionFeedback _ _ message=>element "p"
@@ -1030,7 +1121,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |S.DirectoryBrowserLocation path=>element "p" [] [] empty [DOM.Text path]
  |S.PublishedText document=>element (role_tag role) [] [] empty
  (List.app (agent_attribution key role)
- (physical_markdown env (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
+ (physical_markdown (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
  (String.append key "/@physical-markdown") (message_markdown_key key)
  (DocumentPublication.published_text document)
  (match DocumentPublication.published_ending document with
@@ -1038,7 +1129,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  (match DocumentPublication.encode_document document with JObject fields=>JObject(("view",Observation.encode_view view)::fields)|metadata=>metadata end)::children))
  |S.RichText provenance text=>element (role_tag role) [] [] empty
  (List.app (agent_attribution key role)
- (physical_markdown env (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
+ (physical_markdown (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.PublishedMarkdown
  (String.append key "/@physical-markdown") (message_markdown_key key) text
  (match provenance with CodeSource.Generated _ _ _ complete=>complete|_=>true end)
  (JObject [("source",CodeSource.encode_source provenance);("view",Observation.encode_view view)])::children))
@@ -1050,10 +1141,10 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     [DOM.Element (key++"/bubble") "div" [("data-monitored-bubble","")] [] [] empty
      ((if joins_previous then [] else
        [DOM.Element (key++"/sender-name") "div" [("data-monitored-author","")] [] [] empty [DOM.Text author]]) ++
-      [physical_markdown env Typography.Body NativeAppearance.PublishedMarkdown
+      [physical_markdown Typography.Body NativeAppearance.PublishedMarkdown
        (key++"/@physical-markdown") (message_markdown_key key) text true
        (JObject [("source",CodeSource.encode_source provenance);("view",Observation.encode_view view)])])])
- |S.EmbeddedMarkdown text=>physical_markdown env (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.EmbeddedMarkdown
+ |S.EmbeddedMarkdown text=>physical_markdown (if activity then Typography.ActivityPrimary else Typography.Body) NativeAppearance.EmbeddedMarkdown
  (String.append key "/@physical-markdown") key text true empty
  |S.CodeFacts facts=>
  let who:=CodeBlock.presented_identity facts in
@@ -1122,7 +1213,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |S.HistorySearchScope project selected values _=>label_field env activity key label false
  (element "select" [("value",match selected with None=>""|Some n=>text_number n end)]
  [event key generation "change" "value" Gesture.Change] empty (choices key (match selected with None=>""|Some n=>text_number n end) values))
- |S.BoardSearch selection _=>element "input" [("type","search");("value",BoardFilter.filter_query selection);("placeholder",label)] [event key generation "input" "value" Gesture.Search] empty []
+ |S.BoardSearch selection _=>element "input" [("type","search");("value",BoardFilter.filter_query selection);("placeholder","搜索")] [event key generation "input" "value" Gesture.Search] empty []
  |S.SearchChoices query _=>element "input" [("type","search");("value",query);("placeholder",label)] [event key generation "input" "value" Gesture.Search] empty []
  |S.EffortRange options=>
  let visible:=S.visible_efforts options in
@@ -1131,6 +1222,8 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  let selected:=Nat.min last(fold_right(fun (entry:bool*Model.control A) index=>
    if fst entry then 0%nat else Nat.succ index)0%nat visible)in
  let show_index:=fun index=>text_number(N.of_nat index)in
+ DOM.Element (key++"/effort")%string "div" [("data-model-effort","")] [] [] empty
+ [DOM.Element (key++"/caption")%string "span" [("data-model-effort-caption","");("aria-hidden","true")] [] [] empty [DOM.Text label];
  DOM.Element (key++"/track")%string "div" [("data-model-effort-track","")]
   [("--effort-index",show_index selected);("--effort-last",show_index(Nat.max 1 last))] [] empty
   [DOM.Element (key++"/marks")%string "div" [("data-effort-marks","");("aria-hidden","true")] [] [] empty
@@ -1140,22 +1233,30 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        ("data-model-effort-range","");("aria-valuetext",nth selected labels "");
        ("data-effort-labels",TextJson.render_json(JArray(map JString labels)))]++
       disabled(Nat.ltb 0 last))
-     (if Nat.ltb 0 last then [event key generation "change" "value" Gesture.Change] else []) empty []]
+     (if Nat.ltb 0 last then [event key generation "change" "value" Gesture.Change] else []) empty []];
+  DOM.Element (key++"/effort-labels")%string "div" [("data-model-effort-labels","");("aria-hidden","true")] [] [] empty
+    (map(fun text=>DOM.Element "" "span" [] [] [] empty [DOM.Text text])labels)]
  |S.ReceiveFile owner enabled _=>
  (* The native chooser remains the real input target. A label presents its
     paperclip face without exposing the browser's filename widget. *)
  let icon_only:=match owner,inherited_area with
  |Identity.Card _,_|Identity.CardForConversation _,_=>false
  |_,ComposerArea=>true|_,_=>false end in
+ let images_only:=match owner with Identity.NewTask _|Identity.Message _=>true|_=>false end in
+ let advice:=if images_only then "添加图片 · PNG、JPEG、GIF 或 WebP · 单张最多 10 MiB" else label in
  DOM.Element (key++"/@file-picker")%string "label" ([("for",key);("data-file-picker","")]++
-  if enabled then (if icon_only then [("title",label)] else [])
+  if enabled then (if icon_only then [("title",advice)] else [])
   else [("title","Unavailable in the current state")])
  ([("position","relative");("display","inline-flex");("align-items","center");
    ("justify-content","center");("gap","6px");("border-radius","6px");
    ("min-inline-size","32px");("min-block-size","32px");("flex","none");
    ("opacity",if enabled then "1"else"0.4");("cursor",if enabled then "pointer"else"default")]) [] empty
- ((artwork "paperclip" ++ (if icon_only then []else[DOM.Text label])) ++
- [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++(if enabled then[]else[("aria-description","Unavailable in the current state")])++disabled enabled)
+ ((artwork "paperclip" ++
+    (if icon_only then [DOM.Element (key++"/formats")%string "span" [("data-image-picker-formats","")] [] [] empty
+       [DOM.Text "PNG/JPEG/GIF/WebP"]] else [DOM.Text label])) ++
+ [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++
+   (if images_only then [("accept",String.concat "," Images.mime_types)] else [])++
+   (if enabled then [("aria-description",advice)] else [("aria-description","附件暂不可用")])++disabled enabled)
    [("position","absolute");("inset","0");("inline-size","100%");("block-size","100%");
     ("opacity","0");("padding","0");("border","0");("cursor","inherit")]
    [event key generation "change" "files" Gesture.Attach] empty []])
@@ -1239,7 +1340,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
      let stage_select:=DOM.Element (key++"/jump-to-stage")%string "select"
        [("data-board-stage-jump","");("aria-label","跳到状态列")] [] [] empty
        (DOM.Element (key++"/choose-stage")%string "option" [("value","")] [] [] empty
-         [DOM.Text "跳到状态列"] :: map stage_option Selvedge.Features.Domain.stages) in
+         [DOM.Text "跳到列"] :: map stage_option Selvedge.Features.Domain.stages) in
      element (role_tag role) region_attr [] empty (children++
        [DOM.Element (key++"/scroll")%string "div" [("data-board-scroll-controls","");("hidden","")] [] [] empty
          [stage_select; button "previous" "向左查看更多状态列" "chevron-left";
@@ -1316,13 +1417,23 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |S.ActivityContent expanded audit=>element "section" [("data-expanded",flag expanded)] [] empty
  (children ++ if expanded then map(fun face=>
  let face_key:=String.append key (String.append "/audit/" (text_number(Audit.face_occurrence face))) in
+ let source:=Audit.face_source face in
  let titled:=match Audit.face_kind face with
   |Audit.Diagnostic=>negb (String.eqb label (Audit.face_title face))
   |_=>true end in
+ let body:=match Audit.approval_fields source with
+ |Some fields=>
+   [DOM.Element "" "dl" [("data-approval-history-fields","")] [] [] empty
+    (flat_map (fun '(caption,value)=>
+      [DOM.Element "" "dt" [] [] [] empty [DOM.Text caption];
+       DOM.Element "" "dd" [] [] [] empty [DOM.Text value]]) fields);
+    DOM.Element (face_key++"/source") "details" [("data-approval-history-source","")] [] [] empty
+     [DOM.Element "" "summary" [] [] [] empty [DOM.Text "查看原始审批记录"];
+      DOM.Element "" "pre" [] [] [] empty [DOM.Text(TextJson.render_json source)]]]
+ |None=>[physical_markdown Typography.Support NativeAppearance.PublishedMarkdown (String.append face_key "/@physical-markdown") ""
+   (Audit.detail source) true (JObject [])] end in
  DOM.Element face_key "section" [] [] [] empty
- ((if titled then [DOM.Element "" "h4" [] [] [] empty [DOM.Text(Audit.face_title face)]] else [])++
-  [physical_markdown env Typography.Support NativeAppearance.PublishedMarkdown (String.append face_key "/@physical-markdown") ""
-   (Audit.detail(Audit.face_source face)) true (JObject [])]))audit else [])
+ ((if titled then [DOM.Element "" "h4" [] [] [] empty [DOM.Text(Audit.face_title face)]] else [])++body))audit else [])
  |S.SummaryList=>element "ul" [("role","list")]
  [] empty (map(fun child=>DOM.Element "" "li" [] [] [] empty [child])children)
  |S.SkillSuggestions field expanded active=>DOM.Element key "div"
@@ -1395,7 +1506,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        ([ControlContent.single_line_span "" (ControlContent.single_line_attributes label)
          ControlContent.single_line_properties label], children)
      else ([DOM.Text label], children) in
-   DOM.Element key "details" attrs styles [] empty
+   DOM.Element key "details" (attrs++[("data-content-disclosure","")]) styles [] empty
      (DOM.Element (key++"/summary")%string "summary" [] [] [] empty summary::body)
  |S.WorkflowWorkspace targets=>
    let canvas:=(key++"/viewport")%string in
@@ -1416,9 +1527,13 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
           DOM.Element (key++"/target")%string "select" [("data-workflow-target","");("aria-label","定位工作流")] [] [] empty
            (map (fun '(target,name)=>DOM.Element (key++"/target/"++target)%string "option"
               [("value",target)] [] [] empty [DOM.Text name]) targets)];
-        control "out" "−" "缩小画布"; control "in" "+" "放大画布"; control "fit" "适应" "适应工作流";
-        control "all" "总览" "查看所有工作流"];
-     DOM.Element (key++"/actions")%string "div" [("data-workflow-actions","")] [] [] empty toolbars;
+        control "out" "−" "缩小画布"; control "in" "+" "放大画布"; control "fit" "适应画布" "适应工作流";
+        control "all" "全部工作流" "查看所有工作流";
+        control "actions" "操作" "显示工作流操作";
+        control "list" "节点与连线" "节点与连线";
+        control "diagram" "画布" "返回工作流画布"];
+     DOM.Element (key++"/actions")%string "div" [("data-workflow-actions","")] [] [] empty
+       (control "reading-actions" "工作流操作" "工作流操作" :: toolbars);
      node_name_panel (key++"/node-name")%string [("data-workflow-node-detail","")];
      DOM.Element canvas "div" [("data-workflow-canvas","");("role","region");("aria-label",label);("tabindex","0")]
        [] [] empty [DOM.Element (canvas++"/plane")%string "div" [("data-workflow-plane","")] [] [] empty
@@ -1435,17 +1550,32 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
        (DOM.Element (key++"/placeholder")%string "option" [("value","")] [] [] empty [DOM.Text label] ::
         map (fun '(target,name)=>DOM.Element (key++"/"++target)%string "option"
           [("value",target)] [] [] empty [DOM.Text name]) targets)]
+ |S.WorkflowRelationshipLink target=>
+   element "button" [("type","button");("data-workflow-relationship-link",target)] [] empty
+     ([DOM.Element "" "span" [] [] [] empty [DOM.Text label]] ++ glyph "chevron-right")%list
  |S.Region=>if voice_disclosure then
-   let live:=existsb(fun child=>match S.node_meaning child with
-    |S.InformationText Information.Status=>true
-    |_=>String.eqb(S.semantic_key child)"speech/transcript" end)(S.node_children value)in
-   DOM.Element key "details" (attrs++[("data-voice-controls","")]++(if live then [("open","")]else[]))
+   DOM.Element key "details" (attrs++[("data-voice-controls","")])
      [("min-inline-size","0")] [] empty
-     [DOM.Element (key++"/summary")%string "summary" [("aria-label","Voice");("title","Voice")] [] [] empty (artwork "microphone");
+    [DOM.Element (key++"/summary")%string "summary" [("aria-label",label);("title",label)] [] [] empty (artwork "microphone");
       DOM.Element (key++"/controls")%string "div" [("data-voice-controls-body","")]
        (styles++[("flex-wrap","wrap");("block-size","auto")]) [] empty children]
+  else if String.eqb (S.semantic_key value) "workflow-relationship" then
+   element "section" [("data-workflow-relationship-node",key);("tabindex","-1")] [] empty children
+  else if String.eqb (S.semantic_key value) "workflow-disconnected-tasks" then
+   element "div" [] [] empty (children ++
+     [DOM.Element (key++"/show-connections")%string "button"
+       [("type","button");("data-workflow-show-connections","")] [] [] empty [DOM.Text "去添加连线"]])%list
+  else if String.eqb(S.semantic_key value)"composer/accessories" then
+   element (role_tag role) [] [] empty
+    (children ++ [DOM.Element (key++"/draft-size")%string "label" [("data-draft-expansion","")] [] [] empty
+     [DOM.Element (key++"/draft-size/input")%string "input"
+       [("type","checkbox");("role","switch");("aria-label","展开草稿")] [] [] empty [];
+      DOM.Element (key++"/draft-size/expand")%string "span" [("aria-hidden","true")] [] [] empty [DOM.Text "展开草稿"];
+      DOM.Element (key++"/draft-size/contract")%string "span" [("aria-hidden","true")] [] [] empty [DOM.Text "收起草稿"]]])%list
   else element (if String.eqb(S.semantic_key value)"choice-consequences" then "span" else role_tag role)
-   [] [] empty children
+   (if String.eqb (S.semantic_key value) "project-directory-input" &&
+       existsb (fun child=>String.eqb (S.semantic_key child) "unadded-directory") (S.node_children value)
+    then [("data-reveal-on-layout","true")] else []) [] empty children
  |S.ActivityRow _|S.WorkspaceMember _ _ _
  |S.ActionExplanation _ _|S.ProjectChooser _|S.DirectoryRow _ _
  |S.ContextSummary _=>element (role_tag role) [] [] empty children
@@ -1546,7 +1676,8 @@ Definition compile_document {A} (describe:A->C.purpose) env generation (surface:
  DOM.Element (String.append(S.workspace_key surface)"/overlays") "div" [("data-layer-stack","true")]
  [] [] empty (map compile layers)])
  "Selvedge" generation false
- (DOM.UpdateTarget "@document/root" [("data-theme",theme)] [("color-scheme",theme)]::flat_map (target_updates None) all) (surface_scopes(S.modal_nodes surface)).
+ (DOM.UpdateTarget "@document/root" [("data-theme",theme)] (NativeAppearance.document_properties env theme)::
+  flat_map (target_updates None) all) (surface_scopes(S.modal_nodes surface)).
 Definition recovery root generation reason : DOM.document := DOM.Document
  (DOM.Element "@browser/utility" "section"[("role","alert");("aria-label","无法显示界面")]
  (Typography.properties root Typography.Body Typography.Regular++

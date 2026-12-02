@@ -112,7 +112,7 @@ test('authored task summaries align statuses and values while keeping each item 
   const viewport = page.viewportSize();
   for (const width of [viewport.width, 390, 320]) {
     await page.setViewportSize({ width, height: viewport.height });
-    if (width < 500) await page.getByRole('button', { name: 'Open Task list', exact: true }).waitFor();
+    if (width < 500) await page.getByRole('button', { name: '打开对话列表', exact: true }).waitFor();
     const [welcome, tag] = await Promise.all([byText('你好，小岚 👋').boundingBox(), plan.boundingBox()]);
     assert.ok(welcome && tag && welcome.x + welcome.width <= tag.x + 1 && overlapsVertically(welcome, tag),
       `The short plan status is beside the greeting at ${width}px`);

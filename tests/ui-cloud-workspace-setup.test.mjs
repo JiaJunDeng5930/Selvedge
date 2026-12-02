@@ -43,7 +43,7 @@ test('without configured cloud, the composer offers current and host Git directo
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Start a host conversation.');
-  await page.getByRole('button', { name: 'Start task', exact: true, disabled: false }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true, disabled: false }).waitFor();
   assert.equal(probes.length, 0);
 
   const response = await fetch(`${running.address}/api/commands`, {
@@ -64,7 +64,7 @@ test('Tencent Cloud checks the working directory GitHub source before a message 
   await repository(root);
   const settings = await chooseCloud(page);
   const message = page.getByRole('combobox', { name: 'Task', exact: true });
-  const start = page.getByRole('button', { name: 'Start task', exact: true });
+  const start = page.getByRole('button', { name: '发送新对话', exact: true });
   const reason = settings.getByRole('status').filter({ hasText: '请选择包含提交和 GitHub 远端的 Git 仓库中的主目录。' });
   await reason.waitFor();
   await settings.getByText(/请推送包含 \.selvedge\/env\.sh 的当前提交/).waitFor();
@@ -78,7 +78,7 @@ test('Tencent Cloud checks the working directory GitHub source before a message 
   await reason.waitFor({ state: 'hidden' });
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Start task', exact: true, disabled: false }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true, disabled: false }).waitFor();
   assert.equal(await message.inputValue(), 'Keep this draft while I configure the GitHub source.');
 });
 
@@ -158,7 +158,7 @@ test('Tencent Cloud uses the project primary and rejects a stale check after a w
   await settings.waitFor();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Start task', exact: true, disabled: false }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true, disabled: false }).waitFor();
   assert.equal(await message.inputValue(), 'Keep this project conversation draft.');
   assert.deepEqual(submissions, [], 'Submitting with the override does not send a cloud command');
   const submitted = page.waitForRequest(request => request.url().endsWith('/api/browser/command')

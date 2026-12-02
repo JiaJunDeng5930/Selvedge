@@ -36,7 +36,7 @@ Definition directory_result state draft :=
 Definition editor_context state :=
  let services := State.service_state state in
  EC.Context (State.current_draft state)
-   (EC.Resources (fun e=>State.pending_editor e state)
+   (EC.Resources (fun e=>State.pending_editor e state) (State.pending_side_returns state)
      (fun e=>Services.blocks e services) (project_directory_buffer state) (directory_result state)
      (Services.workspace_git services) (Services.cloud_repository services)
      (Services.connected services)

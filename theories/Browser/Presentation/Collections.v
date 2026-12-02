@@ -4,10 +4,11 @@ From Selvedge.Foundation Require Import Json Numbers TextJson.
 From Selvedge.Programming Require Graphics.
 From Selvedge.Kernel Require Domain.
 From Selvedge.Features Require Domain BoardFilter.
-From Selvedge.Interaction Require CardDecisions.
+From Selvedge.Interaction Require CardDecisions ModelSelection.
+From Selvedge.Interaction.Experience Require ContextObservation.
 From Selvedge.Interaction Require World.
 From Selvedge.Interaction.Experience Require Read.
-From Selvedge.Interaction.Submission Require GraphAuthoring.
+From Selvedge.Interaction.Submission Require Fields GraphAuthoring.
 From Selvedge.Interaction.Interactive Require Presentation.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity.
@@ -35,28 +36,58 @@ Definition projects_page snapshot s parent :=
    (match project_list,tasks snapshot with
    |Some [],_=>[region parent "project/empty" "" Roles.Section
       [information parent "project/empty-description" Information.Description "还没有项目。";create]]
-   |Some values,Some tasks=>map(Navigation.project_entry (selected_project snapshot s) s(State.location(State.navigation_state s))parent (tasks_by_project tasks))values
+   |Some values,Some tasks=>
+     let current:=current_tasks tasks in
+     let hint:=Navigation.task_identity_hint (Navigation.title_counts current) in
+     let members:=tasks_by_project current in
+     let entries parent:=map (Navigation.project_entry (selected_project snapshot s) s
+       (State.location(State.navigation_state s)) parent members hint) in
+     let '(archived,active):=partition project_archived values in
+     ((match active with
+       |[]=>[information parent "project/no-active" Information.Description "没有进行中的项目。"]
+       |_=>entries parent active end) ++
+      (match archived with
+       |[]=>[]
+       |_=>let key:=part parent "project/archive-list" in
+         [Node key "project/archive-list" "已归档项目" Roles.Content ContentDisclosure
+           (entries key archived)] end))%list
    |_,_=>[information parent "unavailable" Information.Description "项目列表不可用。"]end)].
+Definition project_conversations s parent (values:list Read.task) :=
+ map (task_entry_tree_with Input.OpenCollectionConversation
+  (State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(List.rev(forest values)).
 Definition project_page snapshot s parent project :=
  let id:=project_id project in
  let workspace:=project_workspace project in
- [browse_heading parent
+ ([browse_heading parent
    (page_region parent Composition.ProjectTitle Composition.HeadingPosition [title parent(project_name project)])
    [page_region parent Composition.ProjectActions Composition.HeadingPosition
-     [declared parent Roles.Button(secondary "new-task" "在项目中开始对话"(Input.BeginTask(Some id)));
-      declared parent Roles.Button(secondary "more" "项目操作"(Input.OpenObjectActions(ProjectActions id)(part parent "more")))]];
-  page_region parent Composition.DefaultWorkspace Composition.BodyPosition
+     ((if project_archived project then []
+       else [declared parent Roles.Button(secondary "new-task" "在项目中开始对话"(Input.BeginTask(Some id)))]) ++
+      [more parent (ProjectActions id)])%list]] ++
+ (if project_archived project
+  then [information parent "project/archive-status" Information.Status "此项目已归档。"] else []) ++
+ [page_region parent Composition.DefaultWorkspace Composition.BodyPosition
    [region parent "workspace-roots" "默认工作目录" Roles.Content
      (information parent "workspace-roots-label" Information.FieldLabel "默认工作目录"::
       WorkspaceDetails.workspace_directory_details parent "工作目录" workspace)];
   page_region parent Composition.ProjectGuidance Composition.BodyPosition
-   [read_only parent "guidance" "项目指引"(value_or "尚未设置"(project_instructions project))];
+   (match project_instructions project with
+    |Some instructions=>[Node(part parent "guidance")"project-guidance" "阅读项目指引" Roles.Content ContentDisclosure
+       [Node(part parent "guidance/text")"guidance-text" "" Roles.Content (EmbeddedMarkdown instructions) []]]
+    |None=>[read_only parent "guidance" "项目指引" "尚未设置"]
+    end);
   page_region parent Composition.ProjectTasks Composition.BodyPosition
    (information parent "project/conversations" Information.GroupTitle "项目中的对话" ::
     match Projection.project_members snapshot id with
     |Some []=>[information parent "tasks-empty" Information.Description "这个项目还没有对话。"]
-    |Some values=>map(task_entry_tree(State.location(State.navigation_state s))(State.collapsed_tasks s)parent)(forest values)
-    |None=>[information parent "tasks-unavailable" Information.Description "对话列表不可用。"]end)].
+    |Some values=>let '(archived,current):=partition task_archived values in
+     (project_conversations s parent current ++
+      match archived with
+      |[]=>[]
+      |_=>let key:=part parent "project/archived-conversations" in
+        [Node key "project/archived-conversations" "已归档对话" Roles.Content ContentDisclosure
+          (project_conversations s key archived)] end)%list
+    |None=>[information parent "tasks-unavailable" Information.Description "对话列表不可用。"]end)])%list.
 Definition elapsed_label seconds:=
  if N.ltb seconds 60 then "刚刚"else if N.ltb seconds 3600 then show_natural(N.div seconds 60)++"分钟前"
  else if N.ltb seconds 86400 then show_natural(N.div seconds 3600)++"小时前"else show_natural(N.div seconds 86400)++"天前".
@@ -65,7 +96,10 @@ Definition card_face_from snapshot s activity project value :=
   (Read.card_priority value)(Read.card_pinned value)(activity value)
   (Read.card_project_name project (Read.card_project value))(Read.card_labels value)
   (match Read.card_owner value with BoardDomain.Unassigned=>""|owner=>Read.card_owner_label snapshot owner end)
-  (match State.now s with Some now=>elapsed_label(BoardFilter.elapsed now(Read.card_updated value))|None=>"更新时间待观测"end).
+  (match State.now s with
+   |Some now=>let updated:=Read.card_updated value in
+     if N.eqb updated 0 then "更新时间未知" else elapsed_label(BoardFilter.elapsed now updated)
+   |None=>"更新时间待观测"end).
 Definition card_face snapshot s :=
  card_face_from snapshot s (Read.card_activity_from (fun id=>World.find_task id snapshot) (Read.ticket_instance snapshot))
    (fun id=>Read.find_project id snapshot).
@@ -90,7 +124,7 @@ Definition card_movement_control snapshot s board_parent targets value : meaning
    command<-ObjectActions.command descriptor;;
    if Model.available (domain_availability (Authoring.command_availability s command))
    then Some (Input.Command command) else None in
-  (* All stage ends share the source card's connection and pending-movement checks. *)
+  (* All stage ends share the source card's connection and pending-change checks. *)
   let enabled:=match move (CardDecisions.EndOfStage BoardDomain.Backlog) with
    |Some _=>true|None=>match archive tt with Some _=>true|None=>false end end in
   MovableCard enabled (fun raw=>key<-as_string raw;;
@@ -107,7 +141,8 @@ Definition card_conversation (task_at:N->option Read.task) parent value activity
  |Some task=>
    let open_conversation availability description:=
     Node(part parent identity)identity "打开对话" Roles.Button
-      (Activate(Control identity "打开对话" Secondary (Input.Navigate(Conversation task)) availability))
+      (Activate(Control identity "打开对话" Secondary
+        (Input.OpenCollectionConversation task (part parent identity)) availability))
       description in
    match task_at task with
    |Some _=>[open_conversation Available (if String.eqb activity "" then [] else
@@ -116,6 +151,8 @@ Definition card_conversation (task_at:N->option Read.task) parent value activity
    |None=>[open_conversation(Unavailable "关联的对话不可用") []]
    end
  end.
+Definition board_card_key parent id := part parent ("card/"++show_natural id).
+Definition card_open_key parent id := part (board_card_key parent id) "open".
 Definition card_node snapshot s board_parent targets :=
  let task_at:=Read.board_task_lookup snapshot in
  let activity:=Read.card_activity_from task_at (Read.board_instance_lookup snapshot) in
@@ -123,8 +160,8 @@ Definition card_node snapshot s board_parent targets :=
  let face_of:=card_face_from snapshot s activity (fun id=>bind (project_at id) Read.observe_project) in
  fun parent value=>
  let id:=Read.card_id value in
- let key:=part parent("card/"++show_natural id)in
- let action_parent:=part board_parent("card/"++show_natural id)in
+ let key:=board_card_key parent id in
+ let action_parent:=board_card_key board_parent id in
  let face:=face_of value in
  let title:=Read.card_title value in
  let status:=Model.card_status face in
@@ -135,45 +172,139 @@ Definition card_node snapshot s board_parent targets :=
  let card_activity:=fst activity in
  Node key "card" title Roles.Card(CardContent face)
    ([Node(part key "movement")"movement"("Move "++title)Roles.Content(card_movement_control snapshot s board_parent targets value)[];
-     declared key Roles.Button(secondary "open"("打开 "++title)(Input.OpenInformation(State.CardDetails id)(part key "open")));
+     declared action_parent Roles.Button(secondary "open"("打开 "++title)
+       (Input.OpenInformation(State.CardDetails id)(card_open_key board_parent id)));
      declared action_parent Roles.Button(secondary "more" "卡片操作"(Input.OpenObjectActions(CardActions id)(part action_parent "more")))] ++
      (if String.eqb card_activity "" then [] else
        [information key "card/activity" Information.Description card_activity]) ++
      card_conversation (fun task=>bind (task_at task) Read.observe_task_summary) key value(snd activity))%list.
 Definition board_group {A} parent key grouping (children:list(node A)):=Node(part parent key)key ""Roles.Toolbar(BoardGroup grouping)children.
+Definition voice_support_card card := State.voice_support_labels (Read.card_labels card).
+Definition voice_support_information {A} parent card : list (node A) :=
+ [information parent "voice-support-identifier" Information.FieldLabel ("申请编号 "++Read.card_identifier card);
+  information parent "voice-support-follow-up" Information.Description
+    "以后在「卡片看板」搜索申请编号，打开卡片详情查看维护者在描述中填写的回复。"].
 Definition board_toolbar snapshot s parent (empty_working:bool) :=
  let selection:=State.board_selection s in
+ let selected:=BoardFilter.tab_name(BoardFilter.filter_tab selection) in
  let tab key label:=Node(part parent("view/"++key))(if String.eqb key "working" then "board/working" else "board/view")label Roles.Button
-   (Choice SingleChoice(String.eqb key(BoardFilter.tab_name(BoardFilter.filter_tab selection)))""
+   (Choice SingleChoice(String.eqb key selected)""
      (secondary("view/"++key)label(Input.BoardTab key)))[] in
- let working:="仅执行中"++(if empty_working then "" else
+ let working:="关联任务执行中"++(if empty_working then "" else
    match bind(State.now s)(count_working snapshot selection)with
    |Some count=>" · "++show_natural count
    |None=>""end) in
- [board_group parent "view-choices" ViewChoices
-   [tab "all" "全部卡片";tab "assigned" "分配给我";tab "unassigned" "未分配";
-    tab "working" working;
-    declared parent Roles.Button(secondary "filters" "筛选卡片"(Input.OpenBoard State.BoardFilters(part parent "filters")))];
-  board_group parent "search-area" SearchArea
+ let views:=[("all","全部卡片");("assigned","分配给我");("unassigned","未分配");("working",working)] in
+ let filter_key:=part parent "filters" in
+ let filters:=Node filter_key "filters" "筛选卡片" Roles.Button
+   (Activate (secondary "filters" "筛选卡片" (Input.OpenBoard State.BoardFilters filter_key)))
+   [information filter_key "label" Information.OptionLabel "筛选"] in
+ [board_group parent "search-area" SearchArea
    [Node(part parent "search")"board-search" "搜索卡片"Roles.Field
-     (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[]];
+     (BoardSearch selection(fun value=>option_map Input.BoardQuery(as_string value)))[];
+    filters];
   board_group parent "secondary-actions" SecondaryActions
    [declared parent Roles.Button(secondary "settings" "看板设置"(Input.OpenBoard State.BoardSettings(part parent "settings")));
     Node(part parent "archive-destination")"board/archive" "归档卡片"Roles.Section
      (CardArchive(N.of_nat(List.length(value_or[](archived_cards snapshot)))))
-     [declared(part parent "archive-destination")Roles.Button(secondary "open" "归档卡片"(Input.OpenBoard State.ArchivedCards(part(part parent "archive-destination")"open")))]]].
+     [declared(part parent "archive-destination")Roles.Button(secondary "open" "归档卡片"(Input.OpenBoard State.ArchivedCards(part(part parent "archive-destination")"open")))]];
+  board_group parent "view-choices" ViewChoices
+   (map (fun '(key,label)=>tab key label) views ++
+    [Node (part parent "board-view-picker") "board-view-picker" "看板视图" Roles.Field
+      (ConfigurationField false selected (Some(map (fun '(key,label)=>Fields.ChoiceValue key label) views)) true
+        (fun value=>option_map Input.BoardTab(as_string value))) []])].
+Definition board_save_notice snapshot s parent (cards:option (list Read.card)) :=
+ match Projection.current_board_save snapshot s with
+ |Some(receipt,card)=>
+     let id:=Read.card_id card in
+     let key:=part parent "board-save-receipt" in
+     let archived:=Read.card_archived card in
+     let support:=voice_support_card card && negb archived in
+     let completed:=match Read.ticket_instance snapshot id with
+       |Some instance=>String.eqb (text "state" instance) "completed"
+       |None=>false end in
+     let stage:=BoardDomain.stage_label(Read.card_stage card) in
+     let caption:=if support then
+       (if State.saved_card_created receipt then "语音入口申请已提交。" else "语音入口申请已更新。") else
+       "「"++Read.card_title card++"」"++
+       (if archived then "已归档。" else if completed then "工作流已完成，卡片当前位于「"++stage++"」。"
+        else "已保存。") in
+     let excluded:=value_or false (option_map (fun rows=>negb(existsb (fun row=>N.eqb id(Read.card_id row)) rows)) cards) in
+     [region parent "board-save-receipt" "" Roles.Section
+       ([information key "board-save-status" Information.Status
+         (caption++if excluded && negb archived then "当前筛选未显示这张卡片。" else "")] ++
+        (if support then voice_support_information key card else []) ++
+        (if archived then [declared key Roles.Button(secondary "open-archive" "查看归档卡片"
+          (Input.OpenBoard State.ArchivedCards(part key "open-archive")))]
+        else if support then [declared key Roles.Button(secondary "open-support-request" "查看语音入口申请"
+          (Input.OpenInformation(State.CardDetails id)(part key "open-support-request")))]
+        else if excluded then [declared key Roles.Button(secondary "view-saved-card" "查看已保存的卡片"
+          (Input.OpenInformation(State.CardDetails id)(part key "view-saved-card")))] else []))]
+ |None=>[]end.
+Definition unassigned_filter_choice := (BoardDomain.owner_name BoardDomain.Unassigned,"未分配").
+Definition assignee_models snapshot :=
+ let profiles:=ModelSelection.selectable_profiles(Selvedge.Interaction.Submission.Observation.catalog snapshot)in
+ map(fun profile=>(Selvedge.Features.Domain.owner_name
+    (Selvedge.Features.Domain.ProfileOwner(Selvedge.Kernel.Domain.profile_key profile)),
+    ContextObservation.localized_profile_label profiles profile))profiles.
+Definition board_project_choices snapshot :=
+ let projects:=value_or [] (Read.projects snapshot) in
+ ("","未分配项目")::map (fun project=>
+   (show_natural(project_id project),
+    Read.project_choice_label projects "未分配项目" (fun name number=>name++" · "++number) project)) projects.
+Definition filter_choices snapshot category :=match category with
+|BoardFilter.Status=>map(fun stage=>(Selvedge.Features.Domain.stage_name stage,Selvedge.Features.Domain.stage_label stage))Selvedge.Features.Domain.stages
+|BoardFilter.Priority=>map(fun level=>(Selvedge.Features.Domain.priority_name level,Selvedge.Features.Domain.priority_label level))Selvedge.Features.Domain.priorities
+|BoardFilter.Date=>[("1","最近 24 小时");("7","最近 7 天");("30","最近 30 天")]
+|BoardFilter.Assignee=>("self","我")::unassigned_filter_choice::assignee_models snapshot
+|BoardFilter.Creator=>[("self","我")]
+|BoardFilter.Project=>board_project_choices snapshot
+|BoardFilter.Label=>map(fun value=>(value,value))(nodup string_dec(flat_map Read.card_labels(value_or[](Read.board_cards snapshot))))end.
+Definition filter_title category :=match category with
+|BoardFilter.Status=>"状态"|BoardFilter.Priority=>"优先级"|BoardFilter.Date=>"更新时间"
+|BoardFilter.Assignee=>"负责人"|BoardFilter.Creator=>"创建人"|BoardFilter.Project=>"项目"|BoardFilter.Label=>"标签"end.
+Definition board_filter_label snapshot category value :=
+ match find (fun choice=>String.eqb value(fst choice)) (filter_choices snapshot category) with
+ |Some choice=>snd choice
+ (* DEFENSE: A selected label, project, or model can be removed while the filter is active. *)
+ |None=>value
+ end.
+Definition board_filter_summary snapshot selection :=
+ flat_map (fun category=>match BoardFilter.filter_values selection category with
+ |[]=>[]
+ |values=>[(BoardFilter.category_name category, filter_title category++" · "++
+   String.concat "、" (map(board_filter_label snapshot category)values))]
+ end) BoardFilter.categories.
+Definition board_filter_notice parent summary :=
+ match summary with
+ |[]=>[]
+ |_=>[region parent "board/filters-applied" "当前高级筛选" Roles.Section
+   [region parent "board/filter-criteria" "" Roles.Content
+      (map (fun '(key,label)=>information parent ("board/filter/"++key) Information.Description label) summary);
+    declared parent Roles.Button
+      (secondary "clear-conditions" "清除高级筛选" Input.BoardClearConditions)]]
+ end.
 Definition board_page snapshot s parent :=
  let cards:=Projection.visible_cards snapshot s in
+ let selection:=State.board_selection s in
+ let criteria:=board_filter_summary snapshot selection in
+ let empty_filtered:=match cards,criteria with Some [],_::_=>true|_,_=>false end in
  let empty_working:=match cards,BoardFilter.filter_tab(State.board_selection s)with
   |Some [],BoardFilter.Working=>true|_,_=>false end in
+ let empty_query:=match cards with
+   |Some []=>negb (String.eqb (BoardFilter.normalized_query (State.board_selection s)) "")
+   |_=>false end in
  ([browse_heading parent
    (page_region parent Composition.BoardTitle Composition.HeadingPosition
-     [title parent "卡片看板";
-      information parent "board-scope" Information.Description "卡片可以关联已有对话，也可以交给模型启动新对话。"])
+     [title parent "卡片看板"])
    [board_group parent "primary-action" PrimaryAction
      [declared parent Roles.PrimaryButton(primary "card/new" "新建卡片"(Input.NewCard BoardDomain.Backlog(part parent "card/new")))]];
   page_region parent Composition.BoardControls Composition.HeadingPosition(board_toolbar snapshot s parent empty_working)] ++
- (if empty_working then [information parent "board/working-empty" Information.Status "没有正在执行的卡片"] else
+ board_filter_notice parent criteria ++
+ board_save_notice snapshot s parent cards ++
+ (if empty_filtered then [information parent "board/filter-empty" Information.Status "没有卡片符合当前筛选。"] else
+ if empty_query then [information parent "board/search-empty" Information.Status "没有匹配的卡片。"] else
+ if empty_working then [information parent "board/working-empty" Information.Status "没有正在执行的卡片"] else
  [page_region parent Composition.BoardStages Composition.BodyPosition
    (match cards with
     |None=>[information parent "pending" Information.Description "正在加载看板。"]
@@ -263,6 +394,13 @@ Definition graph_node snapshot s parent value :=
       (group_title (part key "task-graph/receipts") "最近发送结果" :: graph_receipt_nodes key value)])%list.
 Definition workflow_field key value := value_or "" (string_field key value).
 Definition workflow_list key value := value_or [] (array_field key value).
+Definition workflow_archived value := value_or false (bool_field "archived" value).
+Definition active_workflow_definitions snapshot :=
+ filter (fun graph=>match bool_field "archived" graph with Some false=>true|_=>false end) (workflow_list "workflows" snapshot).
+Definition binding_archived snapshot binding :=
+ match natural_field "workflow_id" binding with
+ |Some id=>value_or false (option_map workflow_archived (World.find_world "workflows" "workflow_id" id snapshot))
+ |None=>false end.
 Definition workflow_scope selected value := match selected with
  | None => true | Some id => match natural_field "work_id" value with Some work => N.eqb work id | None => false end end.
 Definition same_workflow_canvas first second :=
@@ -293,10 +431,18 @@ Definition workflow_markers snapshot definition node parent : Surface.node Input
          (ReadOnly (instance_color id)) []]]
    | _, _ => [] end else []) (workflow_list "workflow_instances" snapshot) in
  region parent "workflow-instance-markers" "" Roles.Section markers.
+Definition workflow_graph_nodes definition :=
+ map (fun node=>Read.GraphNode (workflow_field "key" node) 0%N) (workflow_list "nodes" definition).
+Definition workflow_graph_routes definition :=
+ map (fun edge=>(workflow_field "source" edge,workflow_field "target" edge)) (workflow_list "connections" definition).
+Definition workflow_node_kind definition name :=
+ value_or "" (option_map (workflow_field "kind")
+   (find (fun node=>String.eqb name (workflow_field "key" node)) (workflow_list "nodes" definition))).
+Definition workflow_kind_caption kind :=
+ match kind with "entrance"=>"入口"|"exit"=>"出口"|_=>"任务" end.
 Definition workflow_canvas snapshot parent geometry (markers : bool) definition :=
- let nodes := map (fun value => Read.GraphNode (workflow_field "key" value) 0%N) (workflow_list "nodes" definition) in
- let routes := map (fun edge => (workflow_field "source" edge, workflow_field "target" edge))
-   (workflow_list "connections" definition) in
+ let nodes := workflow_graph_nodes definition in
+ let routes := workflow_graph_routes definition in
  let layout := TaskGraphCanvas.arrange_flow (A:=Input.input) geometry true nodes routes in
  let drawing := TaskGraphCanvas.edges layout in
  let viewport := part parent "task-graph/viewport" in
@@ -310,9 +456,8 @@ Definition workflow_canvas snapshot parent geometry (markers : bool) definition 
    map (fun placed =>
      let name := Read.node_key (TaskGraphCanvas.entry placed) in
      let key := part canvas ("node/" ++ name) in
-     let kind := value_or "" (option_map (workflow_field "kind")
-       (find (fun n => String.eqb name (workflow_field "key" n)) (workflow_list "nodes" definition))) in
-     let caption := match kind with "entrance"=>"入口"|"exit"=>"出口"|_=>"任务"end in
+     let kind := workflow_node_kind definition name in
+     let caption := workflow_kind_caption kind in
      let title := if markers then
        Node (part key "workflow-node-name") "workflow-node-name" name Roles.Content ContentDisclosure []
        else Node (part key "workflow-preview-name") "workflow-preview-name" name Roles.Content (ReadOnly name) [] in
@@ -348,7 +493,10 @@ Definition workflow_history snapshot parent id :=
      [information key "workflow-run-message" Information.Description (workflow_field "message_preview" run)])%list) runs
  end.
 Definition workflow_instance_details snapshot parent value :=
- let workflow := value_or "" (bind (field "definition" value) (string_field "name")) in
+ let definition := value_or JNull (field "definition" value) in
+ let workflow := workflow_field "name" definition in
+ let entrance := workflow_field "entrance" value in
+ let disconnected := Read.workflow_instance_skipped_tasks value in
  let task_ids := nodup N.eq_dec (flat_map (fun occurrence =>
    match natural_field "task_id" occurrence with Some task=>[task]|None=>[]end) (workflow_list "tasks" value)) in
  let links := map (fun task =>
@@ -371,20 +519,82 @@ Definition workflow_instance_details snapshot parent value :=
    | _, Some reason => [read_only parent ("failure/" ++ suffix) ("阻塞原因 · " ++ label) reason]
    | _, _ => [] end) (workflow_list "paths" value) in
  ([read_only parent "workflow-name" "工作流" workflow;
-   information parent "instance-status" Information.Status (Read.workflow_instance_status value)] ++ links ++ results)%list.
+   information parent "instance-status" Information.Status (Read.workflow_instance_status value)] ++
+   (match disconnected with []=>[]|tasks=>
+    [information parent "workflow-tasks-not-run" Information.Status
+      ("以下任务未执行，从入口「" ++ entrance ++ "」不可到达：" ++ String.concat "、" tasks ++ "。")%string]
+    end) ++ links ++ results)%list.
 Definition workflow_section_key definition :=
  "workflow/" ++ show_natural (value_or 0%N (natural_field "workflow_id" definition)).
+Definition workflow_archive_action parent id (archived restoring : bool) :=
+ match Selvedge.Programming.Schema.decode_command Selvedge.Kernel.Commands.command_specs
+   (JObject [("op",JString "set_workflow_archived");("workflow_id",number id);("archived",JBool archived)]) with
+ |None=>[]
+ |Some command=>[declared parent Roles.Button
+   (Control "workflow-archive-action"
+     (if restoring then "正在恢复…" else if archived then "归档工作流" else "恢复工作流")
+     Secondary (Input.RequestCommand command)
+     (if restoring then Busy "" else Available))]
+ end.
+Definition workflow_history_action parent id :=
+ declared parent Roles.Button (secondary "workflow-history" "运行记录"
+   (Input.OpenInformation (State.WorkflowHistory id) (part parent "workflow-history"))).
+Definition archived_workflow_contents snapshot s parent feedback :=
+ let definitions := workflow_list "workflows" snapshot in
+ let receipt:=match feedback with
+ |None=>[]
+ |Some result=>match natural_field "restored_workflow" result with
+  |Some restored=>match find (fun graph=>value_or false
+      (option_map (N.eqb restored) (natural_field "workflow_id" graph))) definitions with
+   |Some graph=>[information parent "workflow-restore-receipt" Information.Status
+      ("已恢复「" ++ workflow_field "name" graph ++ "」。可在活动工作流中选择。")%string]
+   |None=>[]end
+  |None=>[Node (part parent "workflow-restore-error") "workflow-restore-error" "" Roles.Alert
+    (ReadOnly (Codec.diagnostic_message result)) []]end
+ end in
+ let row graph :=
+   let key:=part parent (workflow_section_key graph) in
+   let id:=value_or 0%N (natural_field "workflow_id" graph) in
+   region parent (workflow_section_key graph) (workflow_field "name" graph) Roles.Section
+     (group_title key (workflow_field "name" graph) ::
+       workflow_history_action key id :: workflow_archive_action key id false (State.pending_workflow_restore id s)) in
+ (receipt ++ match rev (filter (fun graph=>workflow_archived graph ||
+   value_or false (option_map (fun id=>State.pending_workflow_restore id s) (natural_field "workflow_id" graph))) definitions) with
+ |[]=>[information parent "empty" Information.Status "没有已归档的工作流。"]
+ |archived=>map row archived
+ end)%list.
 Definition workflow_controls parent definition :=
  let id := value_or 0%N (natural_field "workflow_id" definition) in
  let section := workflow_section_key definition in
  let key := part parent section in
  Node key section "" Roles.Toolbar Region
-  [declared key Roles.Button (secondary "edit-workflow" "编辑工作流"
+  (([declared key Roles.Button (secondary "edit-workflow" "编辑工作流"
      (Input.OpenEditor (Identity.WorkflowDefinition (Some id) None) (part key "edit-workflow")));
    declared key Roles.PrimaryButton (primary "start-workflow" "启动工作流"
      (Input.OpenEditor (Identity.WorkflowStart id) (part key "start-workflow")));
-   declared key Roles.Button (secondary "workflow-history" "运行记录"
-     (Input.OpenInformation (State.WorkflowHistory id) (part key "workflow-history")))].
+   workflow_history_action key id] ++ workflow_archive_action key id true false)%list).
+Definition workflow_relationships snapshot parent definition :=
+ let key := part parent "workflow-relationships" in
+ let row name:=part key ("node/"++name) in
+ let routes:=workflow_graph_routes definition in
+ let nodes:=workflow_graph_nodes definition in
+ let entries:=List.concat (TaskGraphCanvas.columns (List.length nodes) routes nodes) in
+ let '(exits,flow):=partition (fun node=>String.eqb "exit" (workflow_node_kind definition (Read.node_key node))) entries in
+ region parent "workflow-relationships" "节点与连线" Roles.Section
+  (map (fun node =>
+     let name:=Read.node_key node in let item:=row name in
+     let targets:=nodup string_dec (map snd (filter (fun edge=>String.eqb name (fst edge)) routes)) in
+     Node item "workflow-relationship" name Roles.Section Region
+       ([group_title item name; information item "node-kind" Information.Description
+          (workflow_kind_caption (workflow_node_kind definition name))] ++
+        (match targets with
+        | [] => []
+        | _ => [region item "node-targets" "流向" Roles.Section
+          (information item "node-targets-caption" Information.Description "流向" ::
+           map (fun target=>Node (part item ("target/"++target)) "workflow-relationship-link" target
+             Roles.Button (WorkflowRelationshipLink (row target)) []) targets)]
+        end) ++ [workflow_markers snapshot definition name item])%list)
+   (flow++exits)%list).
 Definition workflow_section snapshot parent compact definition :=
  let id := value_or 0%N (natural_field "workflow_id" definition) in
  let section := workflow_section_key definition in
@@ -397,6 +607,7 @@ Definition workflow_section snapshot parent compact definition :=
    | None => collected end) [] active_runs in
  region parent section (workflow_field "name" definition) Roles.Section
   ([workflow_canvas snapshot key (TaskGraphCanvas.workflow_geometry compact) true definition;
+    workflow_relationships snapshot key definition;
     region key "workflow-preview" "" Roles.Section
      [workflow_canvas snapshot (part key "workflow-preview")
        (TaskGraphCanvas.workflow_preview_geometry (compact && (2 <? List.length (workflow_list "nodes" definition))%nat))
@@ -422,7 +633,8 @@ Definition ticket_workflow_controls snapshot s parent (card : Read.card) :=
      let progress := "正在提交…" in
      let control := if pending then Control key progress Secondary request (Busy "")
        else if negb connected then Control key caption Secondary request (Unavailable "正在重新连接服务…")
-       else Control key caption Secondary request Available in
+       else Control key caption Secondary request
+         (domain_availability (Authoring.command_availability s command)) in
      [declared parent Roles.Button control]
    | None => [] end in
  let configured : list (node Input.input) := match link with
@@ -445,7 +657,7 @@ Definition ticket_workflow_controls snapshot s parent (card : Read.card) :=
        if selected then [] else command ("workflow-choice/" ++ show_natural workflow ++ "/" ++ entrance)
          (String.concat "" ["选择 ";workflow_field "name" graph; " · ";entrance])
          "configure_ticket_workflow" ([("workflow_id",number workflow);("entrance",JString entrance)] ++ card_args)%list
-     else []) (workflow_list "nodes" graph)) (workflow_list "workflows" snapshot) in
+     else []) (workflow_list "nodes" graph)) (active_workflow_definitions snapshot) in
  match Read.card_task card, Read.card_archived card with
  | None, false => (configured, options)
  | _, _ => (configured, []) end.
@@ -468,7 +680,7 @@ Definition relay_contents snapshot s parent :=
  |None=>[read_only parent "unavailable" task_graphs_label "对话转发暂不可用。"]end.
 Definition graphs_page snapshot s parent compact :=
  let work:=State.active_work(State.navigation_state s) in
- let definitions:=rev (filter (workflow_scope work) (workflow_list "workflows" snapshot)) in
+ let definitions:=rev (filter (workflow_scope work) (active_workflow_definitions snapshot)) in
  let create := Input.OpenEditor (Identity.WorkflowDefinition None work) (part parent "workflow/new") in
  let create_workflow:=match definitions with
    |[]=>declared parent Roles.PrimaryButton (primary "workflow/new" "创建工作流" create)
@@ -476,10 +688,18 @@ Definition graphs_page snapshot s parent compact :=
    end in
  let relay:=declared parent Roles.Button
    (secondary "conversation-relays" "对话转发" (Input.OpenInformation State.ConversationRelays (part parent "conversation-relays"))) in
+ let management :=
+   create_workflow :: (match definitions with []=>[]|_=>[relay]end) ++
+   [declared parent Roles.Button (secondary "workflow/archive" "已归档工作流"
+     (Input.OpenInformation State.ArchivedWorkflowDefinitions (part parent "workflow/archive")))] in
  [browse_heading parent
    (page_region parent Composition.CollectionTitle Composition.HeadingPosition[title parent task_graphs_label])
    [page_region parent Composition.CollectionActions Composition.HeadingPosition
-     (create_workflow :: match definitions with []=>[]|_=>[relay]end)];
+     (match definitions with
+      |[]=>management
+      |_=>[Node (part parent "workflow-management") "workflow-management" "任务图管理"
+           Roles.Content ContentDisclosure management]
+      end)];
   page_region parent Composition.TaskGraphEntries Composition.BodyPosition
    (match definitions with
     |[]=>relay_contents snapshot s parent

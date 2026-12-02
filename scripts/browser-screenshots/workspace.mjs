@@ -241,7 +241,7 @@ await withBrowserFixture(async fixture => {
     await captureLayer('graph-menu', 'object-actions', more);
     await captureLayer('graph-delete', 'confirmation', async () => {
       await more();
-      await click(dialog('object-actions'), 'Delete task graph');
+      await click(dialog('object-actions'), '删除对话转发');
     });
   }
 

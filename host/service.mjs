@@ -22,7 +22,7 @@ import { observeContextSources, observeSkillCatalog } from './context-sources.mj
 import { requestApproval } from './approvals.mjs';
 import { requestTaskText } from './task-text.mjs';
 import { browserHistoryReply } from './history-preview.mjs';
-import { browserOutline, programTask, browserSnapshotProgram, selectUpdateHistory } from './public/program-updates.mjs';
+import { browserOutline, browserOutlineUpdate, browserSnapshotProgram, programTask } from './public/program-updates.mjs';
 import { observeBoardCommand, observeMessageImages } from './board-files.mjs';
 import { requestModel, requestCompaction, observeModelRequest, cancelModelTask, ContextLimitError } from './providers.mjs';
 import { canonicalWorkspace } from './sandbox.mjs';
@@ -982,6 +982,10 @@ export class Service extends EventEmitter {
     // DEFENSE: Shutdown or a fatal operation can occur while command filesystem observations are awaited.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
+    if (observed.op === 'archive' && [...this.#audioSessions.values()]
+      .some(session => session.control('task_matches', observed.task_id))) {
+      throw new CommandNotSubmitted(new Error('请先结束语音通话，等转写写入后再归档。'));
+    }
     return rootFacts === undefined
       ? { command: observed }
       : { command: observed, creation_facts: rootFacts };
@@ -1068,10 +1072,10 @@ export class Service extends EventEmitter {
     session.timer.unref();
   }
 
-  #ownedAudio(id, browser_id) {
+  #ownedAudio(id, browser_id, kind = 'session') {
     const session = this.#audioSessions.get(id);
     const ownership = session ? session.control('status') : { owner: null, exists: false };
-    this.#audioAdmission('session', { browser_id, ...ownership, elapsed_ms: session ? Date.now() - session.started : 0 });
+    this.#audioAdmission(kind, { browser_id, ...ownership, elapsed_ms: session ? Date.now() - session.started : 0 });
     return session;
   }
 
@@ -1092,9 +1096,10 @@ export class Service extends EventEmitter {
   }
 
   async audioStop(id, browser_id) {
-    this.#ownedAudio(id, browser_id);
+    const session = this.#ownedAudio(id, browser_id, 'stop');
     await this.#stopAudio(id);
-    return null;
+    // DEFENSE: A repeated stop after the owner disconnected has no remaining receipt.
+    return session ? session.control('stop_result') : { transcripts: null };
   }
 
   async #stopAudio(id) {
@@ -1188,7 +1193,7 @@ export class Service extends EventEmitter {
   #browserUpdates(sequence, after, historyTasks) {
     let updates = this.journal.programUpdates(after, sequence);
     if (updates === undefined) return undefined;
-    if (historyTasks !== undefined) updates = updates.map(update => selectUpdateHistory(update, historyTasks));
+    if (historyTasks !== undefined) updates = updates.map(update => browserOutlineUpdate(update, historyTasks));
     if (updates.length) {
       const latest = updates.at(-1);
       updates[updates.length - 1] = { ...latest, shared: this.#browserProgram(latest.shared) };
@@ -1237,7 +1242,7 @@ export class Service extends EventEmitter {
     let observation = { snapshot_required: true };
     if (after === result.sequence) observation = { after, updates: [] };
     else if (after === result.sequence - 1 && result.programUpdate) {
-      const update = historyTasks === undefined ? result.programUpdate : selectUpdateHistory(result.programUpdate, historyTasks);
+      const update = historyTasks === undefined ? result.programUpdate : browserOutlineUpdate(result.programUpdate, historyTasks);
       observation = { after, updates: [update] };
     }
     return { namespace: this.journal.namespace, sequence: result.sequence,

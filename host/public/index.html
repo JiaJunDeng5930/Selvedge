@@ -22,12 +22,19 @@
 <body>
   <div id="surface">
     <div id="selvedge-startup">
-      <main class="startup-content"><p role="status">正在加载…</p></main>
+      <main class="startup-content">
+        <h1>正在打开 Selvedge</h1>
+        <p role="status">正在加载页面资源…</p>
+      </main>
     </div>
   </div>
   <div id="browser-notices">
     <div id="announcements" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
     <div role="status" aria-atomic="true"><p id="selvedge-update-status"></p></div>
+    <aside id="voice-draft-recovery" aria-label="继续编辑原来的草稿" hidden>
+      <p>请把原标签页的草稿粘贴到这里的输入框。还没复制时，可以回到原标签页复制草稿。</p>
+      <button type="button">关闭提示</button>
+    </aside>
   </div>
 </body>
 </html>

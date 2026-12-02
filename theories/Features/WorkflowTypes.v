@@ -22,7 +22,8 @@ Record definition := DefinitionOf {
  workflow_work : option N;
  workflow_name : string;
  workflow_nodes : list node;
- workflow_connections : list connection
+ workflow_connections : list connection;
+ workflow_archived : bool
 }.
 Record invocation := Invocation { invocation_graph : N; invocation_entrance : string }.
 Record delivery := Delivery {

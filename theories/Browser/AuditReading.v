@@ -70,14 +70,51 @@ Definition reading {A} source value retained : S.meaning A :=
       (document_epoch stamp) (document_source stamp) (document_ending stamp))
    |None=>S.RichText source value end
  |_=>S.RichText source value end.
+Definition returned_side_text world task message : option string :=
+ match string_field "role" message, array_field "content" message with
+ |Some "user", Some (first::attachments) =>
+   raw<-string_field "text" first;;
+   let prefix:=Conversation.side_return_prefix in
+   let suffix:=Conversation.side_return_suffix in
+   if String.prefix prefix raw then
+     let start:=String.length prefix in
+     let body_length:=(String.length raw - start - String.length suffix)%nat in
+     if String.eqb (String.substring (start + body_length)%nat (String.length suffix) raw) suffix then
+       value<-TextJson.parse_json (String.substring start body_length raw);;
+       source<-natural_field "side_task_id" value;;
+       parent<-natural_field "parent_task_id" value;;
+       messages<-array_field "messages" value;;
+       let ancestors:=value_or [] (bind (DocumentState.find_task task world) (array_field "lineage")) in
+       if N.eqb parent task ||
+          existsb (fun value=>match natural value with Some id=>N.eqb parent id|None=>false end) ancestors then
+         let lines:=flat_map (fun item=>
+           let role:=Conversation.json_message_role item in
+           match role, Conversation.json_message_text item with
+           |Some "user",Some content=>["**用户**";content]
+           |Some "assistant",Some content=>["**助手**";content]
+           |Some "error",Some _=>["**" ++ Audit.title item ++ "**";Audit.detail item]
+           |_,_=>[] end) messages in
+         let label:=("**从侧边对话 #"++show_natural source++" 追加**")%string in
+         Some (String.concat "
+
+" (label::
+           (match lines with []=>["已追加执行上下文。"]|_=>lines end) ++
+           [value_or "" (Conversation.public_markdown (JArray attachments))])%list)
+       else None
+     else None
+   else None
+ |_,_=>None end.
 Definition speech {A} action context retained interactive task occurrence message : S.node A :=
  let source:=source_for (context_namespace context) task occurrence message in
  let key:=CodeSource.source_key source in
- S.Node key ("message/"++show_natural occurrence) "Message"
-  (if Conversation.json_message_assistant message ||
+ let returned:=returned_side_text (context_world context) task message in
+ S.Node key (match returned with Some _=>"side-return/"|None=>"message/"end ++ show_natural occurrence) "Message"
+  (match returned with Some _=>R.Activity|None=>
+   if Conversation.json_message_assistant message ||
     String.eqb (value_or "" (Conversation.json_message_role message)) "assistant"
-   then R.AssistantMessage else R.UserMessage)
-  (reading source (value_or "" (Conversation.json_message_text message)) retained)
+   then R.AssistantMessage else R.UserMessage end)
+  (reading source (value_or (value_or "" (Conversation.json_message_text message))
+    returned) retained)
   (attachments action context retained interactive source).
 Definition group {A} (action:actions A) context retained interactive task disclosures history (entry:Audit.group) : S.node A :=
  match entry with
@@ -145,22 +182,23 @@ Definition invocation_face context task (invocation:TaskHistory.invocation) :=
  let '(label,argument,symbol,icon):=
    if String.eqb name "bash" then
      let command:=text "command" (value_or JNull (field "arguments" (value_or JNull (field "content" source)))) in
-     let pending:=bind (TaskHistory.invocation_operation invocation) (Read.observe_operation (context_world context)) in
-     if value_or false (option_map Read.operation_awaiting_approval pending)
-     then (name++" · 等待审批","",ToolAppearance.shell_symbol command,None)
-     else (name,command,ToolAppearance.shell_symbol command,None)
+     (name,command,ToolAppearance.shell_symbol command,None)
    else match ToolAppearance.native_symbol name with
-   |Some symbol=>(name,"",symbol,None)
+   |Some symbol=>(if String.eqb name "fork_task" then "创建对话分支" else name,"",symbol,None)
    |None=>match tool_definition context task name with
      |Some tool=>match bind (field "source" tool) (string_field "name"),
                        bind (field "source" tool) (string_field "server") with
        |Some remote,Some _=>(remote,"","plug",string_field "icon" tool)
        |_,_=>(name,"","task-tool",None) end
      |None=>(name,"","task-tool",None) end end in
- S.TaskToolFace task (TaskHistory.invocation_id invocation)
-   label argument symbol icon
-   (TaskHistory.invocation_running invocation)
-   (match TaskHistory.invocation_result invocation with Some result=>Audit.failed(snd result)|None=>false end).
+ let status:=match TaskHistory.invocation_approval invocation with
+ |Some TaskHistory.ApprovalDenied=>S.ToolApprovalDenied
+ |Some TaskHistory.ApprovalFailed=>S.ToolApprovalFailed
+ |None=>if TaskHistory.invocation_running invocation then S.ToolRunning else
+   match TaskHistory.invocation_result invocation with
+   |Some result=>if Audit.failed(snd result) then S.ToolFailed else S.ToolQuiet
+   |None=>S.ToolQuiet end end in
+ S.TaskToolFace task (TaskHistory.invocation_id invocation) label argument symbol icon status.
 
 Definition result_text (entry:TaskHistory.entry) :=
  let source:=snd entry in
@@ -211,6 +249,16 @@ Definition process_step {A} (action:actions A) context retained interactive task
  end.
 Definition step_invocations step :=
  match step with TaskHistory.Tools first rest=>first::rest | _=>[] end.
+Definition steps_outside_approval context steps :=
+ flat_map (fun step=>match step with
+ |TaskHistory.Tools first rest=>
+   match filter (fun invocation=>negb (value_or false
+    (option_map Read.operation_awaiting_approval
+      (bind (TaskHistory.invocation_operation invocation) (Read.observe_operation (context_world context))))))
+     (first::rest) with
+   |[]=>[]
+   |visible::others=>[TaskHistory.Tools visible others] end
+ |_=>[step] end) steps.
 Definition waiting_for_input task world :=
  value_or false (option_map (fun task => String.eqb (text "phase" task) "waiting_for_input")
    (DocumentState.find_task task world)).
@@ -225,21 +273,35 @@ Definition monitored_node {A} context task occurrence message id previous next :
  S.Node (CodeSource.source_key source) ("message/" ++ show_natural occurrence) author R.MonitoredMessage
    (S.MonitoredText source (N.modulo id 5) author avatar
      (value_or "" (Conversation.json_message_text message)) (joins previous) (joins next)) [].
-Definition task_history_node {A} (action:actions A) context retained interactive task disclosures history previous next entry : S.node A :=
+Definition task_history_node {A} (action:actions A) context retained interactive task disclosures history inherited previous next entry : S.node A :=
  match entry with
  |TaskHistory.Speech (index,message)=>match monitored_source message with
    |Some id=>monitored_node context task (N.of_nat index) message id previous next
    |None=>speech action.(reading_interactive) context retained interactive task (N.of_nat index) message end
  |TaskHistory.Process index steps ended=>
-   let waiting:=negb ended && waiting_for_input task (context_world context) in
-   let running:=negb ended && negb waiting && value_or false
+   let visible:=steps_outside_approval context steps in
+   let supported:=fun observe=>existsb (fun step=>match step with
+    |TaskHistory.Supporting first rest=>existsb (fun item=>observe (snd item)) (first::rest)
+    | _=>false end) steps in
+   let ongoing:=negb (ended || inherited) in
+   let paused:=ongoing && value_or false (option_map
+     (fun task=>String.eqb (Read.task_status task) "frozen")
+     (Read.find_task task (context_world context))) in
+   let waiting:=ongoing && waiting_for_input task (context_world context) in
+   let running:=ongoing && negb waiting && value_or false
      (option_map (flag "working") (DocumentState.find_task task (context_world context))) in
-   let title:=if waiting then "等待输入" else if running then "处理中…" else "处理完成" in
+   let title:=if inherited && negb ended then "来源对话的处理记录" else
+     if paused then "处理已暂停" else if waiting then "等待输入" else if running then "处理中…"
+     else if supported Audit.interrupted then "处理已停止"
+     else if supported Audit.execution_error then "处理失败" else "处理完成" in
    let key:="task-process/"++show_nat index in
-   let '(expanded,toggle):=history_card_control action task key title index 0%N (negb ended) disclosures in
-   let latest:=if running then option_map (invocation_face context task) (latest_tool (flat_map step_invocations steps)) else None in
-   S.Node key key title R.Activity (S.TaskHistoryCard (S.TaskProcessCard running latest) expanded toggle)
-    (map (process_step action context retained interactive task disclosures history) steps)
+   let '(expanded,toggle):=history_card_control action task key title index 0%N ongoing disclosures in
+   let latest:=if running then option_map (invocation_face context task) (latest_tool (flat_map step_invocations visible)) else None in
+   match steps,visible with
+   |_::_,[]=>S.Node key "approval-history-gap" "" R.Decorative S.Region []
+   |_,_=>S.Node key key title R.Activity (S.TaskHistoryCard (S.TaskProcessCard running latest) expanded toggle)
+    (map (process_step action context retained interactive task disclosures history) visible)
+   end
  end.
 Definition task_operations context task :=
  value_or [] (option_map (items "operations") (DocumentState.find_task task (context_world context))).
@@ -253,9 +315,30 @@ Fixpoint present_history {A} (render : option N -> option N -> TaskHistory.secti
 Definition history {A} (action:actions A) context retained interactive view disclosures : list (S.node A) :=
  let task:=NavigationIdentity.task_view_task view in
  let messages:=task_messages context task in
- present_history (fun previous next entry=>in_view view
-   (task_history_node action context retained interactive task disclosures messages previous next entry)) None
-   (TaskHistory.project messages (task_operations context task)).
+ let operations:=task_operations context task in
+ let render inherited:=present_history (fun previous next entry=>in_view view
+   (task_history_node action context retained interactive task disclosures messages inherited previous next entry)) None in
+ let birth:=match view with
+ |NavigationIdentity.PrimaryTask _=>None
+ |NavigationIdentity.SideTask _=>
+   bind (find (fun message=>String.eqb (text "role" message) "task_context" &&
+     String.eqb (text "type" message) "side_conversation" &&
+     value_or false (option_map (N.eqb task) (natural_field "owner_task" message))) messages)
+     (natural_field "start")
+ end in
+ match birth with
+ |None=>render false (TaskHistory.project messages operations)
+ |Some offset=>
+   let '(context,discussion):=TaskHistory.project_split (N.to_nat offset) messages operations in
+   let discussion:=render false discussion in
+   match render true context with
+   |[]=>discussion
+   |source=>
+     S.Node (NavigationIdentity.task_view_key view "side-context") "side-context" "展开来源对话"
+       R.Section S.ContentDisclosure source ::
+     discussion
+   end
+ end.
 
 Definition commentary_process index history operations :=
  bind (find (fun section=>match section with

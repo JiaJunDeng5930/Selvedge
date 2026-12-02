@@ -15,23 +15,30 @@ Theorem system_theme_follows_observation dark :
   theme Selvedge.Browser.Session.Appearance.SystemAppearance dark = dark.
 Proof. reflexivity. Qed.
 
-Theorem rich_body_retains_parent_typography env parent strength :
-  In ("--rich-body-font",Typography.font_family parent) (rich_properties env parent strength) /\
-  In ("--rich-body-size",Typography.px (Typography.size (root_font_size_milli env) parent))
-    (rich_properties env parent strength) /\
-  In ("--rich-body-line",Typography.px (Typography.line_height (root_font_size_milli env) parent))
-    (rich_properties env parent strength) /\
+Theorem document_typography_uses_current_root_scale env theme tier :
+  In (typography_token tier "size",Typography.px (Typography.size (root_font_size_milli env) tier))
+    (document_properties env theme) /\
+  In (typography_token tier "line",Typography.px (Typography.line_height (root_font_size_milli env) tier))
+    (document_properties env theme).
+Proof. destruct tier; unfold document_properties; cbn [flat_map app In]; tauto. Qed.
+
+Theorem rich_body_retains_parent_typography parent strength :
+  In ("--rich-body-font",Typography.font_family parent) (rich_properties parent strength) /\
+  In ("--rich-body-size",token (typography_token parent "size"))
+    (rich_properties parent strength) /\
+  In ("--rich-body-line",token (typography_token parent "line"))
+    (rich_properties parent strength) /\
   In ("--rich-body-weight",Numbers.show_nat (Typography.weight strength))
-    (rich_properties env parent strength).
+    (rich_properties parent strength).
 Proof. unfold rich_properties. simpl. tauto. Qed.
 
-Theorem rich_headings_keep_authored_emphasis env parent strength :
+Theorem rich_headings_keep_authored_emphasis parent strength :
   In ("--rich-title-weight",Numbers.show_nat (Typography.weight Typography.Strong))
-    (rich_properties env parent strength) /\
+    (rich_properties parent strength) /\
   In ("--rich-section-weight",Numbers.show_nat (Typography.weight Typography.Medium))
-    (rich_properties env parent strength) /\
+    (rich_properties parent strength) /\
   In ("--rich-support-weight",Numbers.show_nat (Typography.weight Typography.Medium))
-    (rich_properties env parent strength).
+    (rich_properties parent strength).
 Proof. unfold rich_properties. simpl. tauto. Qed.
 
 Theorem supporting_context_preserves_reading_role {A} env (value : Surface.meaning A) property :
@@ -69,17 +76,15 @@ Theorem user_message_cap_preserves_intrinsic_room env :
 Proof. unfold role_properties, style_properties. cbn [role_style enclosure_fields fields adaptive_width_limit].
   repeat rewrite in_app_iff. simpl. tauto. Qed.
 
-Theorem embedded_markdown_retains_authored_spacing env parent :
-  rich_code_frame (markdown_policy env parent EmbeddedMarkdown) = Frame 8 8 8 /\
-  rich_block_gap (markdown_policy env parent EmbeddedMarkdown) = 12 /\
-  rich_list_indent (markdown_policy env parent EmbeddedMarkdown) = 24.
+Theorem embedded_markdown_retains_authored_spacing :
+  rich_code_frame (markdown_policy EmbeddedMarkdown) = Frame 8 8 8 /\
+  rich_block_gap (markdown_policy EmbeddedMarkdown) = "12px" /\
+  rich_list_indent (markdown_policy EmbeddedMarkdown) = "24px".
 Proof. repeat split; reflexivity. Qed.
 
-Theorem published_markdown_spacing_uses_actual_parent_size env parent :
-  rich_block_gap (markdown_policy env parent PublishedMarkdown) =
-    Typography.size (Layout.root_font_size_milli env) parent /\
-  rich_list_indent (markdown_policy env parent PublishedMarkdown) =
-    2 * Typography.size (Layout.root_font_size_milli env) parent.
+Theorem published_markdown_spacing_uses_actual_parent_size :
+  rich_block_gap (markdown_policy PublishedMarkdown) = token "--rich-body-size" /\
+  rich_list_indent (markdown_policy PublishedMarkdown) = "calc(2 * var(--rich-body-size))".
 Proof. split; reflexivity. Qed.
 
 Theorem composer_footer_preserves_group_clearance env :

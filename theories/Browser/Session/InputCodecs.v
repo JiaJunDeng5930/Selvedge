@@ -10,9 +10,9 @@ Definition service_receipts := ["connect";"command_assessed";"workspace_git_comp
  "model_preference_restored";"storage_problem";"authenticated";"disconnected";
  "retry_connection";"uploaded";"previewed";"directory_listed";
  "service_configuration_loaded";"service_configuration_written"].
-Definition speech_receipts := ["audio_capabilities";"audio_capabilities_failed";
+Definition speech_receipts := ["audio_capabilities";"audio_capabilities_failed";"audio_microphone_available";
  "audio_login_browser_opened";"audio_login_code_received";"audio_login_finished";"audio_login_copy_finished";
- "audio_captured";"audio_transcribed";"voice_task_created";"voice_ready";"voice_text";
+ "audio_captured";"audio_transcribed";"voice_task_created";"voice_ready";"voice_observed";"voice_text";"voice_settled";
  "audio_failed";"audio_ended";"audio_released"].
 (** Runtime receipts settle retained, typed requests. User actions are resolved
     from the current semantic surface; no arbitrary command/editor input codec
@@ -32,6 +32,16 @@ Definition decode_runtime value:option Input.input:=
    Some(if String.eqb(text "code"(value_or JNull(field "error" body)))"command_not_submitted"
      then Input.Completed ticket(inr body)else Input.CompletionUnknown ticket reason)
  |"native_failed"=>option_map Input.NativeFailed(string_field "error" value)
+ |"browser_history_back"=>Some Input.ReturnToHistorySearch
+ |"browser_collection_back"=>origin<-NavigationCodec.decode_collection_return value;;
+   Some(Input.RestoreCollection origin)
+ |"browser_collection_forward"=>origin<-NavigationCodec.decode_collection_return value;;
+   task<-natural_field "task_id" value;;
+   Some(Input.ReopenCollectionConversation origin task)
+ |"open_conversation_link"=>option_map Input.OpenConversationLink(natural_field "task_id" value)
+ |"open_voice_support"=>Some Input.OpenVoiceSupport
+ |"browser_history_forward"=>task<-natural_field "task_id" value;;trigger<-string_field "trigger" value;;
+   Some(Input.OpenHistoryResult task (natural_field "message_index" value) trigger)
  |"directories_completed"=>ticket<-natural_field "ticket" value;;outcome<-Services.decode_outcome(fun value=>Some value)value;;Some(Input.DirectoriesCompleted ticket outcome)
  |"skill_catalog"=>ticket<-natural_field "ticket" value;;catalog<-field "skills" value;;Some(Input.SkillsLoaded ticket(inr catalog))
  |"skills_loaded"|"skill_catalog_loaded"=>ticket<-natural_field "ticket" value;;catalog<-field "value" value;;Some(Input.SkillsLoaded ticket(inr catalog))

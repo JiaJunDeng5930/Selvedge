@@ -3,9 +3,20 @@ From Selvedge.Interaction Require Import Codec.
 From Selvedge.Programming Require Resource.
 From Selvedge.Browser.Session Require Services.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Browser.Session Require State Authoring Observation.
+From Selvedge.Browser.Session Require State Authoring Observation Speech.
 From Selvedge.Interaction.Submission Require Command.
 Module SS:=Selvedge.Browser.Session.State.
+
+Theorem a_draft_cannot_submit_while_its_dictation_is_unsettled snapshot draft trigger state reason:
+ Speech.submission_obstruction (Draft.owner draft) (SS.speech_state state) = Some reason ->
+ Authoring.result_effects (Authoring.issue_draft snapshot draft trigger state) = nil.
+Proof.
+ intro Waiting. unfold Authoring.issue_draft, Authoring.submission_obstruction.
+ destruct (negb (Services.connected (SS.service_state state))); [reflexivity|].
+ destruct (SS.pending_editor (Draft.owner draft) state ||
+   Services.blocks (Draft.owner draft) (SS.service_state state)); [reflexivity|].
+ now rewrite Waiting.
+Qed.
 
 Theorem unavailable_context_rejects_directory_edits snapshot owner change state configuration reason:
  Selvedge.Interaction.Submission.Parameters.editable owner

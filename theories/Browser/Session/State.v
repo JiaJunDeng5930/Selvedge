@@ -16,10 +16,19 @@ From Selvedge.Interaction.Submission Require Import Draft.
 Import ListNotations.
 Open Scope string_scope.
 Definition public_command := command_value command_specs.
+Definition voice_support_label := "语音入口申请"%string.
+Definition voice_support_labels labels := existsb (String.eqb voice_support_label) labels.
+Definition voice_support_draft draft :=
+ match Draft.contents draft with
+ |Draft.CardBody (Identity.BoardCard None) _ card _ _ _ =>
+   voice_support_labels (Selvedge.Features.Domain.draft_labels card)
+ |_=>false
+ end.
 
 Inductive information_panel := TaskDetails (task : N) | CardDetails (card : N)
 | WorkflowInstanceDetails (instance : N)
 | WorkflowHistory (workflow : N)
+| ArchivedWorkflowDefinitions
 | ConversationRelays
 | TaskContext (task : N) | PropertySource (owner : editor) (request : activity_request).
 Inductive board_panel := BoardSettings | BoardFilters | ArchivedCards.
@@ -48,6 +57,12 @@ Record layer := Layer {
   layer_pending : bool
 }.
 Inductive navigation_visibility := AutomaticNavigation | OpenNavigation | ClosedNavigation.
+Inductive collection_origin :=
+| CollectionEntry (source : route) (trigger : string)
+| CardDetailsEntry (card : N) (card_trigger link_trigger query : string).
+Definition collection_route origin := match origin with
+ |CollectionEntry source _=>source
+ |CardDetailsEntry _ _ _ _=>Board end.
 Record navigation := Navigation {
   location : route;
   active_work : option N;
@@ -55,7 +70,8 @@ Record navigation := Navigation {
   navigation_intent : navigation_visibility;
   desktop_task_list_visible : bool;
   generation : N;
-  layers : list layer
+  layers : list layer;
+  collection_return : option collection_origin
 }.
 Definition side_task n:=fold_right(fun layer rest=>match layer_panel layer with
 |SideConversationPanel task=>Some task|_=>rest end)None(layers n).
@@ -65,6 +81,7 @@ Inductive pending_purpose := DraftSubmission (snapshot : draft) (navigation_gene
 | ProjectPreference (snapshot : draft) (prepared : public_command) (navigation_generation layer_generation : N) (trigger : string)
 | DirectSubmission
 | MenuSubmission (occurrence : N)
+| WorkflowRestoreSubmission (occurrence : N)
 | SideCreation (parent navigation_generation layer_generation:N)(trigger:string)
 | SearchSubmission(query:string)(project work:option N)(search_ticket:N)
 | LanguageSubmission (editor : Identity.editor) (owner : Selvedge.Interaction.Interactive.Types.owner) (path : string) (ticket : N).
@@ -93,9 +110,14 @@ Record search := Search {
   work_filter : option N;
   search_result : option search_page;
   search_latest : option N;
-  search_return : option search_origin
+  search_return : option search_origin;
+  search_editing : bool
 }.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
+Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
+Record board_save_receipt := BoardSaveReceipt {
+ saved_card:N; board_save_visit:N; board_save_editor:option N; saved_card_created:bool
+}.
 Record authoring := Authoring {
   drafts : list draft;
   next : N;
@@ -103,7 +125,9 @@ Record authoring := Authoring {
   history_search : search;
   skill_catalogs : list (resource skill_request (list SkillMention.skill));
   mentions : list (editor * SkillMention.mention_state);
-  draft_model_manual : bool
+  draft_model_manual : bool;
+  last_approval : option approval_receipt;
+  last_board_save : option board_save_receipt
 }.
 Inductive reading_intent := FollowingLatest | ReadingHistory.
 Record reader := Reader { reading_task : N; reader_generation : N;
@@ -128,6 +152,64 @@ Definition pending_editor owner state:=existsb(fun pending=>match purpose pendin
 |LanguageSubmission editor _ _ _=>same_editor owner editor
 |_=>false end)(awaiting(authoring_state state)).
 Definition pending_command command state:=existsb(fun pending=>CommandAssessment.same_command command(accepted_command pending))(awaiting(authoring_state state)).
+Definition card_command_target (command : public_command) :=
+ let source:=Schema.encode_command command in
+ (* Commands carrying a card revision share the same concurrency boundary. *)
+ match Codec.natural_field "revision" source with
+ |Some _=>Codec.natural_field "card_id" source
+ |None=>None end.
+Definition card_change_obstruction card state :=
+ match find (fun entry=>match card_command_target (accepted_command entry) with
+  |Some owner=>N.eqb owner card|None=>false end) (awaiting (authoring_state state)) with
+ |Some entry=>Some (match outcome_unknown entry with
+  |None=>"正在更新这张卡片，请稍候。"
+  |Some _=>"卡片更新结果待确认。请刷新看板查看当前状态。" end)
+ |None=>None end.
+Definition card_command_obstruction command state :=
+ match card_command_target command with
+ |Some card=>card_change_obstruction card state
+ |None=>None end.
+Definition operation_decision_target (command : public_command) :=
+ let source:=Schema.encode_command command in
+ match Codec.text "op" source with
+ |"review_approval"|"cancel_operation"=>
+   match Codec.natural_field "task_id" source,Codec.natural_field "operation_id" source with
+   |Some task,Some operation=>Some(task,operation)|_,_=>None end
+ |_=>None end.
+Definition pending_operation_decision task operation state :=
+ find (fun entry=>match operation_decision_target (accepted_command entry) with
+   |Some(owner,target)=>N.eqb task owner && N.eqb operation target|None=>false end)
+   (awaiting (authoring_state state)).
+Definition operation_decision_pending command state :=
+ match operation_decision_target command with
+ |Some(task,operation)=>match pending_operation_decision task operation state with
+   |Some _=>true|None=>false end
+ |None=>false end.
+Definition workflow_restore_target (command : public_command) :=
+ let source:=Schema.encode_command command in
+ match Codec.text "op" source,bool_field "archived" source with
+ |"set_workflow_archived",Some false=>Codec.natural_field "workflow_id" source
+ |_,_=>None end.
+Definition pending_workflow_restore workflow state :=
+ existsb (fun entry=>match workflow_restore_target (accepted_command entry) with
+  |Some target=>N.eqb target workflow|None=>false end)
+  (awaiting (authoring_state state)).
+Definition pending_card_save owner state :=
+ match owner with
+ |Identity.Card (Some _) => find (fun entry=>match purpose entry with
+   |DraftSubmission draft _ _ _=>same_editor owner (Draft.owner draft)
+   |_=>false end) (awaiting (authoring_state state))
+ |_=>None end.
+Definition card_save_in_progress owner state :=
+ match pending_card_save owner state with
+ |Some entry=>match outcome_unknown entry with None=>true|Some _=>false end
+ |None=>false end.
+Definition pending_side_returns state :=
+ flat_map (fun entry=>
+   let source:=Schema.encode_command(accepted_command entry)in
+   if String.eqb (Codec.text "op" source) "return_side_conversation" then
+     match Codec.natural_field "task_id" source with Some task=>[task]|None=>[]end
+   else []) (awaiting (authoring_state state)).
 Definition workflow_start_card (command : public_command) :=
  let source:=Schema.encode_command command in
  if String.eqb (Codec.text "op" source) "start_ticket_workflow"
@@ -137,14 +219,9 @@ Definition pending_ticket_start card state :=
   |Some owner=>N.eqb owner card|None=>false end)(awaiting(authoring_state state)).
 Definition pending_search state:=existsb(fun pending=>match purpose pending with
  |SearchSubmission _ _ _ _=>true|_=>false end)(awaiting(authoring_state state)).
-Definition pending_placement card state:=existsb(fun pending=>
- let raw:=Schema.encode_command(accepted_command pending)in
- String.eqb (Codec.text "op" raw) "move_card" &&
- match Codec.natural_field "card_id" raw with Some current=>N.eqb card current|None=>false end)
- (awaiting(authoring_state state)).
 Definition initial := State
-  (Navigation Start None [] AutomaticNavigation true 0 [])
-  (Authoring [] 0 [] (Search "" None None None None None) [] [] false)
+  (Navigation Start None [] AutomaticNavigation true 0 [] None)
+  (Authoring [] 0 [] (Search "" None None None None None false) [] [] false None None)
   Services.initial Speech.initial [] [] Selvedge.Interaction.Interactive.State.initial
   BoardFilter.empty DocumentState.initial_retention [] [] None 0.
 Definition with_navigation value := set navigation_state (fun _=>value).
@@ -155,7 +232,9 @@ Definition with_streams value := set stream_state (fun _=>value).
 Definition with_readers value := set readers (fun _=>value).
 Definition with_retention value := set document_retention (fun _=>value).
 Definition with_interactive_state value := set interactive_state (fun _=>value).
-Definition with_board value := set board_selection (fun _=>value).
+Definition with_board value state :=
+ with_authoring (set last_board_save (fun _=>None) (authoring_state state))
+   (set board_selection (fun _=>value) state).
 Definition with_collapsed value := set collapsed_projects (fun _=>value).
 Definition with_collapsed_tasks value := set collapsed_tasks (fun _=>value).
 Definition with_now value := set now (fun _=>value).

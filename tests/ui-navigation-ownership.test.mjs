@@ -63,7 +63,7 @@ async function openProjectTask(fixture, name, directory, createWorktree = false)
     .getByRole('button', { name: '项目', exact: true }).click();
   await fixture.page.getByRole('main').getByRole('button', { name, exact: true }).click();
   await fixture.page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
-  await fixture.page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await fixture.page.getByRole('button', { name: '发送新对话', exact: true }).waitFor();
 }
 
 async function repository(directory) {
@@ -139,10 +139,10 @@ async function sendSide(page, question) {
 test('late Work creation cannot replace newer creation, navigation, or sidebar visibility choices', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command } = fixture;
-  const scope = page.getByRole('button', { name: '对话范围 · 全部对话', exact: true });
+  const scope = page.getByRole('button', { name: '对话范围 · 未归档对话', exact: true });
   const menu = page.getByRole('menu', { name: '对话范围', exact: true });
   await scope.click();
-  await menu.getByRole('menuitemradio', { name: '全部对话', exact: true, checked: true })
+  await menu.getByRole('menuitemradio', { name: '未归档对话', exact: true, checked: true })
     .and(page.locator(':focus')).waitFor();
   await menu.getByText('0 个对话', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
@@ -150,7 +150,7 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   await scope.and(page.locator(':focus')).waitFor();
   await startWork(page, '产品调研', true);
   await page.getByRole('button', { name: '对话范围 · 产品调研', exact: true }).click();
-  await menu.getByRole('menuitemradio', { name: '全部对话', exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: '未归档对话', exact: true }).click();
   await scope.waitFor();
 
   const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
@@ -164,7 +164,7 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   await pending.release();
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Create this independent Task after the newer conversation request.');
   const created = commandResponse(page, 'create');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const { reply } = await (await created).json();
   assert.equal(reply.ok, true, JSON.stringify(reply));
   assert.equal((await command({ op: 'read', task_id: reply.result.task_id })).task.work_id, null,
@@ -187,19 +187,19 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
   editor = await requestWork(page);
   await pending.started;
   await editor.getByRole('button', { name: '取消', exact: true }).click();
-  await page.getByRole('button', { name: 'Collapse Task sidebar', exact: true }).click();
+  await page.getByRole('button', { name: '收起对话侧栏', exact: true }).click();
   await pending.release();
   assert.equal(await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).isVisible(), true,
     'Collapsing navigation while creation is pending keeps the selected conversation');
   assert.equal(await page.getByRole('navigation', { name: 'Task tree', exact: true }).isVisible(), false);
-  await page.getByRole('button', { name: 'Expand Task sidebar', exact: true }).click();
+  await page.getByRole('button', { name: '展开对话侧栏', exact: true }).click();
 
   pending = await holdNextCommand(t, page, 'create_work');
   editor = await requestWork(page);
   await pending.started;
   await editor.getByRole('button', { name: '取消', exact: true }).click();
   await page.setViewportSize({ width: 450, height: 900 });
-  await page.getByRole('button', { name: 'Open Task list', exact: true }).click();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).click();
   await page.getByRole('dialog', { name: '对话', exact: true }).waitFor();
   await pending.release();
   assert.equal(await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).isVisible(), true,
@@ -209,16 +209,53 @@ test('late Work creation cannot replace newer creation, navigation, or sidebar v
 
 });
 
+test('opening the touch drawer from an old search hit reveals whole conversation rows', { timeout: 30000 }, async t => {
+  const { browser, running, command } = await browserFixture(t);
+  const query = 'drawer search acceptance';
+  const { task_id } = await command({ op: 'create', profile: 'demo', message: `Conversation before ${query}` });
+  for (let index = 1; index <= 16; index++) {
+    await command({ op: 'create', profile: 'demo', message: `Newer conversation row ${index}` });
+  }
+  const context = await browser.newContext({ viewport: { width: 420, height: 720 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => document.documentElement.style.setProperty('font-size', '200%', 'important'), { once: true });
+  });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '全局导航', exact: true }).tap();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).tap();
+  const main = page.getByRole('main');
+  await main.getByRole('searchbox').fill(query);
+  await main.getByRole('button', { name: '搜索', exact: true }).tap();
+  await main.getByRole('button', { name: /用户$/ }).first().tap();
+  await page.getByRole('button', { name: '打开对话列表', exact: true }).tap();
+  const drawer = page.getByRole('dialog', { name: '对话', exact: true });
+  const selected = drawer.locator(`[data-task-id="${task_id}"] > [data-task-tree-row]`);
+  await selected.waitFor();
+  await page.waitForFunction(key => {
+    const row = [...document.querySelectorAll('[data-task-tree-row]')].find(node => node.dataset.key === key);
+    const list = row?.closest('[data-workspace-navigation="collection"]');
+    if (!list || list.scrollTop <= 0) return false;
+    const port = list.getBoundingClientRect();
+    const selection = row.getBoundingClientRect();
+    if (selection.top < port.top - 1 || selection.bottom > port.bottom + 1) return false;
+    return ![...list.querySelectorAll('[data-task-tree-row]')].some(entry => {
+      const bounds = entry.getBoundingClientRect();
+      return bounds.top < port.top - 1 && bounds.bottom > port.top + 1;
+    });
+  }, await selected.getAttribute('data-key'));
+});
+
 test('collapsed desktop navigation can search and start a conversation with the keyboard', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile } = fixture;
   const { task_id } = await command({ op: 'create_idle', profile });
   await selectTask(fixture, task_id);
-  const collapse = page.getByRole('button', { name: 'Collapse Task sidebar', exact: true });
+  const collapse = page.getByRole('button', { name: '收起对话侧栏', exact: true });
   await collapse.focus();
   await page.keyboard.press('Enter');
   const shortcuts = page.getByRole('navigation', { name: '快捷操作', exact: true });
-  const expand = shortcuts.getByRole('button', { name: 'Expand Task sidebar', exact: true });
+  const expand = shortcuts.getByRole('button', { name: '展开对话侧栏', exact: true });
   const create = shortcuts.getByRole('button', { name: '新建对话', exact: true });
   const search = shortcuts.getByRole('button', { name: '搜索对话', exact: true });
   const focused = page.locator(':focus');
@@ -271,7 +308,7 @@ test('late Side creation cannot reopen a side after newer navigation or Work cre
   assert.equal(await page.getByRole('complementary', { name: 'Side conversation', exact: true }).count(), 0);
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('The newer Work still owns this editor.');
   const receipt = commandResponse(page, 'create_work_task');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const { reply } = await (await receipt).json();
   assert.equal(reply.ok, true, JSON.stringify(reply));
   assert.equal((await command({ op: 'read', task_id: reply.result.task_id })).task.work_id, newer.work_id);
@@ -399,12 +436,15 @@ test('a verified Local choice creates a real managed Git worktree', { timeout: 6
   const git = gitResponse(page, source);
   await openProjectTask(fixture, 'Verified Git project', source);
   assert.equal((await (await git).json()).available, true);
+  const sourceNote = page.locator('[data-semantic-key="project-workspace-source"]');
+  await sourceNote.getByText('沿用项目的工作目录 · 服务端 · 使用当前目录', { exact: true }).waitFor();
   const environment = await enableCreationWorktree(page);
   await page.keyboard.press('Escape');
   await environment.waitFor({ state: 'hidden' });
+  await sourceNote.getByText('沿用项目的工作目录 · 服务端 · 新建临时工作树', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Start in the verified Git worktree.');
   const creation = commandResponse(page, 'create_worktree_task');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const { reply } = await (await creation).json();
   assert.equal(reply.ok, true, JSON.stringify(reply));
   const taskId = reply.result.task_id;
@@ -437,7 +477,7 @@ test('a captured Git worktree submission survives another Project form taking ov
   await environment.waitFor({ state: 'hidden' });
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Start the captured Git worktree.');
   const preference = await holdNextCommand(t, page, 'update_project');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   await preference.started;
 
   await page.getByRole('navigation', { name: 'Global navigation', exact: true })

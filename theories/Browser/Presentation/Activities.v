@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Programming Require Import Schema.
+From Selvedge.Programming Require Resource.
 From Selvedge.Foundation Require Import TextJson.
 From Selvedge.Kernel Require Domain WorkspaceBackend.
 From Selvedge.Features Require BoardFilter.
@@ -85,7 +86,7 @@ Definition decision_node {e} pending show_consequences occurrence parent query s
  let status:=match full,visible with
  |[],_=>[read_only identity "candidates/empty" "" (match UX.subject_declaration(UX.decision_subject decision)with
           |Fields.ModelProfile=>"还没有可用模型。请先在设置中连接模型服务。"|_=>"No choices have been configured"end)]
- |_,[]=>[read_only identity "candidates/no-match" "Search" "No choices match this search"]
+ |_,[]=>[read_only identity "candidates/no-match" "搜索" "没有匹配项。请修改或清除关键词。"]
  |_,_=>match obstruction with None=>[]
    |Some reason=>[information identity "candidates/obstruction" Information.Description reason]end end in
  Node identity "decision"(UX.decision_question decision)Roles.Section(DecisionGroup e decision)
@@ -122,17 +123,24 @@ Definition workspace_nodes snapshot {e} s occurrence parent (members:UX.collecti
  ((match e with Identity.Project _=>[group_title parent heading]|_=>[]end)++
   (if editable then Editors.workspace_directory_controls snapshot s parent e workspace directories else directories)++
   if editable then
-   (if String.eqb buffer ""then[]else[information parent "unadded-directory" Information.Status
-     Observation.unadded_project_directory])++
-   (let entry_label:=match e with
+   (let validation:=Services.directory_path_check occurrence e buffer (State.service_state s) in
+    let pending:=if String.eqb buffer ""then[]else[information parent "unadded-directory" Information.Status
+      (match validation with
+       |Resource.Loading _ _=>"正在检查目录…"
+       |Resource.Failed _ _ code=>Services.directory_error_message code
+       |_=>Observation.unadded_project_directory end)] in
+    let entry_label:=match e with
       |Identity.Project _=>match roots with []=>"目录路径"|_=>"添加另一个目录" end
       |_=>"目录路径" end in
+    let field:=part parent "directory" in
+    let append_path:=Input.ActivityWorkspaceChange occurrence (Input.AddDirectory buffer (Some field)) in
     let entry:=Node(part parent "directory")"directory" entry_label Roles.Field
     (EnterDirectory e buffer(fun value=>option_map(Input.ActivityParameter occurrence)(as_string value))
-      (if String.eqb buffer ""then None else Some(Input.ActivityWorkspaceChange occurrence(Input.AddDirectory buffer))))[] in
+      (if String.eqb buffer ""then None else Some append_path))[] in
     let add:=declared parent Roles.Button(Control "add" "添加目录" Secondary
-       (Input.ActivityWorkspaceChange occurrence(Input.AddDirectory buffer))
-       (if String.eqb buffer ""then Unavailable "请输入目录路径" else Available)) in
+       append_path
+       (if String.eqb buffer ""then Unavailable "请输入目录路径" else
+        match validation with Resource.Loading _ _=>Busy "正在检查目录…"|_=>Available end)) in
     let clear:=if String.eqb buffer "" then [] else
        [declared parent Roles.Button(secondary "clear" "清空"(Input.ActivityParameter occurrence ""))] in
     let browse:=declared parent Roles.Button(Control "browse" "浏览…" Secondary
@@ -143,8 +151,8 @@ Definition workspace_nodes snapshot {e} s occurrence parent (members:UX.collecti
     match e with
     |Identity.Project _=>
       let controls:=if String.eqb buffer "" then [browse] else [browse;add]++clear in
-      [region parent "project-directory-input" entry_label Roles.Section (entry::controls)]
-    |_=>[entry;actions [browse]]end) ++
+      [region parent "project-directory-input" entry_label Roles.Section (entry::controls ++ pending)%list]
+    |_=>pending ++ [entry;actions [browse]]end) ++
    if Parameters.inheritable e && negb(UX.collection_inherited members)then
     [declared parent Roles.Button(secondary "inherit" "使用继承的工作目录"(Input.ActivityWorkspaceChange occurrence Input.InheritWorkspace))]else[]
   else[])%list.
@@ -198,8 +206,7 @@ Definition required_expression {e} parent draft (expression:Observation.subject_
   [Node key "required-information" ""(match Observation.expression_information expression with UX.RequiredAbsence _=>Roles.Alert|_=>Roles.Section end)(ActivityRow SupportingRow)
     [read_only key "observation"(Parameters.label(UX.subject_declaration subject))
       (information_value(Observation.expression_information expression))]]end.
-Definition configuration_source_label e :=
- match e with Identity.Project _=>"配置来源"|_=>"Configuration source"end.
+Definition configuration_source_label := "配置来源".
 Definition inherited_permission_controls s e parent :=
  match Selvedge.Browser.Session.Observation.draft_context(State.current_draft s e)with
  |None=>[]|Some configuration=>
@@ -232,7 +239,7 @@ Definition picker_root {e} (activity:Act.activity e) :=
      |Fields.ModelProfile=>true|_=>false end
   |_=>false end)(Act.activity_relations activity).
 Definition model_settings owner occurrence parent :=
- declared parent Roles.Button(secondary "model-picker-settings" "Model settings"(Input.TogglePropertySource owner occurrence)).
+ declared parent Roles.Button(secondary "model-picker-settings" "模型设置"(Input.TogglePropertySource owner occurrence)).
 Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
    occurrence parent behavior (compact:bool) query (focus:option(UX.subject e)) : node Input.input :=
  let '(root, dependencies):=match picker_root activity with
@@ -250,15 +257,15 @@ Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
    |_,Some subject=>match UX.subject_declaration subject with Fields.ModelProfile=>true|_=>false end
    |_,None=>false end in
  let summary:=negb catalog in
- let close:=if compact then [declared parent Roles.Button(secondary "close" "Close model picker" Input.ClosePanel)]else [] in
+ let close:=if compact then [declared parent Roles.Button(secondary "close" "关闭模型选择器" Input.ClosePanel)]else [] in
  let switch_key:=part parent "model-picker-switch"in
  let nav:=if summary then match root with
   |Some decision=>match UX.decision_alternatives decision with
     |[]=>[settings]
-    |_=>let label:=value_or "Choose model"(selected_label decision)in
+    |_=>let label:=value_or "选择模型"(selected_label decision)in
       let effort_label:=match effort with Some decision=>selected_label decision|None=>None end in
       [Node switch_key "model-picker-summary" label Roles.Button
-        (Activate(secondary "model-picker-summary" ("Choose model: "++label++
+        (Activate(secondary "model-picker-summary" ("选择模型 · "++label++
           (match effort_label with Some text=>", "++text|None=>""end))
           (Input.ActivityFocus occurrence e(Some(UX.decision_subject decision)))))
         (information switch_key "model-name" Information.OptionLabel label::
@@ -266,26 +273,26 @@ Definition model_picker_view (s:State.state) {e} (activity:Act.activity e)
     end
   |None=>[settings]end
   else match effort with Some _=>
-    [Node switch_key "model-picker-back" "Back to reasoning effort" Roles.Button
-      (Activate(secondary "model-picker-back" "Back to reasoning effort"(Input.ActivityFocus occurrence e None))) []]
+    [Node switch_key "model-picker-back" "返回推理强度" Roles.Button
+      (Activate(secondary "model-picker-back" "返回推理强度"(Input.ActivityFocus occurrence e None))) []]
   |None=>[]end in
  let pending:=UX.action_pending(Observation.action_unit_for s e)in
  let models:=if summary then [] else match root with
   |None=>[]
   |Some decision=>
     let search:=if negb(String.eqb query "") || Nat.leb 6 (List.length(UX.decision_alternatives decision)) then
-      [Node(part parent "search")"search" "Search models"Roles.Field
+      [Node(part parent "search")"search" "搜索模型"Roles.Field
         (SearchChoices query(fun value=>option_map(Input.ActivitySearch occurrence)(as_string value)))[]]else[] in
     (search++[region parent "model-picker-models" "" Roles.Section [decision_node pending false occurrence parent query None decision]])%list
   end in
  let effort_controls:=if catalog then [] else match effort with
-   |Some decision=>[Node(part parent "model-picker-effort")"model-picker-effort" "Reasoning effort" Roles.Field
+   |Some decision=>[Node(part parent "model-picker-effort")"model-picker-effort" "推理强度" Roles.Field
       (EffortRange(map(fun alternative=>(UX.alternative_selected alternative,candidate_control pending occurrence decision alternative))
          (UX.decision_alternatives decision)))[]]
    |None=>[]end in
  let content:=(models++effort_controls++(if summary then [] else [settings]))%list in
- Node parent "model-picker" "Model" Roles.Dialog(ActivityGroup e activity Act.PrincipalView behavior)
-  ([dialog_header parent [region parent "model-picker-header" "" Roles.Toolbar (nav++[title parent "Model"]++close)%list]]++
+ Node parent "model-picker" "模型" Roles.Dialog(ActivityGroup e activity Act.PrincipalView behavior)
+  ([dialog_header parent [region parent "model-picker-header" "" Roles.Toolbar (nav++[title parent "模型"]++close)%list]]++
    match content with []=>[]|_=>[dialog_body parent content]end)%list.
 Fixpoint relation_nodes {e} snapshot (s:State.state) occurrence parent query request
  (activity:Act.activity e)(view:Act.view e)(relation:Act.relation e):list(node Input.input):=
@@ -321,13 +328,13 @@ Fixpoint relation_nodes {e} snapshot (s:State.state) occurrence parent query req
      ((match e with Identity.Project _=>
         [read_only key "scope" "Scope" "Applies to future tasks; existing working directories and explicit overrides are unchanged"]
        |_=>[]end)++
-       [declared key Roles.Button(secondary "source/open" (configuration_source_label e++"…")(Input.InspectSource e request(part key "source/open")))]++
+       [declared key Roles.Button(secondary "source/open" (configuration_source_label++"…")(Input.InspectSource e request(part key "source/open")))]++
       match UX.property_kind_of property with
       |UX.PermissionsProperty=>inherited_permission_controls s e key|_=>[]end)]
    |Act.CompoundView=>match e with Identity.Project None=>[]|_=>
      [Node key "supporting-value" ""Roles.Section(ActivityRow InspectionRow)
      ((match e with Identity.Project _=>[]|_=>Composer.property_information key property end)++[declared key Roles.Button
-       (secondary "source/open" (configuration_source_label e++"…")(Input.InspectSource e request(part key "source/open")))])]end
+       (secondary "source/open" (configuration_source_label++"…")(Input.InspectSource e request(part key "source/open")))])]end
    |_=>[]end
  |Observation.CompoundContent,Act.CollectionMembers members=>
    workspace_nodes snapshot s occurrence(part parent "workspace")members::
@@ -362,10 +369,10 @@ Definition activity_fields snapshot s {e} (occurrence:N) parent (activity:Act.ac
  |_=>[]end.
 Definition current_layer s occurrence:=find(fun layer=>N.eqb occurrence(State.layer_occurrence layer))(State.layers(State.navigation_state s)).
 Definition inspection_label kind:=match kind with
-|UX.ModelProperty=>"Model settings…"|UX.PermissionsProperty=>"自定义权限…"|UX.DeliveryProperty=>"发送方式详情…"|_=>"Configuration source…"end.
+|UX.ModelProperty=>"模型设置…"|UX.PermissionsProperty=>"自定义权限…"|UX.DeliveryProperty=>"发送方式详情…"|_=>"配置来源…"end.
 Definition view_title {e}(activity:Act.activity e)(view:Act.view e):string:=match view with
 |Act.DependentView subject|Act.InspectionView(Some subject)=>Parameters.label(UX.subject_declaration subject)
-|Act.InspectionView None=>match UX.property_kind_of(Act.activity_property activity)with UX.ModelProperty=>"Model settings"|_=>UX.property_label(Act.activity_property activity)end
+|Act.InspectionView None=>match UX.property_kind_of(Act.activity_property activity)with UX.ModelProperty=>"模型设置"|_=>UX.property_label(Act.activity_property activity)end
 |_=>match activity with Act.EditingActivity _ _ _=>Editors.editor_title e|_=>UX.property_label(Act.activity_property activity)end end.
 Definition navigation_header parent caption back (action:Input.input):node Input.input:=
  Node(part parent "navigation")"navigation" ""Roles.Toolbar(ActivityRow NavigationRow)
@@ -439,8 +446,16 @@ Definition project_choice_details snapshot s {e}(subject:UX.subject e)(choice:Fi
  |Some(Context.ProjectDefaults id)|Some(Context.ProjectForParent _ id)=>
   match Read.projects snapshot with
   |Some projects=>match find(fun project=>N.eqb id(Read.project_id project))projects with
-   |Some project=>(value_or "未设置主目录"(Domain.workspace_primary(Read.project_workspace project)),
-     String.concat " "(Domain.workspace_roots(Read.project_workspace project)))
+   |Some project=>
+     let workspace:=Read.project_workspace project in
+     let directory:=value_or "未设置主目录" (Domain.workspace_primary workspace) in
+     let description:=match e with
+      |NewTask _=>String.concat " · " [Editors.workspace_machine workspace;
+        match Values.origin_workspace_mode snapshot (Context.ProjectDefaults id) with
+        |Draft.ManagedWorkspace _=>"新建临时工作树"|Draft.CurrentWorkspace=>"使用当前目录" end;
+        directory]
+      |_=>directory end in
+     (description, String.concat " " (Domain.workspace_roots workspace))
    |None=>("无法读取该项目的信息。","")end
   |None=>("无法读取项目信息。","")end
  |Some(Context.ParentTask _)=>("继承父对话的配置","")
@@ -455,7 +470,7 @@ Definition project_choice snapshot (s:State.state) {e} occurrence parent(subject
   (Choice SingleChoice(UX.alternative_selected alternative)description
     (Control "select"label Secondary(Input.ActivityAssignment occurrence e(Act.Assignment subject(UX.alternative_value alternative)))
       (domain_availability(UX.alternative_availability alternative))))
-  [information key "label" Information.OptionLabel label;information key "description" Information.Description description]end.
+  [information key "label" Information.OptionLabel label;information key "project-path-description" Information.Description description]end.
 Definition project_menu snapshot (s:State.state) e occurrence parent behavior:=
  let query:=match current_layer s occurrence with Some layer=>State.layer_query layer|None=>""end in
  let content:=match Observation.observe_property snapshot s e UX.ProjectProperty with
@@ -472,8 +487,8 @@ Definition project_menu snapshot (s:State.state) e occurrence parent behavior:=
   (match Read.projects snapshot with None=>[read_only parent "unavailable" "项目" "无法读取项目信息。"]|Some _=>[]end))%list end in
  Node parent "project-selection" "选择项目"Roles.Dialog(LayerRegion behavior)
   [dialog_header parent [workspace_context_header s e occurrence parent "选择项目"];dialog_body parent
-    (content++[declared parent Roles.Button(secondary "project/new" "新建项目"
-      (Input.OpenEditor(Identity.Project None)(part parent "project/new")))])].
+    (declared parent Roles.Button(secondary "project/new" "新建项目"
+      (Input.OpenEditor(Identity.Project None)(part parent "project/new")))::content)].
 Definition project_request request:=match request with Act.PropertyActivity UX.ProjectProperty=>true|_=>false end.
 Definition activity_view snapshot (s:State.state) e request occurrence source_expanded parent behavior compact_model_picker :=
  if is_run_environment_request request then run_environment_menu snapshot s e occurrence parent behavior else
@@ -510,7 +525,7 @@ Definition activity_view snapshot (s:State.state) e request occurrence source_ex
     |_=>[]end) ++ flat_map(relation_nodes snapshot s occurrence parent query request activity view)
     (filter terminal relations))%list in
   let body:=((if Observation.search_required activity view then
-     [Node(part parent "search")"search" "Search models"Roles.Field
+     [Node(part parent "search")"search" "搜索模型"Roles.Field
       (SearchChoices query(fun value=>option_map(Input.ActivitySearch occurrence)(as_string value)))[]]else[])++
     activity_fields snapshot s occurrence parent activity++
     flat_map(relation_nodes snapshot s occurrence parent query request activity view)(filter(fun relation=>negb(terminal relation))relations)++

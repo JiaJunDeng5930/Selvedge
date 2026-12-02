@@ -1,9 +1,97 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { defaultConfig } from '../host/config.mjs';
 import { browserFixture } from './fixtures/browser.mjs';
+import { taskIdle } from './fixtures/task-idle.mjs';
+
+test('short landscape settings keep the archive category label readable and reachable', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '设置', exact: true }).click();
+  await page.setViewportSize({ width: 667, height: 375 });
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
+  const category = dialog.getByRole('radio', { name: '已归档会话', exact: true });
+  await category.scrollIntoViewIfNeeded();
+  assert.ok(await category.evaluate(button => {
+    const range = document.createRange();
+    range.selectNodeContents(button.querySelector('span'));
+    const body = button.closest('[data-semantic-key="settings-nav"]').getBoundingClientRect();
+    return Array.from(range.getClientRects()).filter(rect => rect.width > 0).every(rect =>
+      rect.left >= body.left - 1 && rect.right <= body.right + 1 &&
+      rect.top >= body.top - 1 && rect.bottom <= body.bottom + 1);
+  }));
+  await category.click();
+  await dialog.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true }).waitFor();
+});
+
+test('large-type archive search fits editable text and keeps a mixed title readable', { timeout: 35000 }, async t => {
+  const token = 'VPSUX457BRANCHSTORY';
+  const title = `整理 ${token} 走查备忘`;
+  const { page, command, requests, finish, profile, running } = await browserFixture(t, { taskTitle: () => title });
+  const archived = [];
+  for (const index of [0, 1]) {
+    const { task_id } = await command({ op: 'create', profile, message: `保存档案 ${index}` });
+    for (let attempt = 0; !requests[index] && attempt < 200; attempt++) await delay(20);
+    assert.ok(requests[index]);
+    finish(requests[index].index, { text: `已保存档案 ${index}` });
+    await taskIdle(running.service, task_id);
+    await command({ op: 'archive', task_id });
+    archived.push(task_id);
+  }
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settings.getByRole('radio', { name: '已归档会话', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const search = settings.getByRole('searchbox', { name: '按标题搜索已归档会话', exact: true });
+  await search.fill(token);
+  assert.ok(await search.evaluate(node => {
+    const style = getComputedStyle(node);
+    return node.clientHeight >= parseFloat(style.lineHeight) + parseFloat(style.paddingBlockStart) +
+      parseFloat(style.paddingBlockEnd) - 1;
+  }));
+  const row = settings.getByRole('button', { name: title + ' · 对话 #' + archived[0], exact: true });
+  await row.waitFor();
+  const visibleTitle = row.locator('[data-semantic-key="task-visible-title"]');
+  assert.ok(await visibleTitle.evaluate((node, token) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const start = text.data.indexOf(token);
+      if (start === -1) continue;
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + token.length);
+      const fragments = [...range.getClientRects()].filter(box => box.width > 0);
+      return fragments.length === 1 && fragments[0].right <= node.closest('button').getBoundingClientRect().right;
+    }
+    return false;
+  }, token), 'The identifier stays on one line when it fits the archive row');
+  await row.click();
+  await page.getByRole('main').getByText('已保存档案 0', { exact: true }).waitFor();
+});
+
+test('large-type settings keep the title explanation above its edit action when space is narrow', async t => {
+  const { page } = await browserFixture(t);
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const copy = settings.getByText('选择生成标题的模型和提示词。', { exact: true });
+  const edit = settings.getByRole('button', { name: '编辑标题设置', exact: true });
+  await copy.waitFor();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const [description, action] = await Promise.all([copy.boundingBox(), edit.boundingBox()]);
+  assert.ok(description.width > action.width && action.y >= description.y + description.height);
+  await edit.click();
+  const title = page.getByRole('dialog', { name: '对话标题', exact: true });
+  await title.getByRole('textbox', { name: '标题生成提示词', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await title.waitFor({ state: 'hidden' });
+  await edit.and(page.locator(':focus')).waitFor();
+});
 
 test('Settings applies configuration edits and shows their saved values after reload', { timeout: 60000 }, async t => {
   const { page } = await browserFixture(t);
@@ -62,7 +150,7 @@ test('Settings applies configuration edits and shows their saved values after re
   await configureRelay.click();
   await relayUrl.fill('http://invalid.example');
   await relayEditor.getByRole('button', { name: '保存', exact: true }).click();
-  await relayEditor.getByRole('status').filter({ hasText: 'HTTPS origin' }).waitFor();
+  await relayEditor.getByRole('status').filter({ hasText: '请输入 HTTPS 中继源地址' }).waitFor();
   assert.equal(await relayUrl.inputValue(), 'http://invalid.example');
   await relayEditor.getByRole('button', { name: '放弃更改', exact: true }).click();
   await relayEditor.waitFor({ state: 'hidden' });
@@ -387,7 +475,16 @@ test('Context settings show seconds and offer reset only for a changed value', {
   await firstPath.waitFor();
   assert.equal(await saveSkills.isDisabled(), true);
   await firstPath.fill('skills/团队/SKILL.md');
-  await button(skills, '撤销编辑').click();
+  const tasksSection = dialog.getByRole('radio', { name: '任务', exact: true });
+  await tasksSection.click();
+  await dialog.getByRole('status').filter({ hasText: '前往「任务」将丢弃这些修改。' }).waitFor();
+  assert.equal(await tasksSection.getAttribute('aria-checked'), 'false');
+  await button(dialog, '留在当前设置').click();
+  assert.equal(await firstPath.inputValue(), 'skills/团队/SKILL.md');
+  await tasksSection.click();
+  await button(dialog, '丢弃修改并切换').click();
+  await dialog.getByRole('radio', { name: '任务', exact: true, checked: true }).waitFor();
+  await dialog.getByRole('radio', { name: '扩展', exact: true }).click();
   await firstPath.waitFor({ state: 'hidden' });
   assert.equal(Object.hasOwn(JSON.parse(await readFile(configuration, 'utf8')), 'skills'), false);
   await button(skills, '添加路径').click();
@@ -446,7 +543,7 @@ test('Model profile edits keep focus in the editor, discard drafts, and persist 
   await page.setViewportSize({ width: 629, height: 588 });
 
   async function openProfile() {
-    await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+    await page.getByRole('button', { name: '全局导航', exact: true }).click();
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await settings.getByRole('radio', { name: '模型', exact: true }).click();
     await launch.click();

@@ -169,6 +169,7 @@ Definition menu_action snapshot subject key occurrence state:=
  |[]=>Authoring.keep state end.
 Definition board_step snapshot input state:option Authoring.result:=match input with
 |Input.BoardClear=>Some(Authoring.keep(SS.with_board BoardFilter.empty state))
+|Input.BoardClearConditions=>Some(Authoring.keep(SS.with_board (BoardFilter.clear_conditions(SS.board_selection state)) state))
 |Input.BoardQuery query=>Some(Authoring.keep(SS.with_board(BoardFilter.set_query query(SS.board_selection state))state))
 |Input.BoardTab tab=>Some(Authoring.keep(SS.with_board(BoardFilter.set_tab tab(SS.board_selection state))state))
 |Input.BoardToggle category value=>Some(Authoring.keep(SS.with_board(BoardFilter.toggle category value(SS.board_selection state))state))
@@ -184,11 +185,15 @@ Definition begin_task snapshot project state:=
  if available then
  let owner:=Identity.NewTask(SS.active_work(SS.navigation_state state))in
  let state:=Authoring.ensure_draft snapshot owner state in
- let draft:=SS.current_draft state owner in
- let origin:=JString(match project with None=>"environment"|Some project=>String.append "project/" (show_natural project)end)in
- match Values.update_body snapshot(Draft.contents draft)Fields.ContextOrigin origin with
+ let draft_state:=match project with
+ |None=>Some state
+ |Some project=>let draft:=SS.current_draft state owner in
+   let origin:=JString(String.append "project/" (show_natural project))in
+   option_map (fun body=>SS.save_draft(Draft.with_body body draft)state)
+     (Values.update_body snapshot(Draft.contents draft)Fields.ContextOrigin origin) end in
+ match draft_state with
  |None=>Authoring.fail state "The task context is not available."
- |Some body=>let state:=SS.save_draft(Draft.with_body body draft)state in
+ |Some state=>
   let decision:=Navigation.visit snapshot NavigationIdentity.Start state in
   let target:=NavigationIdentity.key_part(NavigationIdentity.editor_key owner)"message"in
   Authoring.adopt_navigation snapshot
@@ -218,13 +223,22 @@ Definition decode_stream_observation namespace source:=
 Definition apply_stream_observation event state:=match event with
  |Some event=>let '(streams,_) :=Streams.step Streams.browser_configuration event(SS.stream_state state)in Authoring.keep(SS.with_streams streams state)
  |None=>Authoring.fail state "The stream observation is not valid."end.
-Definition core namespace snapshot lagged input state:Authoring.result:=match input with
-|Input.NewCard stage trigger=>let owner:=Identity.Card None in
+Definition open_new_card snapshot contents trigger state :=
+ let owner:=Identity.Card None in
  let discarded:=Authoring.discard_editor owner state in
  let state:=Authoring.result_state discarded in
- let draft:=Draft.Draft(SS.next_layer state)(Draft.new_card (Identity.BoardCard None) "" stage None)Draft.Editing "" None in
+ let draft:=Draft.Draft(SS.next_layer state)contents Draft.Editing "" None in
  Authoring.append discarded(Authoring.adopt_navigation snapshot
-   (Navigation.edit_object snapshot owner trigger(SS.save_draft draft state)))
+   (Navigation.edit_object snapshot owner trigger(SS.save_draft draft state))).
+Definition core namespace snapshot lagged input state:Authoring.result:=match input with
+|Input.NewCard stage trigger=>open_new_card snapshot (Draft.new_card (Identity.BoardCard None) "" stage None) trigger state
+|Input.OpenVoiceSupport=>
+ let visited:=Navigation.visit snapshot NavigationIdentity.Board state in
+ let current:=Authoring.result_state (Authoring.adopt_navigation snapshot visited) in
+ let request:=Selvedge.Features.Domain.CardDraft "申请语音入口" "" Selvedge.Features.Domain.Backlog
+   Selvedge.Features.Domain.NoPriority Selvedge.Features.Domain.Unassigned None [SS.voice_support_label] [] in
+ open_new_card snapshot (Draft.CardBody (Identity.BoardCard None) 0 request false "" false)
+   (NavigationIdentity.key_part "/main" "card/new") current
 |Input.BeginTask project=>begin_task snapshot project state
 |Input.BeginVoiceNew owner=>begin_new_voice snapshot owner state
 |Input.SpeechInput(Speech.TaskCreated ticket task)=>voice_created snapshot ticket task state
@@ -238,7 +252,7 @@ Definition core namespace snapshot lagged input state:Authoring.result:=match in
 |Input.CompletionUnknown ticket reason=>Authoring.keep(SS.with_authoring
  (set SS.awaiting(map(SS.unknown_outcome ticket reason))(SS.authoring_state state))state)
 |Input.NativeFailed reason=>Authoring.alert_diagnostic state(JString reason)
-|Input.CopyPath path=>Authoring.changed state[Authoring.emit "clipboard"[("text",JString path)]]
+|Input.CopyPath value|Input.CopyDraft value=>Authoring.changed state[Authoring.emit "clipboard"[("text",JString value)]]
 |Input.Snapshot=>Authoring.resume_history_location snapshot state
 |Input.EnvironmentObserved=>Authoring.keep state
 |Input.Stream source=>apply_stream_observation (decode_stream_observation namespace source) state
@@ -254,7 +268,7 @@ Definition core namespace snapshot lagged input state:Authoring.result:=match in
  (Documents.clear_discarded task(SS.document_retention state))state)
 |Input.MenuAction subject key occurrence=>menu_action snapshot subject key occurrence state
 |Input.RequestCommand command=>Authoring.request_command state command
-|Input.Command command=>match Authoring.command_availability state command with
+|Input.Command command=>match Authoring.observed_command_availability snapshot state command with
  |EM.Available=>Authoring.issue command SS.DirectSubmission state
  |EM.Unavailable reason=>Authoring.fail state reason end
 |Input.SubmitHistorySearch after=>Authoring.adopt_navigation snapshot(Navigation.submit_search after state)
@@ -271,9 +285,9 @@ Definition retire_namespace namespace state:=
  if String.eqb namespace(DocumentState.retention_namespace(SS.document_retention state))then Authoring.keep state else
  let previous:=SS.service_state state in
  let services:=Services.Services(Services.connection previous)(Services.settings_return previous)(Services.settings_section previous)
-   (Services.theme previous)(Services.next_ticket previous)
+   None(Services.theme previous)(Services.next_ticket previous)
    [] Resource.Dormant Resource.Dormant ""(Services.model_preference previous)(Services.storage_problem previous)
-   [] Resource.Dormant Resource.Dormant [] Configuration.initial in
+   [] Resource.Dormant Resource.Dormant [] Configuration.initial "" in
  let stopped:=Speech.speech_step Speech.Cancel(SS.speech_state state)in
  let closed:=Speech.close_login(Speech.speech_state stopped)in
  let speech:=Speech.idle_with_notice ""(Speech.speech_state closed)in
@@ -287,7 +301,7 @@ Definition retire_namespace namespace state:=
     |_=>false end)layers
   |_=>true end in
  (* Closed editors with accepted saves reopen from the latest committed world. *)
- let authoring:=set SS.history_search(fun search=>SS.Search(SS.keyword search)None None None None None)
+ let authoring:=set SS.history_search(fun search=>SS.Search(SS.keyword search)None None None None None false)
    (set SS.awaiting(fun _=>[])
     (set SS.drafts(fun drafts=>map(Draft.with_feedback Draft.Editing)(filter keep_draft drafts))
       (SS.authoring_state state)))in

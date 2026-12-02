@@ -86,6 +86,7 @@ Proof.
  destruct (string_field "name" value); cbn [bind]; [|discriminate].
  destruct (bind (field "workspace" value) Read.KernelCodec.parse_workspace) as [workspace|]; cbn [bind]; [|discriminate].
  destruct (bind (field "guidance" value) (Read.KernelCodec.parse_guidance workspace)); cbn [bind]; [|discriminate].
+ destruct (bool_field "archived" value); cbn [bind]; [|discriminate].
  intros Observed. now inversion Observed.
 Qed.
 
@@ -300,6 +301,6 @@ Theorem browser_task_detail_shows_observed_status snapshot state id task details
 Proof.
  intros Observed. unfold Layers.task_details. rewrite Observed.
  eexists. split.
- - apply in_or_app. right. left. reflexivity.
+ - apply in_cons. apply in_or_app. right. apply in_eq.
  - cbn [Layers.detail_group Construction.region Surface.node_children]. right. left. reflexivity.
 Qed.

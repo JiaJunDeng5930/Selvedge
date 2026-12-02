@@ -26,7 +26,7 @@ Theorem admitted_creation_stores_the_new_work : forall value chosen name,
  name = Work.creation_name id chosen ->
  N.ltb id 4294967295 = true ->
  let updated := Work.create chosen value in
- Work.lookup id (decision_world updated) = Some (F.Work name "" 0) /\
+ Work.lookup id (decision_world updated) = Some (F.Work name "" 0 false) /\
  F.feature_task_owners (world_features (decision_world updated)) = F.feature_task_owners (world_features value) /\
  F.feature_graphs (world_features (decision_world updated)) = F.feature_graphs (world_features value) /\
  decision_effects updated = [].
@@ -41,7 +41,7 @@ Qed.
 Theorem rename_preserves_shared_ui_and_ownership : forall value id previous name,
  Work.lookup id value = Some previous ->
  let updated := decision_world (Work.rename id name value) in
- Work.lookup id updated = Some (F.Work (proj1_sig name) (F.work_ui_source previous) (F.work_ui_revision previous)) /\
+ Work.lookup id updated = Some (F.Work (proj1_sig name) (F.work_ui_source previous) (F.work_ui_revision previous) (F.work_archived previous)) /\
  F.feature_task_owners (world_features updated) = F.feature_task_owners (world_features value) /\
  F.feature_graphs (world_features updated) = F.feature_graphs (world_features value) /\
  world_tasks updated = world_tasks value.
@@ -145,7 +145,7 @@ Theorem admitted_patch_updates_shared_source : forall value id previous patch so
  N.ltb (F.work_ui_revision previous) 4294967295=true ->
  WorkUIPatch.apply (F.work_ui_source previous) patch=WorkUIPatch.Done source ->
  let updated:=decision_world (Work.patch_work id patch (F.work_ui_revision previous) value) in
- Work.lookup id updated=Some (F.Work (F.work_name previous) source (N.succ (F.work_ui_revision previous))) /\
+ Work.lookup id updated=Some (F.Work (F.work_name previous) source (N.succ (F.work_ui_revision previous)) (F.work_archived previous)) /\
  F.feature_task_owners (world_features updated)=F.feature_task_owners (world_features value) /\
  F.feature_graphs (world_features updated)=F.feature_graphs (world_features value) /\
  world_tasks updated=world_tasks value.
@@ -155,8 +155,8 @@ Proof.
  cbn [decision_world]. split.
  - unfold Work.lookup in *. change
    (registry_at id (replace id (F.Work (F.work_name previous) source
-     (N.succ (F.work_ui_revision previous))) (F.feature_works (world_features value)))=
-     Some (F.Work (F.work_name previous) source (N.succ (F.work_ui_revision previous)))).
+     (N.succ (F.work_ui_revision previous)) (F.work_archived previous)) (F.feature_works (world_features value)))=
+     Some (F.Work (F.work_name previous) source (N.succ (F.work_ui_revision previous)) (F.work_archived previous))).
    now apply registry_replace_selected with previous.
  - repeat split; reflexivity.
 Qed.

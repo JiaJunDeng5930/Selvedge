@@ -114,7 +114,10 @@ export function installBrowserHistory(task, history) {
 export function browserOutline(program) {
   const snapshot = browserSnapshotProgram(program);
   return { ...snapshot, tasks: snapshot.tasks.map(task => {
-    const { history, tools, ...outline } = task;
+    // The browser reads execution details from current settings and the
+    // selected conversation's transcript. Retained provider context stays in
+    // the complete program snapshot used by other clients.
+    const { history, tools, context, ...outline } = task;
     return history.length ? { ...outline, history_pending: true } : { ...outline, history };
   }) };
 }
@@ -127,11 +130,13 @@ export function retainBrowserHistory(program, previous) {
   }) });
 }
 
-export function selectUpdateHistory(update, tasks) {
+export function browserOutlineUpdate(update, tasks) {
   const rows = update.tasks.map(row => {
-    if (tasks.has(String(row.id)) || (!row.appended.length && row.value.tools === undefined)) return row;
-    const { tools, ...value } = row.value;
-    return { ...row, value, appended: [] };
+    const { context, ...value } = row.value;
+    if (tasks.has(String(row.id)) || (!row.appended.length && value.tools === undefined))
+      return { ...row, value };
+    const { tools, ...outline } = value;
+    return { ...row, value: outline, appended: [] };
   });
   return { ...update, tasks: rows };
 }

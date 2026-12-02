@@ -1,6 +1,15 @@
 import { stringifyJson } from './json-tokens.mjs';
 // Physical audio resources are keyed by the extracted operation ticket. No task or
 // draft policy, account credentials, or final-history writes live in this adapter.
+const voiceEvents = new Map([
+  ['input_audio_buffer.speech_started', 'speech_started'],
+  ['input_audio_buffer.speech_stopped', 'speech_stopped'],
+  ['output_audio_buffer.started', 'audio_started'],
+  ['output_audio_buffer.stopped', 'audio_stopped'],
+  ['output_audio_buffer.cleared', 'audio_stopped'],
+  ['response.done', 'response_done'],
+]);
+
 export class AudioRuntime {
   constructor({ emit, request, createTask, field, browserId, limits, mediaDevices = globalThis.navigator?.mediaDevices,
     MediaRecorder = globalThis.MediaRecorder, RTCPeerConnection = globalThis.RTCPeerConnection,
@@ -8,6 +17,7 @@ export class AudioRuntime {
     Object.assign(this, { emit, request, createTask, field, browserId, limits, mediaDevices, MediaRecorder,
       RTCPeerConnection, Audio, EventSource, fetch });
     this.resources = new Map();
+    this.capabilityRequest = 0;
     this.disposed = false;
   }
   url(path) {
@@ -16,15 +26,14 @@ export class AudioRuntime {
   current(entry) { return !this.disposed && this.resources.get(entry.ticket) === entry && !entry.controller.signal.aborted; }
   observe(type, values = {}) { if (!this.disposed) this.emit(type, values); }
   async capabilities() {
+    const observation = ++this.capabilityRequest;
+    this.observe('MicrophoneAvailable', { available: typeof this.mediaDevices?.getUserMedia === 'function' });
     try {
       const body = await this.request('/api/audio/capabilities');
-      this.observe('Capabilities', { connections: body.connections });
-      if (body.connections.length === 0) this.observe('CapabilitiesFailed', {
-        reason: 'Sign in with ChatGPT to use dictation and voice.',
-      });
+      if (observation === this.capabilityRequest) this.observe('Capabilities', { connections: body.connections });
     } catch (error) {
       // DEFENSE: The authenticated capabilities request may fail after account removal or a network disconnect.
-      this.observe('CapabilitiesFailed', { reason: error.message });
+      if (observation === this.capabilityRequest) this.observe('CapabilitiesFailed', { reason: error.message });
     }
   }
   accountChanged(error) {
@@ -38,14 +47,20 @@ export class AudioRuntime {
     return entry;
   }
   fail(entry, error) {
-    if (!this.current(entry)) return;
+    if (!this.current(entry) || entry.finishing) return;
     this.observe('Failed', { ticket: entry.ticket, reason: error.message ?? String(error) });
     this.release(entry.ticket);
   }
   microphone() {
     // DEFENSE: Browsers omit mediaDevices when a remote Selvedge page is served over an insecure HTTP origin.
-    if (!this.mediaDevices?.getUserMedia) throw new Error('Microphone access requires HTTPS or localhost');
-    return this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    if (!this.mediaDevices?.getUserMedia) throw new Error('当前地址无法使用麦克风。请使用部署方提供的 HTTPS 地址，或通过 SSH 转发在本机打开。');
+    return this.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).catch(error => {
+      // DEFENSE: The browser can reject an explicit microphone request before returning a stream.
+      if (error.name === 'NotAllowedError') throw new Error('麦克风权限未开启。请在浏览器的网站设置中允许使用麦克风后重试。');
+      if (error.name === 'NotFoundError') throw new Error('没有找到麦克风。请连接麦克风后重试。');
+      if (error.name === 'NotReadableError') throw new Error('无法读取麦克风。请检查系统权限和麦克风是否可用。');
+      throw error;
+    });
   }
   async record(effect) {
     const entry = this.entry(effect.ticket);
@@ -106,9 +121,11 @@ export class AudioRuntime {
   async create(effect) {
     const entry = this.entry(effect.ticket);
     try {
+      entry.stream = await this.microphone();
+      if (!this.current(entry)) { this.stopTracks(entry); return; }
+      for (const track of entry.stream.getAudioTracks()) track.enabled = false;
       const task = await this.createTask(effect.command, entry.controller.signal);
       if (!this.current(entry)) return;
-      this.resources.delete(entry.ticket);
       this.observe('TaskCreated', { ticket: effect.ticket, task: BigInt(task) });
     } catch (error) {
       // DEFENSE: Task creation uses the ordinary command boundary and can reject the selected model or workspace.
@@ -116,10 +133,11 @@ export class AudioRuntime {
     }
   }
   async connect(effect) {
-    const entry = this.entry(effect.ticket);
-    entry.timer = setTimeout(() => this.fail(entry, new Error('Voice connection timed out')), this.limits.connect_timeout_ms);
+    const entry = this.resources.get(effect.ticket) ?? this.entry(effect.ticket);
+    entry.timer = setTimeout(() => this.fail(entry, new Error('语音连接超时，请重新开始语音通话。')),
+      this.limits.connect_timeout_ms);
     try {
-      entry.stream = await this.microphone();
+      entry.stream ??= await this.microphone();
       if (!this.current(entry)) { this.stopTracks(entry); return; }
       for (const track of entry.stream.getAudioTracks()) track.enabled = false;
       entry.peer = new this.RTCPeerConnection();
@@ -127,7 +145,7 @@ export class AudioRuntime {
       entry.output.autoplay = true;
       entry.output.playsInline = true;
       entry.peer.ontrack = event => {
-        if (!this.current(entry)) return;
+        if (!this.current(entry) || entry.finishing) return;
         entry.output.srcObject = event.streams[0] ?? new MediaStream([event.track]);
         entry.output.play().catch(error => this.fail(entry, error));
       };
@@ -151,6 +169,11 @@ export class AudioRuntime {
           entry.sessionReady = true;
           this.ready(entry);
         } else if (message.type === 'error') this.fail(entry, new Error(message.error?.message ?? message.message ?? 'Voice service error'));
+        else {
+          const observed = voiceEvents.get(message.type);
+          if (entry.ready && observed && (message.type !== 'response.done' || message.response?.status !== 'completed'))
+            this.observe('VoiceObserved', { ticket: entry.ticket, observed });
+        }
       };
       entry.channel.onerror = () => this.fail(entry, new Error('Voice data channel failed'));
       entry.channel.onclose = () => this.fail(entry, new Error('Voice data channel ended'));
@@ -177,8 +200,11 @@ export class AudioRuntime {
         }
         if (message.type === 'ready') { entry.controlReady = true; this.ready(entry); }
         else if (message.type === 'account_changed') this.accountChanged(message.error);
-        else if (message.type === 'error') this.fail(entry, new Error(message.message ?? 'Voice control connection failed'));
+        else if (message.type === 'error') {
+          this.fail(entry, new Error(message.message ?? 'Voice control connection failed'));
+        }
         else if (message.type === 'stopped') {
+          if (entry.finishing) return;
           this.observe('Ended', { ticket: entry.ticket, reason: message.reason ?? '' });
           this.release(entry.ticket);
         } else if (message.type === 'transcript') {
@@ -240,6 +266,34 @@ export class AudioRuntime {
     if (entry.output) entry.output.muted = effect.muted;
   }
   stopTracks(entry) { for (const track of entry.stream?.getTracks() ?? []) track.stop(); }
+  async finishVoice(ticket) {
+    const entry = this.resources.get(ticket);
+    // DEFENSE: A provider disconnect can release the call before the browser receives its observation.
+    if (!entry?.session) {
+      this.observe('VoiceSettled', { ticket, transcripts: null });
+      return;
+    }
+    entry.finishing = true;
+    clearTimeout(entry.durationTimer);
+    this.stopTracks(entry);
+    entry.output?.pause();
+    if (entry.output) entry.output.srcObject = null;
+    const id = entry.session;
+    entry.session = null;
+    let transcripts = null;
+    try {
+      // Keep the event stream open until the stop endpoint drains and acknowledges the final transcripts.
+      const receipt = await this.request(this.url(`/api/audio/sessions/${encodeURIComponent(id)}/stop`), {
+        method: 'POST', signal: AbortSignal.any([
+          entry.controller.signal, AbortSignal.timeout(Number(this.limits.connect_timeout_ms)),
+        ]),
+      });
+      transcripts = receipt.transcripts;
+    } catch {
+      // DEFENSE: A disconnect or a timeout can leave the transcript outcome unknown.
+    }
+    if (this.current(entry)) this.observe('VoiceSettled', { ticket, transcripts });
+  }
   stopSession(entry, keepalive = false) {
     if (!entry.session) return;
     const id = entry.session;
@@ -276,6 +330,7 @@ export class AudioRuntime {
       case 'Transcribe': return this.transcribe(effect);
       case 'CreateTask': return this.create(effect);
       case 'ConnectVoice': return this.connect(effect);
+      case 'FinishVoice': return this.finishVoice(effect.ticket);
       case 'SetInputMute': return this.muteInput(effect);
       case 'SetOutputMute': return this.muteOutput(effect);
       case 'Release': return this.release(effect.ticket);

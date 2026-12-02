@@ -12,7 +12,7 @@ From Selvedge.Interaction.Submission Require Draft.
 From Selvedge.Interaction.Interactive Require Types.
 Import ListNotations.
 Open Scope string_scope.
-Inductive workspace_change := AddDirectory (path:string) | RemoveDirectory (path:string)
+Inductive workspace_change := AddDirectory (path:string) (field:option string) | RemoveDirectory (path:string)
 | ChoosePrimaryDirectory (path:string) | InheritWorkspace.
 Inductive selection_change := SelectionChanged | SelectionFocused | SelectionBlurred.
 Inductive input :=
@@ -35,6 +35,7 @@ Inductive input :=
 | NewCard(stage:Selvedge.Features.Domain.board_stage)(trigger:string)
 | OpenEditor(owner:editor)(trigger:string) | OpenBoard(kind:State.board_panel)(trigger:string)
 | ApplyAssignment(owner:editor)(value:assignment owner)
+| ApplyWorkflowNode(owner:editor)(value:assignment owner)(target:string)
 | AttachFiles(owner:editor)(files:list Attachments.selected_file)
 | RetryWorkspace(owner:editor)(trigger:string) | DirectoriesCompleted(ticket:N)(outcome:sum string json)
 | Submit(owner:editor)(trigger:string) | RemoveAttachment(owner:editor)(id:string)
@@ -42,8 +43,9 @@ Inductive input :=
 | RequestCommand(command:State.public_command)
 | Completed(ticket:N)(outcome:sum string json) | CompletionReceived(ticket:N) | CompletionUnknown(ticket:N)(reason:string)
 | NativeFailed(reason:string)
-| CopyPath(value:string)
+| CopyPath(value:string) | CopyDraft(value:string)
 | ServiceInput(input:service_input) | SpeechInput(input:speech_input)
+| OpenArchivedConversation(task:N)
 | TogglePropertySource(owner:editor)(occurrence:N)
 | InspectSource(owner:editor)(request:activity_request)(trigger:string)
 | ClosePanel | OpenInformation(kind:State.information_panel)(trigger:string) | Confirm
@@ -54,12 +56,17 @@ Inductive input :=
 | NavigationExpanded(value:bool) | TaskListVisible(value:bool)
 | WriteHistoryQuery(query:string) | ChooseHistoryScope(project:bool)(scope:option N)
 | SubmitHistorySearch(after:N) | OpenHistoryResult(task:N)(index:option N)(trigger:string)
-| ReturnToHistorySearch
+| ReturnToHistorySearch | FocusHistoryQuery(target:string)
+| OpenCollectionConversation(task:N)(trigger:string)
+| ReturnToCollection
+| RestoreCollection(origin:State.collection_origin)
+| ReopenCollectionConversation(origin:State.collection_origin)(task:N)
+| OpenConversationLink(task:N) | OpenVoiceSupport
 | ReadTimeline(task generation:N)(intent:State.reading_intent)
 | FollowLatest(task:N) | SetDisclosure(task group occurrence:N)(expanded:bool)
 | CardPlaced(id revision observed_at:N)(status:string)(before:option N)
 | CardField(id revision:N)(name:string)(value:json) | BoardProfile(profile:string)
-| BoardQuery(query:string) | BoardTab(tab:string) | BoardToggle(category value:string) | BoardClear
+| BoardQuery(query:string) | BoardTab(tab:string) | BoardToggle(category value:string) | BoardClear | BoardClearConditions
 | RetainedOutput(identity:string)(toggle:bool) | ClearDiscarded(task:N)
 | ClockObserved(now:N) | EnvironmentObserved | Snapshot | Stream(message:json) | CodeObserved(observation:json)
 | Interactive(input:Types.input) | AppearanceRestored(theme:appearance)
@@ -71,7 +78,7 @@ Inductive input :=
 (* Geometry, motion, parser and reading observations change presentation, without
    making already published product content semantically stale. *)
 Definition semantic_change incoming := match incoming with
- |EnvironmentObserved|CodeObserved _|ReadTimeline _ _ _|FollowLatest _|CopyPath _=>false
+ |EnvironmentObserved|CodeObserved _|ReadTimeline _ _ _|FollowLatest _|CopyPath _|CopyDraft _=>false
  |_=>true end.
 
 (* Only semantic user actions acknowledge a displayed command receipt. Focus,
@@ -79,7 +86,7 @@ Definition semantic_change incoming := match incoming with
 Definition acknowledges_feedback (incoming:input) := match incoming with
 |Completed _ _|CompletionReceived _|CompletionUnknown _ _|NativeFailed _|DirectoriesCompleted _ _|ClockObserved _|EnvironmentObserved
 |Snapshot|Stream _|CodeObserved _|AppearanceRestored _|SkillsLoaded _ _
-|ActivityFocus _ _ _|EditorSelection _ _ _ _ _ _|ReadTimeline _ _ _=>false
+|ActivityFocus _ _ _|EditorSelection _ _ _ _ _ _|ReadTimeline _ _ _|CopyDraft _=>false
 |LoadSkills _ explicit=>explicit
 |ServiceInput service=>match service with
  |Services.CommandAssessed _ _|Services.RestoreModelPreference _
@@ -92,7 +99,8 @@ Definition acknowledges_feedback (incoming:input) := match incoming with
  |Speech.LoginBrowserOpened _|Speech.LoginCodeReceived _ _ _ _|Speech.LoginFinished _ _|Speech.LoginCopyFinished _ _
  |Speech.Refresh|Speech.Capabilities _|Speech.CapabilitiesFailed _
  |Speech.Captured _ _ _|Speech.Transcribed _ _|Speech.TaskCreated _ _
- |Speech.VoiceReady _|Speech.LiveText _ _|Speech.Failed _ _|Speech.Ended _ _
+ |Speech.VoiceReady _|Speech.VoiceObserved _ _|Speech.LiveText _ _|Speech.Failed _ _|Speech.Ended _ _
+ |Speech.VoiceSettled _ _
  |Speech.Released=>false
  |_=>true end
 |Interactive language=>match language with

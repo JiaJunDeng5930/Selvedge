@@ -11,8 +11,55 @@ function boundary(parts, offset, end) {
   }
 }
 
+const visibleRect = rect => rect.width > 0 && rect.height > 0;
+
 export function firstRangeRect(range) {
-  return Array.from(range.getClientRects()).find(rect => rect.width > 0 && rect.height > 0);
+  return Array.from(range.getClientRects()).find(visibleRect);
+}
+
+export function historyMatchTop(range, message, height, clearance) {
+  const messageTop = message.getBoundingClientRect().top;
+  if (!range) return messageTop - clearance;
+  const rects = Array.from(range.getClientRects()).filter(visibleRect);
+  // DEFENSE: Formatting can replace a match's text nodes and remove their native rectangles.
+  if (!rects.length) return messageTop - clearance;
+  const first = rects[0];
+  const bottom = rects.reduce((bottom, rect) => Math.max(bottom, rect.bottom), first.bottom);
+  const available = height - 2 * clearance;
+  if (bottom - messageTop <= available) return messageTop - clearance;
+  const block = range.startContainer.parentElement.closest(textBlock);
+  if (block && message.contains(block)) {
+    const blockTop = block.getBoundingClientRect().top;
+    if (bottom - blockTop <= available) return blockTop - clearance;
+  }
+  return first.top - Math.min(1, clearance);
+}
+
+function visibleTabStop(node, viewport) {
+  if (!node || node.tabIndex < 0 || node.matches(':disabled,[aria-disabled="true"]') ||
+      node.closest('[hidden],[inert],[aria-hidden="true"],details:not([open]) > :not(summary)')) return false;
+  const rect = node.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && rect.top >= viewport.top - 1 &&
+    rect.bottom <= viewport.bottom + 1 && rect.left >= viewport.left - 1 &&
+    rect.right <= viewport.right + 1 && getComputedStyle(node).visibility === 'visible';
+}
+
+export function nextHistoryFocus(reader, message, range) {
+  // Keep the first keyboard move in the visible passage or at its reading controls.
+  const origin = range?.startContainer ?? message;
+  const bounds = reader.getBoundingClientRect();
+  const nearby = Array.from(message.querySelectorAll('a[href],button,input,textarea,select,summary,[tabindex]')).find(node =>
+    (node.contains(origin) || origin.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+    visibleTabStop(node, bounds));
+  if (nearby) return nearby;
+
+  const view = reader.closest('[data-view]');
+  const viewport = { top: 0, left: 0, right: innerWidth, bottom: innerHeight };
+  return [
+    reader.parentElement.querySelector('[data-page-region="latest-action"] > button'),
+    view.querySelector('[data-composer-dock] > textarea'),
+    view.querySelector('[data-semantic-key="return-to-search"]'),
+  ].find(node => visibleTabStop(node, viewport));
 }
 
 export function* findHistoryRange(body, query) {

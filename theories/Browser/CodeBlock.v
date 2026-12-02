@@ -48,9 +48,15 @@ Record presentation := CodePresentation {
 }.
 Definition observe state := CodePresentation (identity state) (literal state) (wrap state) (copy state).
 Definition control_label view value := match value with
- | CopyControl => match presented_copy view with Idle=>"Copy code"|Pending _=>"Copying…"
-     |Feedback _ true=>"Copied"|Feedback _ false=>"Copy failed" end
- | WrapControl => if presented_wrap view then "Unwrap code" else "Wrap code"
+ | CopyControl => match presented_copy view with Idle=>"复制代码"|Pending _=>"正在复制…"
+     |Feedback _ true=>"已复制"|Feedback _ false=>"复制失败" end
+ | WrapControl => if presented_wrap view then "取消换行" else "代码换行"
+ end.
+Definition control_caption view value := match value, presented_copy view with
+ | WrapControl, _ => "换行"
+ | CopyControl, Idle => "复制"
+ | CopyControl, Pending _ => "复制中…"
+ | CopyControl, Feedback _ _ => control_label view value
  end.
 Definition control_enabled view value := match value with
  | CopyControl => match presented_copy view with Pending _=>false|_=>true end

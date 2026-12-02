@@ -1,7 +1,8 @@
+import { chineseWordBreaks } from './chinese-word-breaks.mjs';
+
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
-const chineseWords = new Intl.Segmenter('zh', { granularity: 'word' });
 const nodeNameSelector = '[data-semantic-key="workflow-node-name"] > summary';
 const previewNameSelector = '[data-semantic-key="workflow-preview-name"]';
 const overflowSelector = '[data-workflow-overflow]';
@@ -14,18 +15,10 @@ function cardNameTarget(target, nameSelector) {
 }
 
 function wrapWorkflowName(target) {
-  const text = target.textContent;
-  if (target.childElementCount || !/\p{Script=Han}/u.test(text)) return;
+  if (target.childElementCount) return;
   // Preserve the product term and parenthetical phrases when ICU separates them.
-  const words = text.split(/(工作流|（[^（）]+）|\([^()]+\))/u).flatMap((part, index) =>
-    index % 2 ? [part] : Array.from(chineseWords.segment(part), entry => entry.segment));
-  if (words.length < 2) return;
-  const content = target.ownerDocument.createDocumentFragment();
-  for (const word of words) {
-    if (content.firstChild) content.append(target.ownerDocument.createElement('wbr'));
-    content.append(word);
-  }
-  target.replaceChildren(content);
+  const nodes = chineseWordBreaks(target.ownerDocument, target.textContent, /(工作流|（[^（）]+）|\([^()]+\))/u);
+  if (nodes.length) target.replaceChildren(...nodes);
 }
 
 function limitNodeNameLines(summary) {
@@ -54,11 +47,13 @@ export function showWorkflowTimes(surface) {
 export function installWorkflowViewport(surface) {
   const views = new WeakMap();
   const viewportSelector = '[data-workflow-canvas]';
+  const scrollableFrame = '[data-workflow-frame="overview"], [data-workflow-reading]';
   const inset = 16;
   const shortLandscape = matchMedia('(orientation: landscape) and (max-height: 480px)');
   const defaultThumbnailZoom = 0.85;
   const minThumbnailZoom = 0.5;
   const maxThumbnailZoom = 1.45;
+  const largeType = () => parseFloat(getComputedStyle(document.documentElement).fontSize) >= 24;
   const clamp = scale => Math.max(0.06, Math.min(2.5, scale));
   let labels = new Set();
   let observedViewport;
@@ -118,15 +113,18 @@ export function installWorkflowViewport(surface) {
   const viewportObserver = new ResizeObserver(entries => {
     for (const { target } of entries) {
       const workspace = target.closest('[data-workflow-workspace]');
-      if (workspace && view(target).fitted) fit(workspace, view(target).frame === 'overview');
+      if (workspace) layout(workspace, target, view(target));
     }
   });
 
   function view(viewport) {
     let current = views.get(viewport);
     if (!current) {
-      current = { x: inset, y: inset, scale: 1, target: '', drag: null, frame: null, fitted: false,
-        thumbnailZoom: defaultThumbnailZoom };
+      current = {
+        x: inset, y: inset, scale: 1, target: '', drag: null, frame: null, fitted: true,
+        selectedFrame: largeType() ? 'reading' : 'diagram', readingActions: false, diagramActions: false,
+        scroll: { overview: 0, reading: 0 }, thumbnailZoom: defaultThumbnailZoom,
+      };
       views.set(viewport, current);
     }
     return current;
@@ -161,62 +159,90 @@ export function installWorkflowViewport(surface) {
     showZoomLimits(viewport.closest('[data-workflow-workspace]'), current);
   }
 
-  function fit(workspace, all = false) {
-    const viewport = workspace.querySelector(viewportSelector);
-    const picker = workspace.querySelector('[data-workflow-target]');
-    const current = view(viewport);
-    if (all) closeNodeName();
-    current.frame = all ? 'overview' : 'selected';
-    current.fitted = true;
-    workspace.dataset.workflowFrame = current.frame;
+  function layoutOverview(viewport, current) {
     const zoomRatio = current.thumbnailZoom / defaultThumbnailZoom;
     const compact = viewport.clientWidth <= 450;
     const tablet = viewport.clientWidth >= 550 && viewport.clientWidth <= 820;
-    if (all) viewport.style.setProperty('--workflow-thumbnail-column', `${19.5 * zoomRatio}rem`);
+    viewport.style.setProperty('--workflow-thumbnail-column', `${19.5 * zoomRatio}rem`);
     for (const tile of viewport.querySelectorAll('[data-workflow-tile]')) {
       const graph = tile.querySelector('[data-workflow-preview-body]').firstElementChild;
-      if (all) {
-        // Use the contents' extent: a positioned chart can be wider than the section's layout box.
-        const widthLimit = (tile.clientWidth - inset) / graph.scrollWidth;
-        const height = (compact ? 270 : 200) * zoomRatio;
-        const thumbnailScale = compact ? 1.05 * zoomRatio : current.thumbnailZoom;
-        let scale = Math.min(thumbnailScale, widthLimit, height / graph.scrollHeight);
-        if (tablet) {
-          const limit = Math.min(1.95, widthLimit, 360 / graph.scrollHeight);
-          const base = Math.min(1.23, limit);
-          const enlargement = (current.thumbnailZoom - defaultThumbnailZoom) / (maxThumbnailZoom - defaultThumbnailZoom);
-          scale = enlargement < 0 ? base * zoomRatio : base + (limit - base) * enlargement;
-        }
-        tile.style.setProperty('--workflow-thumbnail-scale', scale);
-        tile.style.setProperty('--workflow-thumbnail-left', `${(tile.clientWidth - scale * graph.scrollWidth) / 2}px`);
-        tile.style.setProperty('--workflow-thumbnail-height', `${Math.ceil(scale * graph.scrollHeight) + 8}px`);
+      // Use the contents' extent: a positioned chart can be wider than the section's layout box.
+      const widthLimit = (tile.clientWidth - inset) / graph.scrollWidth;
+      const height = (compact ? 270 : 200) * zoomRatio;
+      const thumbnailScale = compact ? 1.05 * zoomRatio : current.thumbnailZoom;
+      let scale = Math.min(thumbnailScale, widthLimit, height / graph.scrollHeight);
+      if (tablet) {
+        const limit = Math.min(1.95, widthLimit, 360 / graph.scrollHeight);
+        const base = Math.min(1.23, limit);
+        const enlargement = (current.thumbnailZoom - defaultThumbnailZoom) / (maxThumbnailZoom - defaultThumbnailZoom);
+        scale = enlargement < 0 ? base * zoomRatio : base + (limit - base) * enlargement;
       }
+      tile.style.setProperty('--workflow-thumbnail-scale', scale);
+      tile.style.setProperty('--workflow-thumbnail-left', `${(tile.clientWidth - scale * graph.scrollWidth) / 2}px`);
+      tile.style.setProperty('--workflow-thumbnail-height', `${Math.ceil(scale * graph.scrollHeight) + 8}px`);
     }
-    if (all) {
-      showZoomLimits(workspace, current);
-      return;
-    }
-    closePreview();
-    viewport.scrollTo({ top: 0, left: 0 });
-    const group = viewport.querySelector(`[data-semantic-key="${CSS.escape(picker.value)}"]`);
+  }
+
+  function fitDiagram(viewport, current) {
+    const group = viewport.querySelector(`[data-semantic-key="${CSS.escape(current.target)}"]`);
     // DEFENSE: A world update can remove the selected workflow before its native change event is handled.
     if (!group) return;
     const width = viewport.clientWidth;
     const height = Math.min(viewport.clientHeight, innerHeight - viewport.getBoundingClientRect().top);
     const contentWidth = group.scrollWidth;
     const contentHeight = group.scrollHeight;
-    const clearance = shortLandscape.matches ? inset / 2 : inset;
+    const clearance = shortLandscape.matches || width <= 360 ? inset / 2 : inset;
     const normalScale = width >= 900 ? 1.4 : 1;
     current.scale = clamp(Math.min(normalScale,
       (width - 2 * clearance) / contentWidth, (height - 2 * clearance) / contentHeight));
     current.x = Math.max(clearance, (width - contentWidth * current.scale) / 2) - group.offsetLeft * current.scale;
     current.y = Math.max(clearance, (height - contentHeight * current.scale) / 2) - group.offsetTop * current.scale;
-    place(viewport, current);
+  }
+
+  function layout(workspace, viewport, current) {
+    const overview = current.frame === 'overview';
+    workspace.dataset.workflowFrame = overview ? 'overview' : 'selected';
+    workspace.toggleAttribute('data-workflow-reading', current.frame === 'reading');
+    showReadingActions(workspace, current);
+    const focusedCanvas = current.frame === 'diagram' && largeType();
+    workspace.toggleAttribute('data-workflow-focused-canvas', focusedCanvas);
+    showDiagramActions(workspace, current, focusedCanvas && current.diagramActions);
+    if (overview) layoutOverview(viewport, current);
+    if (current.frame === 'diagram') {
+      if (current.fitted) fitDiagram(viewport, current);
+      place(viewport, current);
+    }
     showZoomLimits(workspace, current);
+  }
+
+  function showFrame(workspace, viewport, current, frame) {
+    const previous = current.frame;
+    if (previous !== frame) {
+      if (previous in current.scroll) current.scroll[previous] = viewport.scrollTop;
+      closePreview();
+      closeNodeName();
+      current.frame = frame;
+      if (frame !== 'overview') current.selectedFrame = frame;
+    }
+    layout(workspace, viewport, current);
+    if (previous !== frame && frame in current.scroll) viewport.scrollTop = current.scroll[frame];
+  }
+  function showDiagramActions(workspace, current, expanded, returnFocus = false) {
+    const button = workspace.querySelector('[data-workflow-zoom="actions"]');
+    current.diagramActions = expanded;
+    workspace.toggleAttribute('data-workflow-diagram-actions', expanded);
+    button.setAttribute('aria-expanded', String(expanded));
+    if (returnFocus) button.focus({ preventScroll: true });
+  }
+  function showReadingActions(workspace, current) {
+    workspace.toggleAttribute('data-workflow-reading-actions', current.readingActions);
+    workspace.querySelector('[data-workflow-zoom="reading-actions"]')
+      ?.setAttribute('aria-expanded', String(current.readingActions));
   }
   function select(workspace, target) {
     const viewport = workspace.querySelector(viewportSelector);
-    view(viewport).target = target;
+    const current = view(viewport);
+    current.target = target;
     const picker = workspace.querySelector('[data-workflow-target]');
     const selection = picker.closest('[data-workflow-selection]');
     const label = selection.querySelector('[data-workflow-selected-name] > [data-single-line-content]');
@@ -232,9 +258,16 @@ export function installWorkflowViewport(surface) {
 
   function open(workspace, target) {
     closeNodeName();
+    const viewport = workspace.querySelector(viewportSelector);
+    const current = view(viewport);
+    if (target !== current.target) {
+      current.fitted = true;
+      current.scroll.reading = 0;
+      if (current.frame === 'reading') viewport.scrollTop = 0;
+    }
     workspace.querySelector('[data-workflow-target]').value = target;
     select(workspace, target);
-    fit(workspace);
+    showFrame(workspace, viewport, current, current.selectedFrame);
   }
 
   function zoomFromCenter(viewport, direction) {
@@ -287,9 +320,33 @@ export function installWorkflowViewport(surface) {
     open(workspace, event.target.value);
   });
   surface.addEventListener('click', event => {
+    const jumpToConnections = event.target.closest('[data-workflow-show-connections]');
+    if (jumpToConnections) {
+      const add = jumpToConnections.closest('form').querySelector('[data-semantic-key="add-connection"]');
+      add.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      add.focus({ preventScroll: true });
+      return;
+    }
     const workspace = event.target.closest('[data-workflow-workspace]');
+    const openActions = surface.querySelector('[data-workflow-diagram-actions]');
+    if (openActions && !event.composedPath().some(node => node instanceof Element &&
+      node.matches('[data-workflow-actions], [data-workflow-zoom="actions"], dialog'))) {
+      showDiagramActions(openActions, view(openActions.querySelector(viewportSelector)), false);
+    }
     if (!workspace) {
       closeNodeName();
+      return;
+    }
+    const relationship = event.target.closest('[data-workflow-relationship-link]');
+    if (relationship) {
+      const list = relationship.closest('[data-semantic-key="workflow-relationships"]');
+      const target = CSS.escape(relationship.dataset.workflowRelationshipLink);
+      const destination = list.querySelector(`[data-workflow-relationship-node="${target}"]`);
+      // DEFENSE: The relationship's workflow can be replaced by a new publication.
+      if (destination) {
+        destination.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
+        destination.focus({ preventScroll: true });
+      }
       return;
     }
     if (event.target.closest('[data-workflow-close-name]')) {
@@ -346,21 +403,36 @@ export function installWorkflowViewport(surface) {
     const button = event.target.closest('[data-workflow-zoom]');
     if (!button) return;
     const direction = button.dataset.workflowZoom;
-    if (direction === 'fit' || direction === 'all') fit(workspace, direction === 'all');
-    else {
-      const viewport = workspace.querySelector(viewportSelector);
-      if (workspace.dataset.workflowFrame === 'overview') {
-        const current = view(viewport);
-        current.thumbnailZoom = Math.min(maxThumbnailZoom, Math.max(minThumbnailZoom,
-          current.thumbnailZoom * (direction === 'in' ? 1.25 : 0.8)));
-        fit(workspace, true);
-      } else zoomFromCenter(viewport, direction);
-    }
+    const viewport = workspace.querySelector(viewportSelector);
+    const current = view(viewport);
+    if (direction === 'reading-actions') {
+      current.readingActions = !current.readingActions;
+      showReadingActions(workspace, current);
+    } else if (direction === 'list' || direction === 'diagram') {
+      showFrame(workspace, viewport, current, direction === 'list' ? 'reading' : 'diagram');
+      const next = direction === 'list' ? 'diagram' : 'list';
+      workspace.querySelector(`[data-workflow-zoom="${next}"]`).focus({ preventScroll: true });
+    } else if (direction === 'actions') {
+      const expanded = !current.diagramActions;
+      showDiagramActions(workspace, current, expanded, !expanded);
+      if (expanded) workspace.querySelector(
+        '[data-workflow-actions] [data-semantic-key^="workflow/"]:not([hidden]) > button:not([disabled])')
+        ?.focus({ preventScroll: true });
+    } else if (direction === 'fit') {
+      current.fitted = true;
+      showFrame(workspace, viewport, current, current.selectedFrame);
+    } else if (direction === 'all') {
+      showFrame(workspace, viewport, current, 'overview');
+    } else if (current.frame === 'overview') {
+      current.thumbnailZoom = Math.min(maxThumbnailZoom, Math.max(minThumbnailZoom,
+        current.thumbnailZoom * (direction === 'in' ? 1.25 : 0.8)));
+      layout(workspace, viewport, current);
+    } else zoomFromCenter(viewport, direction);
   });
   function wheelZoom(event) {
     const viewport = event.currentTarget;
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || !event.deltaY ||
-        viewport.closest('[data-workflow-frame="overview"]')) return;
+        viewport.closest(scrollableFrame)) return;
     event.preventDefault();
     const box = viewport.getBoundingClientRect();
     const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
@@ -368,7 +440,7 @@ export function installWorkflowViewport(surface) {
   }
   surface.addEventListener('pointerdown', event => {
     const viewport = event.target.closest(viewportSelector);
-    if (!viewport || viewport.closest('[data-workflow-frame="overview"]') ||
+    if (!viewport || viewport.closest(scrollableFrame) ||
       event.button !== 0 || event.target.closest(formControlSelector)) return;
     const nameTarget = cardNameTarget(event.target, nodeNameSelector);
     if (!nameTarget && event.target.closest('details')) return;
@@ -409,8 +481,9 @@ export function installWorkflowViewport(surface) {
     viewport.removeAttribute('data-panning');
   });
   surface.addEventListener('keydown', event => {
+    const workspace = event.target.closest('[data-workflow-workspace]');
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey ||
-        event.metaKey || event.altKey || !event.target.closest('[data-workflow-workspace]')) return;
+        event.metaKey || event.altKey || !workspace) return;
     if (event.key === 'Escape') {
       if (expandedPreview || expandedNode) {
         if (expandedNode) closeNodeName(true);
@@ -418,10 +491,15 @@ export function installWorkflowViewport(surface) {
         event.preventDefault();
         return;
       }
+      if (workspace.hasAttribute('data-workflow-diagram-actions')) {
+        showDiagramActions(workspace, view(workspace.querySelector(viewportSelector)), false, true);
+        event.preventDefault();
+        return;
+      }
     }
     const viewport = event.target;
     if (!viewport.matches(viewportSelector)) return;
-    if (viewport.closest('[data-workflow-frame="overview"]') && event.key !== '0') return;
+    if (viewport.closest(scrollableFrame)) return;
     const direction = { ArrowLeft: [70, 0], ArrowRight: [-70, 0], ArrowUp: [0, 70], ArrowDown: [0, -70] }[event.key];
     if (direction) {
       const current = view(viewport);
@@ -431,13 +509,17 @@ export function installWorkflowViewport(surface) {
       place(viewport, current);
     } else if (event.key === '+' || event.key === '=') zoomFromCenter(viewport, 'in');
     else if (event.key === '-') zoomFromCenter(viewport, 'out');
-    else if (event.key === '0') fit(viewport.closest('[data-workflow-workspace]'));
+    else if (event.key === '0') {
+      const current = view(viewport);
+      current.fitted = true;
+      layout(viewport.closest('[data-workflow-workspace]'), viewport, current);
+    }
     else return;
     event.preventDefault();
   });
   surface.addEventListener('focusin', event => {
     const viewport = event.target.closest(viewportSelector);
-    if (!viewport || viewport.closest('[data-workflow-frame="overview"]') ||
+    if (!viewport || viewport.closest(scrollableFrame) ||
       event.target === viewport || event.target === expandedNode?.source ||
       !event.target.matches(':focus-visible')) return;
     const bounds = viewport.getBoundingClientRect();
@@ -492,11 +574,9 @@ export function installWorkflowViewport(surface) {
     if (Array.from(picker.options).some(option => option.value === current.target)) {
       if (picker.value !== current.target) picker.value = current.target;
       select(workspace, current.target);
-      workspace.dataset.workflowFrame = current.frame;
-      if (current.fitted) fit(workspace, current.frame === 'overview');
+      layout(workspace, viewport, current);
     } else {
-      select(workspace, picker.value);
-      fit(workspace);
+      open(workspace, picker.value);
     }
   };
 }

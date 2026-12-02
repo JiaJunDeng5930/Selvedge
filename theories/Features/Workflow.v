@@ -105,7 +105,10 @@ Definition parse_edge source : option edge :=
 Definition save_graph id owner name nodes edges v :=
  match traverse parse_node nodes, traverse parse_edge edges with
  | Some nodes, Some edges =>
-   let g := DefinitionOf owner name nodes edges in
+   let archived := match id with
+     |Some id=>match lookup_graph id v with Some previous=>workflow_archived previous|None=>false end
+     |None=>false end in
+   let g := DefinitionOf owner name nodes edges archived in
    if valid_graph g v &&
       (match owner with None => true | Some work => match Work.lookup work v with Some _ => true | None => false end end)
    then let updated := match id with
@@ -122,6 +125,12 @@ Definition save_graph id owner name nodes edges v :=
    end
  | _, _ => reject "invalid_workflow" "Invalid workflow node or connection declaration." v end.
 
+Definition set_archived id archived v :=
+ match lookup_graph id v with
+ |None=>reject "workflow_not_found" "The workflow does not exist." v
+ |Some graph=>accept JNull (store_graphs
+    (replace id (Some (set workflow_archived (fun _=>archived) graph)) (graphs v)) v) []
+ end.
 Definition arrived p := match path_value p with Arrived _ _ _ => true | _ => false end.
 Definition complete (i : execution) :=
  negb (Nat.eqb (List.length (instance_paths i)) 0) && forallb arrived (instance_paths i).
@@ -403,7 +412,8 @@ Definition after_transition before answers continue :=
 Definition launch_result id := JObject [("instance_id", number id)].
 Definition start id key contents preview_text ticket project clock browser_launch v :=
  match lookup_graph id v with
- | Some g => if entrance g key && Tasks.content_nonempty contents then
+ | Some g => if workflow_archived g then reject "workflow_archived" "该工作流已归档，请选择其他工作流或先恢复。" v
+   else if entrance g key && Tasks.content_nonempty contents then
    let instance_id := IndexedRegistry.next (ScopedRegistry.rows (instance_registry v)) in
    let preview := match Utf8.take 96 preview_text with Some text => text | None => "" end in
    let i := Instance id g ticket project key preview (option_map BoardClock.value clock) browser_launch
@@ -437,7 +447,8 @@ Definition ticket_running := BoardFacts.workflow_in_progress.
 Definition ticket_configure id revision workflow key v :=
  CardScope.with_card id revision v (fun card =>
    match lookup_graph workflow v with
-   | Some g => if entrance g key && ticket_available card && negb (ticket_running id v) then
+   | Some g => if workflow_archived g then reject "workflow_archived" "该工作流已归档，请选择其他工作流或先恢复。" v
+     else if entrance g key && ticket_available card && negb (ticket_running id v) then
      let updated := with_features (set F.feature_ticket_workflows
        (set_binding id (Invocation workflow key)) (world_features v)) v in
      Board.save id (Board.revised (F.card_contents card) (F.card_updated_at card) card) updated
@@ -477,6 +488,7 @@ Definition edge_json (e : edge) := JObject [("key", JString (connection_key e));
  ("source", JString (connection_source e)); ("target", JString (connection_target e));
  ("description", JString (connection_description e)); ("message", Observation.graph_message_json (connection_message e))].
 Definition graph_json id (g : graph) := JObject [("workflow_id", number id); ("name", JString (workflow_name g));
+ ("archived", JBool (workflow_archived g));
  ("work_id", match workflow_work g with Some work => number work | None => JNull end);
  ("nodes", JArray (map node_json (workflow_nodes g))); ("connections", JArray (map edge_json (workflow_connections g)))].
 Definition task_active id v := match find_task id v with

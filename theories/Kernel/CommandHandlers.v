@@ -24,6 +24,7 @@ Definition handlers : G.handler_table handler := {|
  G.handle_stop := fun payload context value => Selvedge.Kernel.CommandExecution.handle_stop payload context value;
  G.handle_interrupt := fun payload context value => Selvedge.Kernel.CommandExecution.handle_interrupt payload context value;
  G.handle_archive := fun payload context value => Selvedge.Kernel.CommandExecution.handle_archive payload context value;
+ G.handle_restore_task := fun payload context value => Selvedge.Kernel.CommandExecution.handle_restore_task payload context value;
  G.handle_fork := fun payload context value => Selvedge.Kernel.CommandExecution.handle_fork payload context value;
  G.handle_monitor_task := fun payload context =>
    TaskMonitoring.monitor (option_map Tasks.native_owner context) (G.monitor_task_task_id payload);
@@ -38,6 +39,7 @@ Definition handlers : G.handler_table handler := {|
  G.handle_describe := fun payload caller value => Selvedge.Kernel.Queries.handle_describe payload caller value;
  G.handle_create_project := fun payload context value => Selvedge.Kernel.CommandExecution.handle_create_project payload context value;
  G.handle_update_project := fun payload context value => Selvedge.Kernel.CommandExecution.handle_update_project payload context value;
+ G.handle_set_project_archived := fun payload context value => Selvedge.Kernel.CommandExecution.handle_set_project_archived payload (option_map Tasks.native_owner context) value;
  G.handle_delete_project := fun payload context value => Selvedge.Kernel.CommandExecution.handle_delete_project payload context value;
  G.handle_list_projects := fun payload caller value => Selvedge.Kernel.Queries.handle_list_projects payload caller value;
  G.handle_read_project := fun payload caller value => Selvedge.Kernel.Queries.handle_read_project payload caller value;
@@ -79,6 +81,8 @@ Definition handlers : G.handler_table handler := {|
  G.handle_configure_title_settings := fun payload context value => Selvedge.Features.TitleRuntime.handle_configure_title_settings payload (option_map Tasks.native_owner context) value;
  G.handle_create_work := fun payload context value => Selvedge.Features.Work.handle_create_work payload (option_map Tasks.native_owner context) value;
  G.handle_rename_work := fun payload context value => Selvedge.Features.Work.handle_rename_work payload (option_map Tasks.native_owner context) value;
+ G.handle_set_work_archived := fun p _ => Work.set_archived (G.set_work_archived_work_id p) (G.set_work_archived_archived p);
+ G.handle_set_workflow_archived := fun p _ => Workflow.set_archived (G.set_workflow_archived_workflow_id p) (G.set_workflow_archived_archived p);
  G.handle_create_work_task := fun payload context value => Selvedge.Features.Worktree.handle_create_work_task payload (option_map Tasks.native_owner context) value;
  G.handle_list_works := fun payload caller value => Selvedge.Features.Work.handle_list_works payload caller value;
  G.handle_read_work := fun payload caller value => Selvedge.Features.Work.handle_read_work payload caller value;

@@ -19,7 +19,7 @@ async function openSettings(page, width) {
   if (width === 1280) await page.getByRole('navigation', { name: 'Global navigation', exact: true })
     .getByRole('button', { name: '设置', exact: true }).click();
   else {
-    await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+    await page.getByRole('button', { name: '全局导航', exact: true }).click();
     await page.getByRole('button', { name: '设置', exact: true }).click();
   }
   const select = async label => {

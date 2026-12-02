@@ -10,8 +10,6 @@ export async function observeConnection({ request, fetchEvents, signal, sequence
   if (!current()) return;
   snapshot(initial, true);
   if (!current()) return;
-  ready();
-  if (!current()) return;
   const subscribedNamespace = namespace();
   const subscribed = () => current() && namespace() === subscribedNamespace;
   let response;
@@ -57,6 +55,8 @@ export async function observeConnection({ request, fetchEvents, signal, sequence
       throw error;
     }
     reader = response.body.getReader();
+    ready();
+    if (!subscribed()) return;
     const decoder = new TextDecoder();
     const pending = [];
     const frames = new EventFrames(event => pending.push({ event, afterReply: false }));

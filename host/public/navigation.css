@@ -63,6 +63,22 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
   flex-basis: auto !important;
 }
 
+@media (max-width: 440px) {
+  [data-surface-role="compact-header"] > [data-surface-role="compact-work-scope"] {
+    flex: 1 1 auto !important;
+  }
+  [data-surface-role="compact-header"] > [data-surface-role="compact-work-scope"] > svg:first-child {
+    display: none;
+  }
+  [data-surface-role="compact-header"] > button:not([data-surface-role="compact-work-scope"]) {
+    --compact-nav-width: max(44px, min(2.25rem, 14vw));
+    flex: 0 0 var(--compact-nav-width) !important;
+    inline-size: var(--compact-nav-width) !important;
+    min-inline-size: var(--compact-nav-width) !important;
+    padding-inline: .25rem !important;
+  }
+}
+
 [data-surface-role="compact-header"] > [data-surface-role="compact-work-scope"][aria-expanded="true"] {
   --control-rest-background: var(--selvedge-selection) !important;
 }
@@ -73,14 +89,20 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
 }
 [data-workspace-navigation="shortcuts"] > button { flex-shrink: 0 !important; }
 
-@media (min-height: 30rem) {
-  [data-workspace-navigation="collection"] { scroll-padding-block-start: 3rem; }
-  [data-workspace-navigation="collection"] > [data-semantic-key="task-creation"] {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
-    background: var(--selvedge-navigation) !important;
-  }
+[data-workspace-sidebar] > [data-semantic-key="task-creation"] {
+  flex: none !important;
+  padding-block-end: .25rem !important;
+  border-block-end: 1px solid var(--selvedge-border) !important;
+  background: var(--selvedge-navigation) !important;
+}
+[data-workspace-sidebar] button[data-semantic-key="task-status-actions"][data-help]::after {
+  position: absolute;
+  position-area: none;
+  inset: 50% calc(100% + .25rem) auto auto;
+  max-inline-size: 12rem;
+  margin: 0;
+  translate: 0 -50%;
+  animation-duration: 120ms;
 }
 
 [data-workspace-navigation="shortcuts"] > button[data-help]::after {
@@ -121,11 +143,19 @@ dialog[data-semantic-key="global-navigation-menu"]::backdrop { background: trans
   block-size: auto !important;
 }
 
-[data-workspace-sidebar] [data-task-tree-row] [data-navigation-slot="status"] {
-  inline-size: max(16px, 1rem) !important;
-  block-size: max(16px, 1rem) !important;
+[data-semantic-key="task-identity"] {
+  flex: none !important;
+  inline-size: auto !important;
+  max-inline-size: 100%;
+  color: var(--selvedge-muted) !important;
+  font-size: .75em !important;
+  overflow-wrap: anywhere;
 }
-
+[data-task-tree-row] [data-semantic-key="task-visible-title"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 [data-workspace-sidebar] [data-task-tree-row] [data-navigation-slot="status"] svg {
   inline-size: .75rem !important;
   block-size: .75rem !important;
@@ -140,16 +170,47 @@ dialog[data-semantic-key="task-navigation"] [data-workspace-sidebar] {
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] {
   justify-content: space-between !important;
 }
+dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="collection"] {
+  padding-block-end: var(--task-drawer-scroll-tail, 0px) !important;
+  scroll-snap-type: block proximity;
+  & :is([data-task-tree-row], [data-navigation-owner]) { scroll-snap-align: start; }
+}
+[data-workspace-navigation="collection"]:not(dialog *) {
+  mask-image: linear-gradient(to bottom, transparent, #000 7px);
+}
 
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] h2 {
   margin: 0;
   font-size: var(--rich-body-size) !important;
   font-weight: 600 !important;
 }
+dialog[data-semantic-key="task-navigation"] [data-project-id] > [data-navigation-owner] {
+  & > button[data-semantic-key="open"] {
+    block-size: auto !important;
+    & :is([data-overflow-label], [data-single-line-content]) {
+      inline-size: auto !important;
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+      overflow: visible !important;
+      mask-image: none !important;
+    }
+  }
+}
 
 dialog[data-semantic-key="task-navigation"] [data-task-tree-entry] {
   --task-row-height: var(--navigation-touch-target);
   --task-marker-width: var(--navigation-touch-target);
+}
+:is(dialog[data-semantic-key="task-navigation"], [data-page-region="project-tasks"])
+  [data-task-tree-row] > button[data-semantic-key="open"] {
+  block-size: auto !important;
+  & :is([data-overflow-label], [data-single-line-content]) {
+    inline-size: auto !important;
+    overflow: visible !important;
+    overflow-wrap: anywhere;
+    white-space: normal !important;
+    mask-image: none !important;
+  }
 }
 
 dialog[data-semantic-key="task-navigation"] [data-navigation-slot="disclosure"] {
@@ -166,6 +227,13 @@ dialog[data-semantic-key="task-navigation"] [data-navigation-slot="auxiliary"] {
 dialog[data-semantic-key="task-navigation"] [data-navigation-slot="auxiliary"] > button {
   inline-size: var(--navigation-touch-target) !important;
   min-block-size: var(--navigation-touch-target) !important;
+}
+dialog[data-semantic-key="task-navigation"] [data-project-id] > [data-navigation-owner] {
+  --navigation-touch-target: 44px;
+  & > [data-navigation-slot="disclosure"] > button {
+    inline-size: var(--navigation-touch-target) !important;
+    min-block-size: var(--navigation-touch-target) !important;
+  }
 }
 
 dialog[data-semantic-key="work-overview"] {
@@ -187,26 +255,38 @@ dialog[data-semantic-key="work-overview"] {
     justify-content: flex-start !important;
   }
   & [data-semantic-key="work-choice"] > span:has(> [data-semantic-key="name"]) {
-    flex-direction: row !important;
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem !important;
+    flex-direction: column !important;
+    align-items: flex-start;
+    gap: .125rem !important;
   }
   & [data-semantic-key="name"] {
-    flex: 1 1 0% !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap !important;
+    overflow-wrap: anywhere;
+    text-align: start;
+    white-space: normal !important;
   }
   & [data-semantic-key="description"] {
-    flex: none !important;
     inline-size: auto !important;
-    white-space: nowrap !important;
+    color: var(--selvedge-muted) !important;
+    font-size: .75em !important;
   }
   & [data-semantic-key="work/new"] {
     border-block-start: 1px solid var(--selvedge-border) !important;
     border-start-start-radius: 0 !important;
     border-start-end-radius: 0 !important;
+  }
+}
+[data-workspace-sidebar] [data-surface-role="compact-work-scope"],
+dialog[data-semantic-key="work-overview"] [data-semantic-key="work-choice"] {
+  block-size: auto !important;
+  padding-block: .25rem !important;
+  & :is([data-overflow-label], [data-single-line-content]) {
+    inline-size: auto !important;
+    overflow: visible !important;
+    overflow-wrap: anywhere;
+    white-space: normal !important;
+    mask-image: none !important;
+    animation: none !important;
+    text-align: start;
   }
 }
 

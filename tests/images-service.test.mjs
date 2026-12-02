@@ -48,7 +48,10 @@ test('HTTP and board images reach the signed-in model and survive journal recove
   assert.equal(fixture.requests.length, 1);
   assertImageBytes(fixture.requests[0], 1, 'auto', [encoded]);
 
-  await fixture.command({ op: 'send', task_id, message: '', images: [uploaded] });
+  const renamed = await fixture.upload('renamed screenshot.png', large);
+  assert.equal(renamed.id, uploaded.id);
+  assert.equal(renamed.name, 'renamed screenshot.png');
+  await fixture.command({ op: 'send', task_id, message: '', images: [renamed] });
   await taskIdle(fixture.running.service, task_id);
   assert.equal(fixture.requests.length, 2);
   assertImageBytes(fixture.requests[1], 2, 'auto', [encoded, encoded]);
@@ -58,11 +61,13 @@ test('HTTP and board images reach the signed-in model and survive journal recove
   await waitForImageRequest(fixture, task_id, 3);
   assertImageBytes(fixture.requests[2], 2, 'auto', [encoded, encoded]);
 
+  await fixture.upload('original.png');
   const boardAttachment = await fixture.upload('board evidence.png');
   const created = await fixture.command({ op: 'create_card', title: 'Inspect board evidence',
     description: 'Read the image before deciding.', assignee: `profile/${fixture.profile}`, attachments: [boardAttachment] });
   const { card_id } = created;
   const card = await fixture.command({ op: 'read_card', card_id });
+  assert.equal(card.attachments[0].name, 'board evidence.png');
   await fixture.command({ op: 'run_card', card_id, revision: card.revision });
   const { task_id: boardTask } = await fixture.command({ op: 'read_card', card_id });
   assert.equal(typeof boardTask, 'number');

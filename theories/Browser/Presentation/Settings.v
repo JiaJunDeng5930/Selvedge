@@ -1,6 +1,8 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Numbers TextJson.
 From Selvedge.Adapters Require Common ProviderCatalog.
+From Selvedge.Features Require BoardFilter.
+From Selvedge.Interaction.Experience Require Read.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Interaction.Submission Require Fields.
@@ -23,6 +25,7 @@ Definition section_label section :=
  | SettingsGeneral => "常规" | SettingsModels => "模型" | SettingsTools => "连接器"
  | SettingsExtensions => "扩展"
  | SettingsTasks => "任务" | SettingsContext => "上下文" | SettingsConnection => "服务"
+ | SettingsArchived => "已归档会话"
  end.
 Definition editor_context parent section : node Input.input :=
  information parent "settings-editor-context" Information.Description
@@ -67,6 +70,7 @@ Definition section_design section : settings_section_design :=
    [("connection", "", LocalService);
     ("binding", "本机监听", ConfigurationSettings [["host"]; ["port"]]);
     ("remote", "", ConfigurationSettings [["remote"]])]
+ | SettingsArchived => SectionDesign None []
  end.
 
 Definition primary_group design :=
@@ -114,6 +118,8 @@ Definition copy path : string * string :=
  | ["max_descendants"] => ("分支总数上限", "从同一根对话派生的全部分支数。")
  | ["cloud"] => ("云端工作区", "通过腾讯云为对话创建工作区。")
  | ["execution_environments"] => ("远程执行连接", "连接变更在本机服务重启后生效。")
+ | ["execution_receiver"] => ("远程执行接收器", "让已配对的 Selvedge 主机在这台机器上执行任务。")
+ | ["shared_mcp"] => ("远程 MCP 工具", "从已连接的执行环境引入对方导出的 MCP 服务器。")
  | ["compaction"; "enabled"] => ("自动压缩", "接近模型的上下文上限时，摘要较早的内容。")
  | ["compaction"; "background_percent"] => ("后台压缩阈值（%）", "达到阈值后在后台压缩，对话可继续运行。")
  | ["compaction"; "blocking_percent"] => ("等待压缩阈值（%）", "达到阈值后，等压缩完成再发送下一次请求。")
@@ -191,7 +197,10 @@ Definition can_edit path services :=
 Definition write_status parent view : list (node Input.input) :=
  match Configuration.writing view with
  | Loading _ _ => [information parent "saving" Information.Status "正在保存…"]
- | Failed _ _ reason => [information parent "save-error" Information.Status reason]
+ | Failed _ _ reason => [information parent "save-error" Information.Status
+    (if String.prefix "remote requires only relay_url:" reason then
+      "请输入 HTTPS 中继源地址，例如 https://relay.example.com。地址不能包含路径、查询参数、片段或登录凭据，端口须为默认的 443。"
+     else reason)]
  | Loaded _ _ _ => [information parent "saved" Information.Status "设置已保存"]
  | Dormant => []
  end.
@@ -335,7 +344,7 @@ Definition account_sign_in_button parent label unavailable (speech : Speech.spee
    (Input.SpeechInput (Speech.Authorize (part parent key)))
    (if Speech.can_authorize speech then Available else Unavailable unavailable)).
 Definition sign_in_button parent := account_sign_in_button parent
- "Sign in with ChatGPT" "Sign-in is unavailable in the current state".
+ "使用 ChatGPT 登录" "当前无法登录".
 
 Definition form_setting parent services speech entry :=
  let path := Config.setting_path entry in
@@ -559,18 +568,23 @@ Definition catalog_status parent services :=
  | Failed _ _ reason => [information parent "load-error" Information.Status reason; load "重新加载设置"]
  | Loaded _ _ _ => []
  end.
-Definition draft_notice parent section view :=
- match Configuration.current_draft view with
- | Some draft =>
-   let path := Configuration.draft_path draft in
-   let owner := section_for path in
-   if (Configuration.has_unsaved_work view || Configuration.pending view) && negb (same_section section owner) then
-     let id := part parent "draft-notice" in
-     [named_region parent "draft-notice" ""
-       [note id "description" ("正在编辑「" ++ fst (copy path) ++ "」（" ++ section_label owner ++ "）。");
-        button id "return-to-edit" "返回编辑" true (Services.SelectSettingsSection owner)]]
-   else []
- | None => []
+Definition draft_notice parent services :=
+ let view := service_configuration services in
+ match Services.requested_settings_section services with
+ |Some target =>
+   let id := part parent "draft-notice" in
+   let saving := Configuration.pending view in
+   let dirty := Configuration.has_unsaved_work view in
+   let destination := "「" ++ section_label target ++ "」" in
+   let message := if saving then "正在保存。保存结束后可以前往" ++ destination ++ "。"
+     else if dirty then "有未保存的修改。前往" ++ destination ++ "将丢弃这些修改。"
+     else "可以前往" ++ destination ++ "。" in
+   [named_region parent "draft-notice" ""
+     [information id "description" Information.Status message;
+      button id "keep-editing" "留在当前设置" true Services.KeepEditingSettings;
+      button id "discard-and-switch" (if dirty then "丢弃修改并切换" else "切换设置") (negb saving)
+        Services.DiscardSettingsAndSwitch]]
+ |None => []
  end.
 
 Definition navigation parent current : list (node Input.input) :=
@@ -595,14 +609,46 @@ Definition compact_navigation parent current :=
          (bind (as_string value) decode_settings_section))) []].
 (* Changing the category changes the scroll document. Editing a setting
    within it preserves the document and its scroll position. *)
-Definition content root parent section services speech :=
- let view := service_configuration services in
+Definition archived_conversations snapshot parent services :=
+ let id := part parent "archived-list" in
+ let raw := Services.archived_query services in
+ let query := BoardFilter.lower_text (BoardFilter.trim raw) in
+ let search := Node (part parent "archived-query") "archived-query" "按标题搜索已归档会话" Roles.Field
+   (SearchChoices raw (fun value => option_map
+     (fun text => Input.ServiceInput (Services.WriteArchivedQuery text)) (as_string value))) [] in
+ search :: match Read.tasks snapshot with
+ | None => [information parent "archive-unavailable" Information.Status "暂时无法读取已归档会话。"]
+ | Some tasks =>
+   let archived:=filter Read.task_archived tasks in
+   let counts:=Navigation.title_counts archived in
+   let rows := rev (filter (fun task=>
+     BoardFilter.contains query (BoardFilter.lower_text (Read.task_title task))) archived) in
+   match rows with
+   | [] => [information parent "archive-empty" Information.Status
+       (if String.eqb query "" then "还没有已归档会话。" else "没有匹配该标题的已归档会话。")]
+   | _ => [Node id "archived-list" "已归档会话" Roles.Section Region
+       (map (fun task =>
+         let key:="archived/"++show_natural(Read.task_id task) in
+         let title:=Read.task_title task in
+         let action:=Input.OpenArchivedConversation (Read.task_id task) in
+         let row:=part id key in
+         let '(caption,identity):=match Navigation.task_identity_hint counts task with
+         |None=>(title,[])
+         |Some hint=>(title++" · "++hint,[information row "task-identity" Information.Description hint])
+         end in
+         Node row key caption Roles.Button (Activate (secondary key caption action))
+           (information row "task-visible-title" Information.OptionLabel title :: identity)) rows)]
+   end
+ end.
+
+Definition content snapshot root parent section services speech :=
  let id := part parent ("settings-content/" ++ settings_section_name section) in
  let design := section_design section in
- let status := (catalog_status id services ++ draft_notice id section view)%list in
+ let status := catalog_status id services in
  let header := page_heading id services section in
  (* The primary collection shares the page heading and its controls. *)
  let body := match section, primary_group design, section_groups design with
+   | SettingsArchived, _, _ => header :: archived_conversations snapshot id services
    | SettingsGeneral, _, appearance_group :: other_groups =>
        (header :: overview root id section services speech (appearance_group :: other_groups) ++ status)%list
    | _, Some group, groups =>
@@ -614,7 +660,7 @@ Definition content root parent section services speech :=
    end in
  Node id "settings-content" "" Roles.Section Region body.
 
-Definition view s :=
+Definition view snapshot s :=
  let services := State.service_state s in
  match Services.settings_return services with
  | None => []
@@ -626,12 +672,12 @@ Definition view s :=
       (LayerRegion (LayerBehavior ModalDialog false (State.generation (State.navigation_state s))
         (part root "close") (Services.settings_focus_target trigger) "/main" trigger
         (Input.ServiceInput Services.CloseSettings) true true))
-      [dialog_header root
-         [named_region root "settings-identity" ""
+       [dialog_header root
+         ([named_region root "settings-identity" ""
            [declared root Roles.Button (secondary "close" "关闭设置" (Input.ServiceInput Services.CloseSettings));
             title root Navigation.settings_label];
-          compact_navigation root section];
-       dialog_body root (navigation body section ++ [content root body section services (State.speech_state s)])]]
+          compact_navigation root section] ++ draft_notice root services);
+       dialog_body root (navigation body section ++ [content snapshot root body section services (State.speech_state s)])]]
  end.
 
 Definition configuration_action_with_status parent key caption label emphasis status input : node Input.input :=

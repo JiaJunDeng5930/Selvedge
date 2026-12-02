@@ -47,14 +47,14 @@ async function forViewports(fixture, run) {
 }
 
 async function isCompact(page) {
-  const compactMenu = button(page, 'Global navigation');
+  const compactMenu = button(page, '全局导航');
   const sidebar = taskTree(page);
   await compactMenu.or(sidebar).waitFor();
   return compactMenu.isVisible();
 }
 
 async function openTaskTree(page) {
-  const launcher = button(page, 'Open Task list');
+  const launcher = button(page, '打开对话列表');
   if (await launcher.isVisible()) await launcher.click();
   await taskTree(page).waitFor();
 }
@@ -122,11 +122,11 @@ async function seedNavigation({ command, running }) {
 }
 
 async function captureCompactNavigation(page, viewport) {
-  const global = dialog(page, 'Global navigation');
+  const global = dialog(page, '全局导航');
   const drawer = dialog(page, 'Task tree');
   const works = dialog(page, '对话范围');
   await captureState(page, 'compact-header', viewport);
-  await button(page, 'Global navigation').click();
+  await button(page, '全局导航').click();
   await global.waitFor();
   await captureState(page, 'global', viewport);
   await closeDialog(page, global);
@@ -214,8 +214,8 @@ async function captureNavigation(page, viewport, { parent, nested }) {
   await closeDialog(page, editor);
 
   if (!compact) {
-    await button(page, 'Collapse Task sidebar').click();
-    await button(page, 'Expand Task sidebar').waitFor();
+    await button(page, '收起对话侧栏').click();
+    await button(page, '展开对话侧栏').waitFor();
     await captureState(page, 'desktop-collapsed', viewport);
   }
 }
@@ -260,18 +260,18 @@ async function captureSidebarBreakpoint(fixture) {
   });
   await withPage(fixture, size(upper), async page => {
     await captureBreakpointState(page, `edge-${upper}-base`);
-    await button(page, 'Collapse Task sidebar').click();
-    await button(page, 'Expand Task sidebar').waitFor();
+    await button(page, '收起对话侧栏').click();
+    await button(page, '展开对话侧栏').waitFor();
     await captureBreakpointState(page, `edge-${upper}-collapsed`);
 
-    await button(page, 'Expand Task sidebar').click();
+    await button(page, '展开对话侧栏').click();
     await taskTree(page).waitFor();
     const draft = page.getByRole('combobox', { name: 'Task', exact: true });
     await draft.fill(crossingDraft);
-    await button(page, 'Collapse Task sidebar').click();
-    await button(page, 'Expand Task sidebar').waitFor();
+    await button(page, '收起对话侧栏').click();
+    await button(page, '展开对话侧栏').waitFor();
     await setViewport(page, size(lower));
-    const launcher = button(page, 'Open Task list');
+    const launcher = button(page, '打开对话列表');
     await launcher.click();
     const drawer = dialog(page, 'Task tree');
     await drawer.waitFor();
@@ -280,7 +280,7 @@ async function captureSidebarBreakpoint(fixture) {
     await launcher.and(page.locator(':focus')).waitFor();
 
     await setViewport(page, size(upper));
-    await button(page, 'Expand Task sidebar').click();
+    await button(page, '展开对话侧栏').click();
     await taskTree(page).waitFor();
     if (await draft.inputValue() !== crossingDraft) throw new Error('Crossing the Task sidebar breakpoint replaced the draft');
     await captureBreakpointState(page, `edge-${upper}-crossing-restored`);

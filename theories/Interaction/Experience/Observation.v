@@ -53,9 +53,10 @@ Definition observe_subject snapshot state {e}(subject:Model.subject e):Fields.ob
 Definition profile_for_subject snapshot {e}(subject:Model.subject e) key:=match e with
 |Identity.Message task=>FieldsObservation.task_profile task snapshot
 |_=>ModelSelection.observed_profile snapshot key end.
-Definition project_choices snapshot caption:=Fields.ChoiceValue "" caption::
- fold_right(fun project rest=>match natural_field "id" project,string_field "name" project with
- |Some id,Some name=>Fields.ChoiceValue(show_natural id)name::rest|_,_=>rest end)[](items "projects" snapshot).
+Definition project_choices snapshot caption:=
+ let projects:=value_or [] (Read.projects snapshot) in
+ Fields.ChoiceValue "" caption::map(fun project=>Fields.ChoiceValue(show_natural(Read.project_id project))
+   (Read.project_choice_label projects caption (fun name number=>number++" · "++name)%string project)) projects.
 Definition delivery_label intent:=match intent with
  |Fields.Send=>"正常发送"|Fields.Steer=>"打断并调整"end.
 Definition delivery_task snapshot e:=
@@ -96,7 +97,8 @@ Definition context_origin_choices snapshot state {e}(subject:Model.subject e):li
   |_=>[]end|None=>[]end in
  Fields.ChoiceValue "environment" "使用环境默认配置"::parent++inherited_project++
  fold_right(fun project rest=>match natural_field "id" project,string_field "name" project with
- |Some id,Some name=>Fields.ChoiceValue(String.append "project/" (show_natural id))name::rest
+ |Some id,Some name=>if flag "archived" project then rest
+    else Fields.ChoiceValue(String.append "project/" (show_natural id))name::rest
  |_,_=>rest end)[](items "projects" snapshot).
 Definition explicit_choices_for snapshot state {e}(subject:Model.subject e)(observe:unit->Fields.observed):list Fields.choice_value:=
  let models _:=profile_choices(model_profiles snapshot subject)in
@@ -120,7 +122,10 @@ Definition explicit_choices_for snapshot state {e}(subject:Model.subject e)(obse
    (retain_observed_choice snapshot subject(Values.reviewer_profiles snapshot(Draft.contents(EC.current_draft state e))))
  |Fields.ReasoningEffort=>let value:=observe tt in
    match value with Fields.ModelValue profile _=>map(fun effort=>Fields.ChoiceValue effort
-      (if String.eqb effort "default"then "Default"else effort))(match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
+      (match effort with
+       |"default"=>"默认"|"none"=>"关闭"|"minimal"=>"极低"|"low"=>"低"|"medium"=>"中"
+       |"high"=>"高"|"xhigh"=>"很高"|"max"=>"极高"|"ultra"=>"最高"|_=>effort end))
+      (match profile_for_subject snapshot subject profile with Some selected=>ModelSelection.reasoning_values_for selected|None=>[]end)|_=>[]end
  |Fields.TaskEnvironment=>[Fields.ChoiceValue "current" "使用当前工作目录";
       Fields.ChoiceValue(WorkspaceBackend.name WorkspaceBackend.Local)"新建 Git 工作树"]++
    (if match FieldsObservation.workspace_for snapshot (EC.current_draft state e) with
@@ -196,8 +201,8 @@ Definition permission_observation snapshot (value:Fields.observed) :=
  option_map(fun approval=>(sandbox,approval))(observed_approval snapshot value).
 Definition shared_permission_explanation value :=
  match observed_permission_sandbox value with
- |Some sandbox=>("询问和自动审批 · "++sandbox_label sandbox++" · "++network_label sandbox)%string
- |None=>"询问和自动审批在 Bash 请求扩大权限时需要审批。"end.
+ |Some sandbox=>("两种受限模式共用执行范围 · "++sandbox_label sandbox++" · "++network_label sandbox)%string
+ |None=>"两种受限模式在 Bash 请求扩大权限时需要审批。"end.
 Definition filesystem_summary := ContextObservation.filesystem_summary.
 Definition network_summary := ContextObservation.network_summary.
 Definition permission_effects snapshot sandbox approval : list(Fields.field*string) :=
@@ -266,11 +271,11 @@ Definition information_of snapshot {e}(subject:Model.subject e)(value:Fields.obs
     if ModelSelection.permitted_profile profile effort then
     match subject_declaration subject with
     |Fields.ReasoningEffort=>present(Model.TextValue effort)
-    |_=>PresentInformation(SummaryValue subject(NamedChoice label "Model"))
+    |_=>PresentInformation(SummaryValue subject(NamedChoice label "模型"))
       (related_summary(e:=e)Fields.ReasoningEffort(Model.TextValue effort))end
     else match subject_declaration subject with
       |Fields.ReasoningEffort=>RequiredAbsence "Choose an allowed reasoning effort"
-      |_=>present(NamedChoice label "Model")end end
+      |_=>present(NamedChoice label "模型")end end
  |Fields.WorkspaceValue workspace=>workspace_information subject workspace false
  |Fields.ContextValue(Context.ContextUnavailable reason)_=>UnavailableInformation reason
  |Fields.ContextValue(Context.ProspectiveContext _ project workspace sandbox approval _)_=>
@@ -512,13 +517,20 @@ Definition decode_fork_capacities source:=list_field(fun value=>match value with
  |JNull=>Some None
  |_=>descendants<-natural_field "descendants" value;;limit<-natural_field "limit" value;;
    Some(Some(descendants,limit))end)"capacities" source.
-Definition fork_requirements snapshot e task count (messages:list string):list(obstruction e):=
+Definition fork_requirements snapshot state e task count (messages:list string):list(obstruction e):=
  match World.find_task task snapshot with
  |None=>[requirement_obstruction e None "task_not_found" "The target task does not exist."]
  |Some parent=>match field "fork" parent,natural_field "max_fork" parent with
   |Some observed,Some limit=>match bool_field "parent_ready" observed,decode_fork_capacities observed with
    |Some ready,Some capacities=>
-    failed_requirement e ready None "task_busy" "A manual fork requires an active, idle task."++
+    failed_requirement e (negb (existsb (fun side=>Read.same_id (Read.task_side_parent snapshot side) (Some task))
+      (EC.pending_side_returns (EC.observed state)))) None "side_return_pending"
+      "正在把侧对话追加到原对话。追加完成后即可创建分支。"++
+    failed_requirement e ready None "task_busy" (match string_field "status" parent with
+    |Some "stopped"=>"原对话已停止。关闭此窗口，在原对话中发送一条消息以继续。等回复完成后，即可创建分支。"
+    |Some "frozen"=>"原对话已暂停。关闭此窗口，恢复原对话。等原对话空闲后，即可创建分支。"
+    |Some "archived"=>"原对话已归档。先从归档中恢复，再继续原对话，即可在它空闲时创建分支。"
+    |_=>"请等原对话空闲后再创建分支。" end)++
     failed_requirement e(TaskConstraints.fork_count_valid count limit)(Some Fields.ForkCount)
       "invalid_fork_count" "Choose a fork count within the task limit."++
     failed_requirement e(TaskConstraints.fork_messages_valid count(List.length messages))(Some Fields.ForkMessages)
@@ -586,20 +598,21 @@ Definition card_assistance_requirements snapshot e assisted selected :=
    else unavailable "看板默认整理模型不可用，请选择其他模型。"
   else unavailable "所选整理模型不可用，请重新选择。"
  end.
-Definition body_requirements snapshot e (body:Draft.body):list(obstruction e):=
+Definition empty_message_requirement e message :=
+ failed_requirement e (text_has_content message) (Some Fields.MessageText)
+   "empty_message" "请输入文字或添加图片。".
+Definition body_requirements snapshot state e (body:Draft.body):list(obstruction e):=
  match body with
  |Draft.NewTaskBody message profile effort _ _ _=>
-   failed_requirement e(text_has_content message)(Some Fields.MessageText)"empty_message" Tasks.input_required_message++
-   model_requirements snapshot e profile effort
- |Draft.MessageBody _ message _=>failed_requirement e(text_has_content message)
-   (Some Fields.MessageText)"empty_message" Tasks.input_required_message
+   empty_message_requirement e message++model_requirements snapshot e profile effort
+ |Draft.MessageBody _ message _=>empty_message_requirement e message
  |Draft.WorkNameBody _ name=>required_name e Fields.WorkName name (Work.valid_name name)
    "invalid_work_name" (Parameters.work_name_prompt++"。") "工作组名称不能超过 4096 个 UTF-8 字节。"
  |Draft.ProjectBody _ name _ _=>required_name e Fields.ProjectName name (Workspace.valid_project_name name)
    "invalid_project_name" Parameters.project_name_prompt "项目名称不能超过 256 个 UTF-8 字节。"
  |Draft.CardBody _ _ value assisted selected _=>card_text_requirements e value assisted++
    card_assistance_requirements snapshot e assisted selected
- |Draft.ForkBody task count messages _=>fork_requirements snapshot e task count messages
+ |Draft.ForkBody task count messages _=>fork_requirements snapshot state e task count messages
  |Draft.TaskGraphBody graph _ parsed work=>
    if graph_declaration_valid body then [] else
    let '(code,reason):=graph_declaration_diagnostic snapshot graph parsed work in
@@ -645,7 +658,7 @@ Definition draft_requirements snapshot state e:list(obstruction e):=
   match FieldsObservation.draft_preview snapshot draft with Context.ContextUnavailable reason=>
    [requirement_obstruction e(Some Fields.ContextOrigin)"context_unavailable" reason]|_=>[]end end)++
  (match run_environment_obstruction snapshot state e draft with Some cause=>[cause]|None=>[]end)++
- record_requirements snapshot e(Draft.contents draft)++body_requirements snapshot e(Draft.contents draft).
+ record_requirements snapshot e(Draft.contents draft)++body_requirements snapshot state e(Draft.contents draft).
 Definition assessment_obstructions {e}(outcome:assessment_result e):list(obstruction e):=
  match outcome with PreparationBlocked first rest=>first::rest|_=>[]end.
 Definition passive_obstruction {e}(cause:obstruction e):bool:=
@@ -673,12 +686,13 @@ Definition preliminary_assessment snapshot state e:assessment_result e:=
  |_,now=>match Command.command now draft with
    |Some _=>PreparationReady
    |None=>obstruction "The draft does not yet form a command."end end end.
+Definition attachment_transfer_message := "请等待附件上传完成，或移除附件后继续。".
 Definition observe_assessment snapshot state e:assessment e:=
  let draft:=EC.current_draft state e in
  let outcome:=preliminary_assessment snapshot state e in
  Assessment(ActionIdentity(Draft.revision draft))
- (if negb(EC.connected(EC.observed state))then restrict_outcome "Connect to continue." outcome
- else if EC.editor_uploading(EC.observed state)e then restrict_outcome "Finish or cancel the attachment transfer before submitting." outcome
+ (if negb(EC.connected(EC.observed state))then restrict_outcome "恢复服务连接后即可继续。" outcome
+ else if EC.editor_uploading(EC.observed state)e then restrict_outcome attachment_transfer_message outcome
  else outcome).
 Definition information_summaries {e}(value:information e):list(summary_value e):=
  match value with PresentInformation first None=>[first]|PresentInformation first(Some second)=>[first;second]|_=>[]end.

@@ -4,6 +4,7 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry ScopedRegistry.
 From Selvedge.Foundation Require DependencyIndex.
 From Selvedge.Kernel Require Import Numbers Domain State.
+From Selvedge.Kernel Require History.
 From Selvedge.Features Require Import Domain BoardParameters.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
@@ -54,6 +55,8 @@ Definition workflow_in_progress id value :=
  match workflow_instance id value with
  | Some instance => WorkflowTypes.instance_in_progress instance
  | None => false end.
+Definition deletable id card value :=
+ negb (busy card value || workflow_in_progress id value).
 Definition has_workflow id value :=
  match workflow_setting id value with Some _=>true | None=>false end.
 Definition runnable_profile_with (occupied : Selvedge.Features.Domain.owner -> world -> bool)
@@ -64,7 +67,8 @@ Definition runnable_profile_with (occupied : Selvedge.Features.Domain.owner -> w
    if occupied (Selvedge.Features.Domain.ProfileOwner profile) value then None else Some profile
  | _=>None end else None.
 Definition observe_failure (failed:bool) (event:message) := match event with
- |FailureMessage _=>true |UserMessage _|AssistantMessage _ _|ModelContext _ _=>false
+ |FailureMessage message=>match History.read_user_interruption message with Some _=>false|None=>true end
+ |UserMessage _|AssistantMessage _ _|ModelContext _ _=>false
  |_=>failed end.
 Definition latest_failure (task:task) := fold_left observe_failure (task_history task) false.
 Definition initial_link_stage := InProgress.

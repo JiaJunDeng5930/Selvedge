@@ -24,8 +24,11 @@ Rocq proof or successful module build does not report a physical scenario as
 having passed; run the corresponding public entry before recording that result.
 
 `browser-workflows.test.mjs` and the other browser tests use the shared browser
-fixture and the pinned `playwright-core` dependency. Install Chromium or set
-`SELVEDGE_CHROMIUM_EXECUTABLE_PATH` to its executable. Register suites requiring
+fixture and the pinned `playwright-core` dependency. On macOS, install its
+Chromium Headless Shell with
+`bun node_modules/playwright-core/cli.js install --only-shell chromium`.
+On Linux, install system Chromium. Set `SELVEDGE_CHROMIUM_EXECUTABLE_PATH`
+to test another executable. Register suites requiring
 Chromium in [browser-suites.mjs](browser-suites.mjs). When one is selected,
 `bun run test` and `bun run verify` check that Chromium can open
 a page before launching the suite. Browser workflows then use that process with

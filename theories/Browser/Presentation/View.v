@@ -112,7 +112,8 @@ Definition workspace_overlay_with owner snapshot state capacity compact layer :=
  let current:=Layers.layer_view snapshot state capacity compact layer hide_side_details in
  match owner with
  |Some (details,view)=>place_details_trigger (State.layer_occurrence details)
-   (Pages.task_details_control state(task_view_task view)(task_parent view)) current
+   (Node (part (task_parent view) "details") "details" "关闭任务详情" Roles.Button
+     (PanelToggle true (secondary "details" "关闭任务详情" Input.ClosePanel)) []) current
  |None=>current end.
 Definition view_workspace_overlay snapshot state capacity compact layer :=
  workspace_overlay_with (details_owner snapshot state capacity) snapshot state capacity compact layer.
@@ -144,7 +145,7 @@ Definition overlay_region_with render_layer section snapshot state capacity : li
  match section with
  |DrawerOverlay=>Navigation.navigation_layers snapshot state capacity
  |WorkspaceOverlay layer=>[render_layer layer]
- |SettingsOverlay=>ServiceControls.settings state
+ |SettingsOverlay=>ServiceControls.settings snapshot state
  |ConfigurationOverlay=>Settings.configuration_editor state
  |DirectoryOverlay=>ServiceControls.directory_view snapshot state
  |PreviewOverlay=>ServiceControls.preview_view state
@@ -172,7 +173,8 @@ Definition view_composer snapshot state (view : option task_view) : option (node
 Definition view_task_actions snapshot state capacity task : option (node Input.input) :=
  task_record<-Read.find_task task snapshot;;
  Some(Pages.task_actions_with_details snapshot state task_record main_key
-   (is_relocated (details_owner snapshot state capacity) (PrimaryTask task))).
+   (is_relocated (details_owner snapshot state capacity) (PrimaryTask task))
+   (match Pages.conversation_return_controls state (PrimaryTask task) main_key with []=>false|_=>true end)).
 Definition view_side_actions snapshot state capacity task : option (node Input.input) :=
  let view:=SideTask task in
  if view_task_mounted snapshot state view then

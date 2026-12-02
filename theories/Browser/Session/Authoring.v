@@ -1,4 +1,4 @@
-From Stdlib Require Import String List Bool NArith ZArith.
+From Stdlib Require Import String Ascii List Bool NArith ZArith.
 From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import TextJson.
@@ -17,7 +17,7 @@ From Selvedge.Browser Require Import DocumentState AuditReading.
 From Selvedge.Interaction.Submission Require Import Draft.
 From Selvedge.Browser.Session Require Import State.
 From Selvedge.Interaction.Submission Require DraftCodec.
-From Selvedge.Browser.Session Require Observation Navigation.
+From Selvedge.Browser.Session Require Observation Navigation NavigationCodec.
 From Selvedge.Interaction.Submission Require Initialize.
 From Selvedge.Interaction.Submission Require Fields Parameters Values Command.
 From Selvedge.Interaction.Submission Require Observation.
@@ -67,10 +67,11 @@ Definition pending_for_editor owner pending:=match SS.purpose pending with
 |SS.DraftSubmission draft _ _ _|SS.LiveConfiguration draft _ _|SS.ProjectPreference draft _ _ _ _=>
  same_editor owner(Draft.owner draft)
 |_=>false end.
-Definition received_draft_submission owner state :=
+Definition has_draft_submission owner matches state :=
  existsb (fun pending=>match SS.purpose pending with
- |SS.DraftSubmission draft _ _ _=>same_editor owner(Draft.owner draft) && SS.request_received pending
+ |SS.DraftSubmission draft _ _ _=>same_editor owner(Draft.owner draft) && matches pending
  |_=>false end) (SS.awaiting(SS.authoring_state state)).
+Definition received_draft_submission owner := has_draft_submission owner SS.request_received.
 (** Dismissing an editor ends its draft and owned browser requests. The
     layer ticket reserves a revision for the next draft of the same owner. *)
 Definition discard_editor owner state:=
@@ -96,12 +97,17 @@ Definition issue command purpose state:=
  (* DEFENSE: Two visible controls or interactive owners can submit the same
     command before its first IO receipt; only the first owns execution. *)
  if SS.pending_command command state then fail state "This command is already pending."else
+ match SS.card_command_obstruction command state with
+ |Some reason=>fail state reason
+ |None=>
+ if SS.operation_decision_pending command state then fail state "正在提交这条请求的处理决定。"else
  let authoring:=SS.authoring_state state in let ticket:=SS.next authoring in
  let authoring:=set SS.next(fun _=>N.succ ticket)
  (set SS.awaiting(fun pending=>pending++[SS.Pending ticket command purpose false None])authoring)in
  changed(SS.with_authoring authoring state)
  [emit "command"[("ticket",number ticket);("command",Schema.encode_command command);
-  ("read_only",JBool(match purpose with SS.SearchSubmission _ _ _ _=>true|_=>false end))]].
+  ("read_only",JBool(match purpose with SS.SearchSubmission _ _ _ _=>true|_=>false end))]]
+ end.
 Definition current_preparation draft state:=find(SO.matching_directory draft)(Services.preparations(SS.service_state state)).
 Definition ensure_workspace draft state:=match Draft.explicit_workspace draft with
 |None=>keep state
@@ -123,26 +129,41 @@ Definition current_voice_command state draft:=match current_preparation draft st
  |_=>Command.voice_command draft end.
 Definition command_availability (state:SS.state) command:EM.availability:=
  if SS.pending_command command state then EM.Unavailable "This command is already pending."
- else if Services.connected(SS.service_state state)then EM.Available
- else EM.Unavailable "Connect to continue.".
+ else if SS.operation_decision_pending command state then EM.Unavailable "正在提交这条请求的处理决定。"
+ else match SS.card_command_obstruction command state with
+ |Some reason=>EM.Unavailable reason
+ |None=>if Services.connected(SS.service_state state)then EM.Available
+   else EM.Unavailable "Connect to continue." end.
 Definition new_voice_availability (state:SS.state) owner:=
  match current_voice_command state (SS.current_draft state owner) with
  |Some command=>command_availability state command
  |None=>EM.Unavailable "Create the cloud task before starting voice."end.
+Definition observed_command_availability snapshot state command :=
+ match ObjectActions.delete_card_obstruction snapshot command with
+ |Some reason=>EM.Unavailable reason
+ |None=>command_availability state command end.
 Definition request_command state command:=
  if negb(Services.connected(SS.service_state state))then fail state "正在重新连接服务…" else
- if match SS.workflow_start_card command with
- |Some card=>match SS.pending_ticket_start card state with Some _=>true|None=>false end
- |None=>false end then fail state "正在等待这张卡片的启动回执。" else
- issue command SS.DirectSubmission state.
+ match SS.workflow_restore_target command,SS.layers(SS.navigation_state state) with
+ |Some workflow,layer::_=>match SS.layer_panel layer with
+  |SS.InformationPanel SS.ArchivedWorkflowDefinitions=>
+   if SS.pending_workflow_restore workflow state then keep state else
+   let occurrence:=SS.layer_occurrence layer in
+   let updated:=Navigation.modify_top occurrence
+     (fun current=>Some(set SS.layer_feedback(fun _=>None)current))state in
+   issue command (SS.WorkflowRestoreSubmission occurrence) (Navigation.result_state updated)
+  |_=>issue command SS.DirectSubmission state end
+ |_,_=>issue command SS.DirectSubmission state end.
 Definition submission_obstruction snapshot draft state:option string:=
  if negb(Services.connected(SS.service_state state))then Some "Connect to continue."else
  let owner:=Draft.owner draft in
  if SS.pending_editor owner state || Services.blocks owner(SS.service_state state)then
   Some "Wait for the current submission or file transfer to finish."else
- match EO.draft_requirements snapshot state owner with
- |cause::_=>Some(EM.obstruction_message cause)
- |[]=>None end.
+ match Speech.submission_obstruction owner(SS.speech_state state) with
+ |Some reason=>Some reason
+ |None=>match EO.draft_requirements snapshot state owner with
+  |cause::_=>Some(EM.obstruction_message cause)
+  |[]=>None end end.
 Definition issue_draft snapshot draft trigger state:=
  match submission_obstruction snapshot draft state with
  |Some reason=>fail state reason
@@ -198,7 +219,7 @@ Definition admitted_upload input state:=match input with
  match find(Resource.ticket_matches ticket)(Services.uploads(SS.service_state state))with
  |Some(Resource.Loading _ request)=>match Services.upload_editor request with
   |Identity.NewTask _|Identity.Message _=>if valid_image_attachment file then input else
-    Services.Uploaded ticket(inl "Select a PNG, JPEG, GIF or WebP image up to 10 MiB")
+    Services.Uploaded ticket(inl Services.upload_image_problem)
   |_=>input end
  |_=>input end
 |_=>input end.
@@ -314,9 +335,17 @@ Definition adopt_navigation snapshot decision:=
  fold_left(fun result effect=>let state:=result_state result in
  append result(match effect with
  |Navigation.Attend target=>changed state[focus target]
+ |Navigation.AttendCollection target=>changed state[emit "focus"[("key",JString target);("reveal_content",JBool true)]]
  |Navigation.EnsureDraft owner=>keep(reopen_draft snapshot owner state)
  |Navigation.CancelEditor owner=>discard_editor owner state
  |Navigation.Issue command purpose=>issue command purpose state
+ |Navigation.PushHistoryResult task index trigger=>changed state[emit "push_history_result"
+   [("task_id",number task);("message_index",match index with Some id=>number id|None=>JNull end);
+    ("trigger",JString trigger)]]
+ |Navigation.LeaveHistoryResult=>changed state[emit "leave_history_result"[]]
+ |Navigation.PushCollectionConversation origin task=>changed state[emit "push_collection_conversation"
+   [("origin",NavigationCodec.encode_collection_return origin);("task_id",number task)]]
+ |Navigation.LeaveCollectionConversation=>changed state[emit "leave_collection_conversation"[]]
  |Navigation.FollowTaskLatest task=>match find(fun view=>N.eqb task(NavigationIdentity.task_view_task view))(Navigation.visible_task_views state)with
    |Some view=>changed state[emit "follow_latest"[("key",JString(NavigationIdentity.task_view_key view "timeline"))]]|None=>keep state end
  |Navigation.LocateHistoryMessage task index query=>locate_history_message snapshot task index query state end))
@@ -354,6 +383,18 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
    |_=>state end
   else state in
  let foreground:=Navigation.foreground_current navigation layer state in
+ let state:=if foreground && current then
+   match SS.location(SS.navigation_state state), Draft.contents captured with
+   |NavigationIdentity.Board,Draft.CardBody (Identity.BoardCard existing) _ _ _ _ _=>
+     let id:=match existing with Some card=>Some card|None=>natural_field "card_id" reply end in
+     let editor:=option_map SS.layer_occurrence (hd_error(SS.layers(SS.navigation_state state))) in
+     match id with
+      |Some card=>SS.with_authoring(set SS.last_board_save
+        (fun _=>Some(SS.BoardSaveReceipt card navigation editor (match existing with None=>true|Some _=>false end)))
+        (SS.authoring_state state))state
+      |None=>state end
+   |_,_=>state end
+  else state in
  if foreground && current then match Draft.contents captured with
  |Draft.NewTaskBody _ _ _ _ _ _=>match natural_field "task_id" reply with
    |Some task=>adopt_navigation snapshot(match SS.location(SS.navigation_state state)with
@@ -365,6 +406,9 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
      |Some side=>adopt_navigation snapshot(Navigation.open_side_window side trigger state)
      |None=>fail state "Side conversation creation did not return its task identity."end else keep state
    |None=>adopt_navigation snapshot(Navigation.follow_latest task state)end
+ |Draft.ForkBody _ _ _ _=>match list_field natural "children" reply with
+   |Some(task::_)=>adopt_navigation snapshot(Navigation.visit snapshot(NavigationIdentity.Conversation task)state)
+   | _=>fail state "分支创建结果缺少新对话编号。" end
  |Draft.CardBody (Identity.BoardCard None) _ _ _ _ true=>changed state[focus(NavigationIdentity.key_part(NavigationIdentity.editor_key(Identity.Card None))"title")]
  |Draft.WorkNameBody None _=>match SS.layers(SS.navigation_state state)with
   |top::_=>match SS.layer_panel top with
@@ -432,7 +476,17 @@ Definition complete snapshot (executed:SS.public_command) purpose outcome state:
     let top:=set SS.layer_pending(fun _=>false)(set SS.layer_feedback(fun _=>Some diagnostic)top)in
     fail_diagnostic(SS.with_navigation(set SS.layers(fun layers=>match layers with []=>[]|_::rest=>top::rest end)navigation)state)diagnostic
    else keep state|[]=>keep state end end))
-|SS.DirectSubmission=>Some(if completion_success outcome then keep state else alert_diagnostic state(completion_error outcome))
+|SS.DirectSubmission=>Some(if completion_success outcome then
+  let source:=Schema.encode_command executed in
+  match SS.operation_decision_target executed with
+  |Some(task,_)=>if Navigation.task_visible state task &&
+      String.eqb (Selvedge.Interaction.Codec.text "op" source) "review_approval" then
+    let receipt:=SS.ApprovalReceipt task (SS.reader_generation(Navigation.reader_for state task))
+      (String.eqb (Selvedge.Interaction.Codec.text "decision" source) "allow")in
+    keep(SS.with_authoring(set SS.last_approval(fun _=>Some receipt)(SS.authoring_state state))state)
+   else keep state
+  |None=>keep state end
+  else alert_diagnostic state(completion_error outcome))
 |SS.MenuSubmission occurrence=>
  let owns_panel:=match SS.layers(SS.navigation_state state)with
   |layer::_=>N.eqb occurrence(SS.layer_occurrence layer)|[]=>false end in
@@ -442,6 +496,20 @@ Definition complete snapshot (executed:SS.public_command) purpose outcome state:
    if owns_panel then adopt_navigation snapshot(Navigation.modify_top occurrence
     (fun layer=>Some(set SS.layer_feedback(fun _=>Some diagnostic)layer))state)
    else alert_diagnostic state diagnostic)
+|SS.WorkflowRestoreSubmission occurrence=>
+ let success:=completion_success outcome in
+ let feedback:=if success then
+   option_map (fun workflow=>JObject[("restored_workflow",number workflow)]) (SS.workflow_restore_target executed)
+   else Some(completion_error outcome) in
+ let current:=Navigation.modify_top occurrence
+   (fun layer=>Some(set SS.layer_feedback(fun _=>feedback)layer))state in
+ let updated:=Navigation.result_state current in
+ Some(if success then match SS.layers(SS.navigation_state updated) with
+  |layer::_=>if N.eqb(SS.layer_occurrence layer)occurrence then
+    changed updated [focus(NavigationIdentity.key_part (Navigation.panel_key(SS.layer_panel layer)) "workflow-restore-receipt")]
+    else keep updated
+  |[]=>keep updated end
+ else alert_diagnostic updated (completion_error outcome))
 |SS.ProjectPreference captured command generation layer trigger=>Some(if completion_success outcome then
   (* The prepared command belongs to the captured draft. The host checks
      its canonical workspace again when creating the worktree. *)
@@ -539,7 +607,7 @@ Definition change_workspace snapshot owner change state:=
   |inl reason=>fail state reason
   |inr workspace=>let body:=Draft.contents draft in
    let updated:=match change with
-    |Input.AddDirectory path=>Values.add_workspace_directory snapshot body workspace path
+    |Input.AddDirectory path _=>Values.add_workspace_directory snapshot body workspace path
     |Input.RemoveDirectory path=>let roots:=Selvedge.Kernel.Domain.workspace_roots workspace in
      Values.update_body snapshot body Fields.WorkspaceDirectories
       (JArray(map JString(filter(fun root=>negb(String.eqb path root))roots)))
@@ -547,7 +615,7 @@ Definition change_workspace snapshot owner change state:=
     |Input.InheritWorkspace=>None end in
    match updated with
    |Some body=>let updated:=SS.save_draft(Draft.with_body body draft)state in
-    let updated:=match change with Input.AddDirectory _=>clear_directory_entry owner updated
+    let updated:=match change with Input.AddDirectory _ _=>clear_directory_entry owner updated
       |_=>updated end in keep updated
    |None=>fail state "The working directory change is not valid."end end end
  else fail state "A running task keeps its committed workspace.".
@@ -556,6 +624,14 @@ Definition directory_editor_ready owner state:=
  |Some _=>negb(SS.pending_editor owner state)&&Parameters.editable owner Fields.WorkspaceDirectories&&
    existsb(fun field=>if Parameters.field_eq_dec field Fields.WorkspaceDirectories then true else false)(Parameters.fields owner)
  |None=>false end.
+Definition validate_project_directory snapshot owner occurrence path field state :=
+ if directory_editor_ready owner state then
+ match SO.workspace_for_edit snapshot (SS.current_draft state owner) with
+ |inl reason=>fail state reason
+ |inr workspace=>adopt_service
+   (Services.begin_directory owner path (value_or "" field) None (Selvedge.Kernel.Domain.workspace_environment workspace)
+     (Some occurrence) (SS.service_state state)) state
+ end else keep state.
 Definition on_current_workspace_machine snapshot state owner environment :=
  match SO.workspace_for_edit snapshot (SS.current_draft state owner) with
  |inr workspace=>Selvedge.Kernel.Workspace.same_environment workspace
@@ -584,7 +660,13 @@ Definition directory_input_allowed snapshot input state:=match input with
   |_=>false end
  |Services.VisitDirectory _|Services.GoDirectory|Services.DirectoryListed _ _|Services.WriteDirectoryLocation _=>
   match Services.directory(SS.service_state state)with
-  |Resource.Loading _ request|Resource.Loaded _ request _|Resource.Failed _ request _=>directory_editor_ready(Services.directory_editor request)state
+  |Resource.Loading _ request|Resource.Loaded _ request _|Resource.Failed _ request _=>
+   directory_editor_ready(Services.directory_editor request)state &&
+   on_current_workspace_machine snapshot state (Services.directory_editor request) (Services.directory_environment request) &&
+   (match Services.directory_add_occurrence request with
+    |Some occurrence=>match activity_owner occurrence state with
+      |Some(owner,_)=>same_editor owner (Services.directory_editor request)|None=>false end
+    |None=>true end)
   |Resource.Dormant=>false end
  |_=>true end.
 Definition service_step snapshot input state:=
@@ -621,7 +703,14 @@ Definition service_step snapshot input state:=
    changed(SS.with_speech(Speech.speech_state speech)state)(map Speech.encode_effect(Speech.speech_effects speech))
  |None=>keep state end in
  fold_left(fun result effect=>match effect with
- |Services.DirectoryChosen owner path=>append result(change_workspace snapshot owner(Input.AddDirectory path)(result_state result))
+ |Services.DirectoryChosen owner path=>append result(change_workspace snapshot owner(Input.AddDirectory path None)(result_state result))
+ |Services.DirectoryValidated owner occurrence typed canonical=>
+   let state:=result_state result in
+   match activity_owner occurrence state,SS.layers(SS.navigation_state state)with
+   |Some(current,_),layer::_=>if same_editor owner current &&
+      String.eqb typed (value_or "" (SS.layer_parameter_buffer layer)) then
+      append result (change_workspace snapshot owner (Input.AddDirectory canonical None) state) else result
+   |_,_=>result end
  |_=>append result(changed(result_state result)[Services.encode_effect effect])end)
  (Services.service_effects decision)initial else keep state.
 Definition directories_completed (snapshot:json) ticket outcome state:=
@@ -639,20 +728,27 @@ Definition directories_completed (snapshot:json) ticket outcome state:=
     fail state reason
   |inr _=>keep state end
  | _=>keep state end.
+Definition append_transcript source text :=
+ let newline:=ascii_of_nat 10 in
+ match String.get (Nat.pred (String.length source)) source,String.get 0 text with
+ |Some last,Some first=>
+   if Ascii.eqb last newline || Ascii.eqb first newline then String.append source text
+   else String.append source (String newline text)
+ |_,_=>String.append source text end.
 Definition insert_transcript (snapshot:json) (explicit:bool) capture text state:=
  let owner:=Speech.target_editor capture in
  if SS.pending_editor owner state then
-  SS.with_speech(Speech.with_notice "Wait for the current submission before inserting the transcript."(SS.speech_state state))state else
+  SS.with_speech(Speech.with_notice "请等当前提交完成，再插入转写。"(SS.speech_state state))state else
  let draft:=SS.current_draft state owner in
  match draft_text draft with
  |None=>state
  |Some message=>if explicit || N.eqb(Speech.target_revision capture)(Draft.revision draft)then
   let source:=Draft.text_value message in
-  let start:=if explicit then String.length source else N.to_nat(Speech.selection_start capture)in
-  let finish:=if explicit then start else N.to_nat(Speech.selection_end capture)in
-  match with_text(Draft.Text(splice start finish text source)(Draft.text_images message))draft with
+  let updated_text:=if explicit then append_transcript source text else
+    splice (N.to_nat(Speech.selection_start capture)) (N.to_nat(Speech.selection_end capture)) text source in
+  match with_text(Draft.Text updated_text(Draft.text_images message))draft with
   |Some updated=>SS.save_draft updated(SS.with_speech(Speech.acknowledge(SS.speech_state state))state)|None=>state end
- else SS.with_speech(Speech.with_notice "The draft changed; insert the transcript explicitly."(SS.speech_state state))state end.
+ else SS.with_speech(Speech.with_notice "草稿已改动。可将保留的转写追加到原草稿。"(SS.speech_state state))state end.
 Definition speech_step snapshot input state:=
  let decision:=Speech.speech_step input(SS.speech_state state)in
  let state:=SS.with_speech(Speech.speech_state decision)state in
@@ -666,12 +762,21 @@ Definition skills_loaded ticket outcome state:=
  keep(SS.with_authoring(set SS.skill_catalogs(map(Resource.settle ticket admitted))(SS.authoring_state state))state).
 Definition step snapshot input state:option result:=match input with
 |Input.ApplyAssignment owner assignment=>Some(apply_field snapshot owner assignment state)
+|Input.ApplyWorkflowNode owner assignment target=>
+ let updated:=apply_field snapshot owner assignment state in
+ Some(match result_error updated with
+ |Some _=>updated
+ |None=>append updated (changed (result_state updated) [focus target]) end)
 |Input.RejectDuplicateWorkflowNodeName owner index name=>
  let draft:=SS.current_draft state owner in
  let edited:=Draft.with_body (Draft.contents draft) draft in
  Some (keep (SS.save_draft (Draft.with_feedback (Draft.DuplicateWorkflowNodeName index name) edited) state))
 |Input.ActivityAssignment occurrence owner assignment=>Some(apply_activity snapshot occurrence owner assignment state)
-|Input.ActivityWorkspaceChange occurrence change=>Some(match activity_owner occurrence state with Some(owner,_)=>change_workspace snapshot owner change state|None=>keep state end)
+|Input.ActivityWorkspaceChange occurrence change=>Some(match activity_owner occurrence state with
+ |Some((Identity.Project _ as owner),_)=>match change with
+   |Input.AddDirectory path field=>validate_project_directory snapshot owner occurrence path field state
+   |_=>change_workspace snapshot owner change state end
+ |Some(owner,_)=>change_workspace snapshot owner change state|None=>keep state end)
 |Input.ChooseWorkspaceMachine owner environment=>Some(choose_workspace_machine snapshot owner environment state)
 |Input.ActivityComplete occurrence=>Some(match activity_owner occurrence state with
  |Some(owner,request)=>if EditorContext.activity_complete snapshot state owner request then
@@ -794,14 +899,11 @@ Definition input_command snapshot state input:option SS.public_command:=
  |None=>match Navigation.step snapshot input state with
   |Some decision=>fold_right(fun effect rest=>match effect with Navigation.Issue command _=>Some command|_=>rest end)None(Navigation.result_effects decision)
   |None=>None end end.
-Definition placement_pending input state := match input with
- |Input.CardPlaced card _ _ _ _=>SS.pending_placement card state|_=>false end.
 Definition input_availability snapshot state input:EM.availability:=
  match input with Input.SubmitHistorySearch _=>match Navigation.search_obstruction state with
  |None=>EM.Available|Some reason=>EM.Unavailable reason end|_=>
- if placement_pending input state then EM.Unavailable "This task movement is pending." else
  match input_command snapshot state input with
- |Some command=>command_availability state command
+ |Some command=>observed_command_availability snapshot state command
  |None=>EM.Available end end.
 
 (** The card editor can describe the likely effect of saving. This observation

@@ -3,6 +3,7 @@ import { MarkdownFenceObserver } from './markdown-fences.mjs';
 import { stringifyJson } from './json-tokens.mjs';
 import { keyObservation, applyByteSelection } from './keyboard.mjs';
 import { revealAndFocus } from './layout-reveal.mjs';
+import { chineseWordBreaks } from './chinese-word-breaks.mjs';
 
 const booleanProperties = new Set(['disabled', 'checked', 'indeterminate', 'selected', 'multiple', 'required', 'hidden', 'inert', 'readOnly', 'autofocus', 'open']);
 const svgTags = new Set(['svg', 'path', 'line', 'polyline', 'rect', 'circle', 'text', 'g']);
@@ -164,11 +165,19 @@ export class Presentation {
     return key === '@document/root' ? this.root.ownerDocument.documentElement
       : this.targets.get(key) ?? this.records.get(key)?.node;
   }
-  resolveTarget(key, { modal = true, fallback, recoverMissing = false } = {}) {
+  resolveTarget(key, { modal = true, fallback, recoverMissing = false, revealContent = false } = {}) {
     const scope = modal && this.modalRecord()?.node || this.root;
     const preferredView = this.root.ownerDocument.activeElement?.closest('[data-view]')?.dataset.view ?? '';
     const control = 'button,input,select,textarea,a[href],[tabindex]';
     const exact = this.target(key);
+    if (revealContent) {
+      const opener = exact && scope.contains(exact) ? exact
+        : [...scope.querySelectorAll('[data-logical-key], [data-focus-alias]')].find(node =>
+          node.matches(control) && [node.dataset.logicalKey, node.dataset.focusAlias].includes(key));
+      for (let parent = opener?.parentElement; parent && parent !== scope; parent = parent.parentElement) {
+        if (parent.matches('details[data-content-disclosure]')) parent.open = true;
+      }
+    }
     // Focus.resolve gives a live physical key precedence over all aliases.
     if (exact?.dataset.key === key && scope.contains(exact) && exact.matches(control) && focusAvailable(exact)) return exact;
     const requested = new Set(fallback === undefined ? [key] : [key, fallback]);
@@ -537,12 +546,20 @@ export class Presentation {
       text: value => this.root.ownerDocument.createTextNode(value),
       element: (identity, value, handles) => {
         used?.add(identity);
-        const children = handles.filter(Boolean);
+        let children = handles.filter(Boolean);
         const record = this.recordFor(identity, value.tag, value.metadata);
         if (value.metadata?.code) codes?.push(value.metadata.code);
         record.events = value.events;
         this.properties(record, value.attributes, value.styles);
         const previous = record.node.childNodes;
+        if (record.attributes.has('data-chinese-word-breaks') && children.length === 1 && children[0].nodeType === 3) {
+          const text = children[0].data;
+          if (record.node.childElementCount && record.node.textContent === text) children = [...previous];
+          else {
+            const segmented = chineseWordBreaks(this.root.ownerDocument, text);
+            if (segmented.length) children = segmented;
+          }
+        }
         for (let index = 0; index < children.length; index++) {
           const child = children[index], mounted = previous[index];
           if (child.nodeType === 3 && mounted?.nodeType === 3) {

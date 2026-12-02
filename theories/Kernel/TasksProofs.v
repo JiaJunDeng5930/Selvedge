@@ -56,6 +56,32 @@ Proof.
  rewrite TaskChangesProofs.send_expression; cbv beta zeta. rewrite Hfind, Harchived. do 2 eexists; reflexivity.
 Qed.
 
+Theorem restored_archive_keeps_history_without_restarting before (target : TaskScope.task_reference before) :
+ TaskScope.select (TaskScope.owner target) before = Some target ->
+ task_lifecycle (TaskScope.selected target) = Archived [] ->
+ WorkspaceBinding.selection_available (task_current_settings (TaskScope.selected target)) before = true ->
+ let result := Tasks.restore_archive (TaskScope.owner target) before in
+ exists restored, find_task (TaskScope.owner target) (decision_world result) = Some restored /\
+   task_lifecycle restored = Stopped Idle [] /\
+   task_history restored = task_history (TaskScope.selected target) /\
+   decision_effects result = [].
+Proof.
+ intros Selected Archived Available. cbv zeta.
+ unfold Tasks.restore_archive, Tasks.restore_archive_result.
+ rewrite Selected. unfold Tasks.archive_restore_status_of. rewrite Archived, Available.
+ exists (TaskChange.apply [TaskChange.ChangeStatus TaskChange.StoppedStatus] (TaskScope.selected target)).
+ split.
+ - change (find_task (TaskScope.owner target)
+    (put_task (TaskScope.owner target)
+      (TaskChange.apply [TaskChange.ChangeStatus TaskChange.StoppedStatus] (TaskScope.selected target)) before) =
+    Some (TaskChange.apply [TaskChange.ChangeStatus TaskChange.StoppedStatus] (TaskScope.selected target))).
+   rewrite find_task_as_list, world_tasks_updated.
+   eapply Selvedge.Foundation.RegistryProofs.registry_replace_selected.
+   rewrite <- find_task_as_list. apply TaskScope.observed.
+ - destruct (TaskScope.selected target) as [contract chosen settings lifecycle history queued lineage handoff consumed].
+   cbn [task_lifecycle] in Archived. subst lifecycle. repeat split.
+Qed.
+
 Theorem stopped_idle_receive_reactivates : forall contents task,
  task_lifecycle task = Stopped Idle [] ->
  task_lifecycle (TaskChange.apply (Tasks.receive_changes contents task) task) = Running WantsModel [].

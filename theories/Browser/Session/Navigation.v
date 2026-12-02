@@ -10,7 +10,7 @@ From Selvedge.Browser.Session Require Import Input.
 From Selvedge.Browser Require Import DocumentState.
 From Selvedge.Browser.Session Require State Services.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Interaction.Experience Require Model Activity.
+From Selvedge.Interaction.Experience Require Model Activity Read.
 From Selvedge.Interaction.Submission Require Fields Parameters.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Foundation Require OptionList.
@@ -18,10 +18,12 @@ Import ListNotations.
 Open Scope list_scope.
 Open Scope string_scope.
 
-Inductive effect := Attend (target:string) | EnsureDraft (owner:editor)
+Inductive effect := Attend (target:string) | AttendCollection (target:string) | EnsureDraft (owner:editor)
 | CancelEditor (owner:editor)
 | Issue (command:State.public_command)(purpose:State.pending_purpose)
-| LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N).
+| LocateHistoryMessage (task index:N) (query:string) | FollowTaskLatest(task:N)
+| PushHistoryResult(task:N)(index:option N)(trigger:string) | LeaveHistoryResult
+| PushCollectionConversation(origin:State.collection_origin)(task:N) | LeaveCollectionConversation.
 Record result := Result {
  result_state:State.state;
  result_effects:list effect;
@@ -92,7 +94,7 @@ Definition visit snapshot destination state :=
  if route_allowed snapshot destination then
  let navigation:=route_scope snapshot destination(State.navigation_state state)in
  let navigation:=after_visit(set State.location(fun _=>destination)
-   (set State.layers(fun _=>[])navigation))in
+   (set State.layers(fun _=>[])(set State.collection_return(fun _=>None)navigation)))in
  let state:=set_search_return None(State.with_navigation navigation state)in
  let state:=match destination with
  |Conversation task=>new_visit task state
@@ -117,6 +119,7 @@ Definition information_key panel := match panel with
  |State.CardDetails card=>"card-details/"++show_natural card
  |State.WorkflowInstanceDetails instance=>"workflow-instance-details/"++show_natural instance
  |State.WorkflowHistory workflow=>"workflow-history/"++show_natural workflow
+ |State.ArchivedWorkflowDefinitions=>"archived-workflows"
  |State.ConversationRelays=>"conversation-relays"
  |State.TaskContext task=>"task-context/"++show_natural task
  |State.PropertySource owner request=>"property-source/"++editor_key owner++"/"++request_key request end.
@@ -146,15 +149,64 @@ Definition panel_initial_attention panel state:=match panel with
  |_=>initial_attention panel end.
 (** Closed layers never return their occurrence to the allocator: a delayed
     event from an earlier opening cannot acquire a later layer's ownership. *)
-Definition open_panel panel trigger state :=
+Definition open_panel_at panel trigger attention query state :=
  let navigation:=State.navigation_state state in
  let occurrence:=State.next_layer state in
- let attention:=panel_initial_attention panel state in
  let decision:=match panel with State.PropertyPanel owner(Activity.SubjectActivity name)=>Parameters.find_subject_field owner name|_=>None end in
- let layer:=State.Layer panel trigger attention "" occurrence false decision None None false in
+ let layer:=State.Layer panel trigger attention query occurrence false decision None None false in
  let layers:=layer::filter(fun current=>negb(String.eqb(panel_key panel)(panel_key(State.layer_panel current))))(State.layers navigation)in
  changed(State.with_next_layer(N.succ occurrence)(State.with_navigation(set State.layers(fun _=>layers)navigation)state))
  [Attend attention].
+Definition open_panel panel trigger state :=
+ open_panel_at panel trigger (panel_initial_attention panel state) "" state.
+Definition open_collection_from snapshot origin task state :=
+ let opened:=visit snapshot (Conversation task) state in
+ if collection_source (State.collection_route origin) then
+   match result_error opened with
+   |Some _=>opened
+   |None=>
+     let state:=result_state opened in
+     let navigation:=set State.collection_return(fun _=>Some origin)(State.navigation_state state) in
+     changed (State.with_navigation navigation state)
+       (result_effects opened++[PushCollectionConversation origin task])%list
+   end
+ else opened.
+Definition open_collection_conversation snapshot task trigger state :=
+ let navigation:=State.navigation_state state in
+ let source:=State.location navigation in
+ let origin:=match source, State.layers navigation with
+ |Board,layer::_=>match State.layer_panel layer with
+   |State.InformationPanel(State.CardDetails card)=>
+     State.CardDetailsEntry card (State.layer_trigger layer) trigger (State.layer_query layer)
+   |_=>State.CollectionEntry source trigger end
+ |_,_=>State.CollectionEntry source trigger end in
+ open_collection_from snapshot origin task state.
+Definition restore_collection snapshot origin state :=
+ let source:=State.collection_route origin in
+ if collection_source source &&
+    negb (Json.equal (encode_route source) (encode_route (State.location(State.navigation_state state)))) then
+   let restored:=visit snapshot source state in
+   match result_error restored with
+   |Some _=>restored
+   |None=>let state:=result_state restored in
+     match origin with
+     |State.CollectionEntry _ trigger=>changed state [AttendCollection trigger]
+     |State.CardDetailsEntry card card_trigger link_trigger query=>
+       let panel:=State.InformationPanel(State.CardDetails card) in
+       open_panel_at panel card_trigger link_trigger query state
+     end
+   end
+ else keep state.
+Definition return_to_collection snapshot state :=
+ match State.collection_return(State.navigation_state state) with
+ |Some origin=>
+   let restored:=restore_collection snapshot origin state in
+   match result_error restored with
+   |None=>changed (result_state restored) (LeaveCollectionConversation::result_effects restored)
+   |Some _=>restored
+   end
+ |None=>keep state
+ end.
 Definition close_panel state := match State.layers(State.navigation_state state)with
  |[]=>keep state
  |layer::rest=>changed(State.with_navigation(set State.layers(fun _=>rest)(State.navigation_state state))state)[Attend(State.layer_trigger layer)]end.
@@ -174,6 +226,7 @@ Definition discard_draft_on_dismiss owner :=
 Definition dismiss_panel state := match State.layers(State.navigation_state state)with
  |layer::_=>match State.layer_panel layer with
   |State.EditorPanel owner=>
+    if State.card_save_in_progress owner state then keep state else
     let closed:=close_panel state in
     if discard_draft_on_dismiss owner
     then changed(result_state closed)(CancelEditor owner::result_effects closed)
@@ -299,6 +352,10 @@ Definition begin_side snapshot task trigger state:=
 Definition side_message_target task:=NavigationIdentity.message_key(SideTask task).
 Definition open_side_window task trigger state:=
  let state:=new_visit task state in
+ let navigation:=State.navigation_state state in
+ let layers:=filter (fun layer=>match State.layer_panel layer with
+   |State.InformationPanel(State.TaskDetails _)=>false|_=>true end)(State.layers navigation) in
+ let state:=State.with_navigation(set State.layers(fun _=>layers)navigation)state in
  let opened:=open_panel(State.SideConversationPanel task)trigger state in
  changed(result_state opened)[EnsureDraft(Message task);Attend(side_message_target task)].
 Definition show_side snapshot task trigger state:=
@@ -316,7 +373,7 @@ Definition show_side snapshot task trigger state:=
     end end end.
 Definition close_side state:=close_panel state.
 Definition edit_search query project work state:=match State.location(State.navigation_state state)with
- |HistorySearch=>keep(set_search(State.Search query project work None None None)state)|_=>keep state end.
+ |HistorySearch=>keep(set_search(State.Search query project work None None None false)state)|_=>keep state end.
 Definition search_obstruction state : option string :=
  if State.pending_search state then Some "正在搜索…" else
  if negb(Services.connected(State.service_state state))then Some "连接 Selvedge 后即可搜索。" else
@@ -327,7 +384,7 @@ Definition submit_search after state:=match State.location(State.navigation_stat
  |HistorySearch=>let search:=State.history_search(State.authoring_state state)in
  match search_obstruction state with Some _=>keep state|None=>
  let ticket:=State.next(State.authoring_state state)in
- let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None)state in
+ let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None false)state in
  generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)(Some after)(Some 20%N)(Some true)))
  (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end
  |_=>keep state end.
@@ -339,12 +396,13 @@ Definition open_history_result snapshot task index trigger state:=
    match result_error visited with Some _=>visited|None=>
      let origin:=State.SearchOrigin(State.active_work navigation)trigger None in
      let state:=set_search_return(Some origin)(result_state visited)in
+     let effects:=List.app(result_effects visited)[PushHistoryResult task index trigger] in
      match index with
-     |None=>changed state(result_effects visited)
+     |None=>changed state effects
      |Some message=>
        let query:=Search.lower(Search.trim(State.keyword(search_state state)))in
        changed(store_reader(set State.reader_position(fun _=>State.ReadingHistory)(reader_for state task))state)
-         (List.app(result_effects visited)[LocateHistoryMessage task message query])
+         (List.app effects [LocateHistoryMessage task message query])
      end
    end
  |_=>keep state end.
@@ -358,7 +416,7 @@ Definition return_to_history_search snapshot state:=
    let state:=if work_available snapshot work then
      State.with_navigation(select_scope work navigation)state else state in
    let returned:=visit snapshot HistorySearch state in
-   set result_effects(fun _=>[Attend(State.search_origin_hit origin)])returned
+   set result_effects(fun _=>[LeaveHistoryResult;Attend(State.search_origin_hit origin)])returned
  |_,_=>keep state end.
 (** DEFENSE: a scroll observer can finish after its task viewport was closed
     or revisited; only its still-visible visit owns the reading choice. *)
@@ -389,6 +447,15 @@ Definition toggle_disclosure id collapsed :=
  else id::collapsed.
 Definition step snapshot input state:option result:=match input with
  |Input.Navigate destination=>Some(visit snapshot destination state)
+ |Input.OpenConversationLink task=>Some(visit snapshot(Conversation task)state)
+ |Input.OpenArchivedConversation task=>
+   let services:=State.service_state state in
+   Some(match Services.settings_open services, Services.settings_section services, Read.find_task task snapshot with
+   |true, Services.SettingsArchived, Some entry=>
+      if Read.task_archived entry then
+        visit snapshot (Conversation task) (State.with_services (Services.with_settings_return None services) state)
+      else keep state
+   |_,_,_=>keep state end)
  |Input.SelectWork work=>Some(select_work snapshot work state)
  |Input.CreateWork=>Some(create_work snapshot state)
  |Input.SelectSharedTask work task=>Some(visit snapshot(SharedUI work task)state)
@@ -398,7 +465,8 @@ Definition step snapshot input state:option result:=match input with
  |Input.ActivitySearch occurrence query=>Some(modify_top occurrence(fun layer=>
    match State.layer_panel layer with
    |State.PropertyPanel _ (Activity.PropertyActivity Model.ModelProperty)
-   |State.CardDecisionPanel _ _|State.BoardFiltersPanel=>Some(set State.layer_query(fun _=>query)layer)
+   |State.CardDecisionPanel _ _|State.BoardFiltersPanel
+   |State.InformationPanel(State.CardDetails _)=>Some(set State.layer_query(fun _=>query)layer)
    |_=>None end)state)
  |Input.OpenEditor owner trigger=>Some(edit_object snapshot owner trigger state)
  |Input.BeginGraphConversation=>Some(begin_graph_conversation snapshot state)
@@ -419,7 +487,9 @@ Definition step snapshot input state:option result:=match input with
  |Input.Confirm=>Some(confirm state)
  |Input.ActivityFocus occurrence owner focus=>Some(match State.layers(State.navigation_state state)with
  |layer::_=>request_view occurrence owner(State.layer_source_expanded layer)(option_map Model.subject_declaration focus)None state|[]=>keep state end)
- |Input.ActivityParameter occurrence text=>Some(modify_top occurrence(fun layer=>match State.layer_panel layer with
+ |Input.ActivityParameter occurrence text=>
+   let state:=State.with_services (Services.cancel_directory_path_check occurrence (State.service_state state)) state in
+   Some(modify_top occurrence(fun layer=>match State.layer_panel layer with
    |State.PropertyPanel _ _|State.EditorPanel(Identity.Project _)=>Some(set State.layer_parameter_buffer(fun _=>Some text)layer)|_=>None end)state)
  |Input.BeginSide task trigger=>Some(begin_side snapshot task trigger state)
  |Input.ShowSide task trigger=>Some(show_side snapshot task trigger state)
@@ -442,6 +512,14 @@ Definition step snapshot input state:option result:=match input with
  |Input.SubmitHistorySearch after=>Some(submit_search after state)
  |Input.OpenHistoryResult task index trigger=>Some(open_history_result snapshot task index trigger state)
  |Input.ReturnToHistorySearch=>Some(return_to_history_search snapshot state)
+ |Input.FocusHistoryQuery target=>Some(changed
+   (set_search(set State.search_editing(fun _=>true)(search_state state))state) [Attend target])
+ |Input.OpenCollectionConversation task trigger=>Some(open_collection_conversation snapshot task trigger state)
+ |Input.ReturnToCollection=>Some(return_to_collection snapshot state)
+ |Input.RestoreCollection origin=>Some(restore_collection snapshot origin state)
+ |Input.ReopenCollectionConversation origin task=>
+   Some (if Json.equal (encode_route (State.collection_route origin)) (encode_route (State.location(State.navigation_state state))) then
+     open_collection_from snapshot origin task state else keep state)
  |Input.ReadTimeline task generation intent=>Some(read_current task generation intent state)
  |Input.FollowLatest task=>Some(follow_latest task state)
  |Input.SetDisclosure task group occurrence expanded=>Some(disclose task group occurrence expanded state)

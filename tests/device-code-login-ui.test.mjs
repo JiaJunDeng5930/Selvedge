@@ -67,7 +67,7 @@ test('Settings and composer offer device-code and browser sign-in through the pu
   await taskTree.getByRole('button', { name: '新建对话', exact: true }).click();
   const speech = page.locator('[data-voice-controls]');
   await speech.locator('summary').click();
-  await speech.getByRole('button', { name: 'Sign in with ChatGPT', exact: true }).click();
+  await speech.getByRole('button', { name: '使用 ChatGPT 登录', exact: true }).click();
   const composerChooser = page.getByRole('dialog', { name: 'Sign in with ChatGPT', exact: true });
   await composerChooser.getByRole('button', { name: 'Continue in a browser tab', exact: true }).waitFor();
   const popupPromise = page.waitForEvent('popup');

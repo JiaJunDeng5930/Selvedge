@@ -53,6 +53,17 @@
   block-size: .9em;
   margin: 0;
 }
+@container conversation-reader (max-width: 24rem) {
+  .physical-markdown .markdown :is(ul, ol):has(> li > input[type="checkbox"]) {
+    padding-inline-start: .95em;
+  }
+  .physical-markdown .markdown li > input[type="checkbox"] {
+    inset-inline-end: calc(100% + .15em);
+    inline-size: .8em;
+    block-size: .8em;
+    inset-block-start: calc((1lh - .8em) / 2);
+  }
+}
 .physical-markdown .markdown a { color: var(--selvedge-accent); text-underline-offset: .16em; }
 .physical-markdown .markdown .code-block {
   box-sizing: border-box;
@@ -116,7 +127,13 @@
   border-inline-start: 2px solid var(--selvedge-connector);
   color: var(--selvedge-muted);
 }
-.physical-markdown .markdown .table-scroll { overflow-x: auto; }
+.physical-markdown .markdown .table-scroll {
+  overflow-x: auto;
+  container-type: inline-size;
+}
+.physical-markdown .markdown .table-scroll :where(th, td) {
+  padding-inline: clamp(.25rem, 3cqi, .625rem);
+}
 .physical-markdown .markdown img { max-width: 100%; height: auto; }
 .physical-markdown .markdown :is(p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, .code-block, .table-scroll, hr, figure, details) + :is(p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, .code-block, .table-scroll, hr, figure, details) {
   margin-block-start: var(--physical-block-gap);

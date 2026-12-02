@@ -9,7 +9,7 @@ import { taskIdle } from './support.mjs';
 async function submitTask(page) {
   const receipt = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const response = await receipt;
   assert.equal(response.status(), 200);
   const { reply } = await response.json();
@@ -21,7 +21,7 @@ async function projectTask(page) {
   await page.getByRole('navigation', { name: 'Task tree', exact: true })
     .getByRole('button', { name: 'Acceptance Project', exact: true }).click();
   await page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
-  await page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).waitFor();
 }
 
 async function projectWorkspaceFixture(t) {
@@ -89,11 +89,11 @@ test('Work navigation preserves Project grouping and opens the same conversation
   const center = page.getByRole('main');
   const projectGroup = tree.getByRole('region', { name: project, exact: true });
   const taskEntry = task => projectGroup.locator(`[data-task-id="${task.id}"]`)
-    .getByRole('button', { name: task.title, exact: true }).first();
+    .locator(':scope > [data-task-tree-row] > button[data-semantic-key="open"]');
   const branches = projectGroup.getByRole('group', { name: 'Subtasks', exact: true })
     .and(projectGroup.locator(`[data-task-parent="${other.id}"]`));
   const branchEntry = branches.locator(`[data-task-id="${child.id}"]`)
-    .getByRole('button', { name: child.title, exact: true });
+    .locator(':scope > [data-task-tree-row] > button[data-semantic-key="open"]');
   const picker = page.getByRole('button', { name: /^对话范围 · / });
   async function selectWork(name) {
     await picker.click();
@@ -178,9 +178,10 @@ test('Project task creation distinguishes restored workspace inheritance from an
   const project = page.getByRole('main');
   await project.getByText(`工作目录 · ${path.basename(root)}`, { exact: true }).click();
   await project.getByText(root, { exact: true }).waitFor();
+  await project.getByText('阅读项目指引', { exact: true }).click();
   await page.getByText('Use the Project acceptance instructions.', { exact: true }).waitFor();
   await page.getByRole('main').getByRole('button', { name: '在项目中开始对话', exact: true }).click();
-  const start = page.getByRole('button', { name: 'Start task', exact: true });
+  const start = page.getByRole('button', { name: '发送新对话', exact: true });
   await start.waitFor();
   assert.equal(await start.isDisabled(), true, 'An empty Task remains a passive draft');
   assert.equal(await page.locator('button[data-logical-key="composer/workspace"]').isVisible(), true);
@@ -259,19 +260,19 @@ test('ordered image content and the active composer survive responsive navigatio
   const message = page.getByRole('combobox', { name: 'Message', exact: true });
   await message.fill('Keep this unsent draft while narrowing.');
   const tree = page.getByRole('navigation', { name: 'Task tree', exact: true });
-  await page.getByRole('button', { name: /Collapse.*(?:Task|sidebar)/ }).click();
+  await page.getByRole('button', { name: '收起对话侧栏', exact: true }).click();
   await tree.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: /Expand.*(?:Task|sidebar)/ }).click();
+  await page.getByRole('button', { name: '展开对话侧栏', exact: true }).click();
   await tree.waitFor();
   assert.equal(await message.inputValue(), 'Keep this unsent draft while narrowing.');
   await message.focus();
   const narrowWidth = 390;
   await page.setViewportSize({ width: narrowWidth, height: 900 });
-  const tasks = page.getByRole('button', { name: 'Open Task list', exact: true });
+  const tasks = page.getByRole('button', { name: '打开对话列表', exact: true });
   await tasks.waitFor();
   const composerActions = [
-    page.getByLabel('Attach files', { exact: true }),
-    page.locator('summary[aria-label="Voice"]'),
+    page.getByLabel('添加附件', { exact: true }),
+    page.locator('summary[aria-label="语音输入"]'),
     page.getByRole('button', { name: '发送', exact: true }),
   ];
   for (const action of composerActions) {
@@ -292,7 +293,7 @@ test('ordered image content and the active composer survive responsive navigatio
   await taskDrawer.waitFor({ state: 'hidden' });
   assert.equal(await tasks.evaluate(node => node === document.activeElement), true,
     'Closing the Task tree restores its actual keyboard launcher');
-  const launcher = page.getByRole('button', { name: 'Global navigation', exact: true });
+  const launcher = page.getByRole('button', { name: '全局导航', exact: true });
   await launcher.press('Enter');
   const navigation = page.getByRole('dialog').getByRole('navigation', { name: 'Global destinations', exact: true });
   await navigation.getByRole('button', { name: '项目', exact: true }).waitFor();
@@ -387,11 +388,11 @@ test('task graph setup creates its conversations in scope and routes replies', {
   async function createEndpoint(message) {
     await newConversation.click();
     await returnToGraph.waitFor();
-    const model = page.getByRole('button', { name: /^Model:/ });
+    const model = page.getByRole('button', { name: /^模型:/ });
     if (!(await model.getAttribute('aria-label')).includes('echo')) {
       await model.click();
-      const picker = page.getByRole('dialog', { name: 'Model', exact: true });
-      const choose = picker.getByRole('button', { name: /^Choose model:/ });
+      const picker = page.getByRole('dialog', { name: '模型', exact: true });
+      const choose = picker.getByRole('button', { name: /^选择模型 ·/ });
       const echo = picker.getByRole('menuitemradio', { name: 'echo', exact: true });
       await Promise.any([choose.waitFor(), echo.waitFor()]);
       if (await choose.isVisible()) await choose.click();

@@ -342,12 +342,30 @@ Definition aggregate_focus_properties (_ : Roles.role) : list (string * string) 
   [("--control-focus-width","2px"); ("--control-focus-offset","2px");
    ("--control-focus-ring",focus_color)].
 
-Definition rich_properties env parent strength : list (string * string) :=
+Definition typography_token tier field :=
+  let name := match tier with
+  | Typography.Display => "display" | Typography.Title => "title"
+  | Typography.Section => "section" | Typography.Body => "body"
+  | Typography.Support => "support" | Typography.CodeBody => "code-body"
+  | Typography.CodeSupport => "code-support" | Typography.ActivityPrimary => "activity-primary"
+  | Typography.ActivitySupport => "activity-support"
+  end in
+  String.append "--typography-" (String.append name (String.append "-" field)).
+
+Definition document_properties env theme : list (string * string) :=
   let root := Layout.root_font_size_milli env in
+  ("color-scheme",theme) ::
+  flat_map (fun tier =>
+    [(typography_token tier "size",Typography.px (Typography.size root tier));
+     (typography_token tier "line",Typography.px (Typography.line_height root tier))])
+    [Typography.Display;Typography.Title;Typography.Section;Typography.Body;Typography.Support;
+     Typography.CodeBody;Typography.CodeSupport;Typography.ActivityPrimary;Typography.ActivitySupport].
+
+Definition rich_properties parent strength : list (string * string) :=
   flat_map (fun '(name, tier, strength) =>
     [(String.append "--rich-" (String.append name "-font"),Typography.font_family tier);
-     (String.append "--rich-" (String.append name "-size"),Typography.px (Typography.size root tier));
-     (String.append "--rich-" (String.append name "-line"),Typography.px (Typography.line_height root tier));
+     (String.append "--rich-" (String.append name "-size"),token (typography_token tier "size"));
+     (String.append "--rich-" (String.append name "-line"),token (typography_token tier "line"));
      (String.append "--rich-" (String.append name "-weight"),Numbers.show_nat (Typography.weight strength))])
     [("title",Typography.Title,Typography.Strong); ("section",Typography.Section,Typography.Medium);
      ("body",parent,strength); ("body-strong",parent,Typography.Strong);
@@ -357,19 +375,19 @@ Definition rich_properties env parent strength : list (string * string) :=
 Inductive markdown_kind := PublishedMarkdown | EmbeddedMarkdown.
 Record rich_policy := RichPolicy {
   rich_code_frame : frame; rich_code_chrome : chrome;
-  rich_block_gap : nat; rich_list_indent : nat
+  rich_block_gap : string; rich_list_indent : string
 }.
-Definition markdown_policy env parent kind :=
+Definition markdown_policy kind :=
   match kind with
   | PublishedMarkdown =>
-      let body := Typography.size (Layout.root_font_size_milli env) parent in
       RichPolicy (Frame 12 12 4)
-        (chrome_for InsetPaint border_color 1 8 false) body (2 * body)
-  | EmbeddedMarkdown => RichPolicy (Frame 8 8 8) clear_chrome 12 24 end.
-Definition markdown_properties env parent kind : list (string * string) :=
-  let policy := markdown_policy env parent kind in
+        (chrome_for InsetPaint border_color 1 8 false) (token "--rich-body-size")
+        "calc(2 * var(--rich-body-size))"
+  | EmbeddedMarkdown => RichPolicy (Frame 8 8 8) clear_chrome "12px" "24px" end.
+Definition markdown_properties parent kind : list (string * string) :=
+  let policy := markdown_policy kind in
   let frame := rich_code_frame policy in let chrome := rich_code_chrome policy in
-  rich_properties env parent Typography.Regular ++
+  rich_properties parent Typography.Regular ++
   [("text-align","start");
    ("--physical-code-padding-inline",Typography.px (padding_inline frame));
    ("--physical-code-padding-block",Typography.px (padding_block frame));
@@ -381,8 +399,8 @@ Definition markdown_properties env parent kind : list (string * string) :=
    ("--physical-code-border-radius",Typography.px (chrome_radius chrome));
    ("--physical-code-box-shadow",if chrome_shadow chrome then token "--selvedge-shadow" else "none");
    ("--physical-toolbar-height",match kind with PublishedMarkdown => "auto" | EmbeddedMarkdown => "0px" end);
-   ("--physical-block-gap",Typography.px (rich_block_gap policy));
-   ("--physical-list-indent",Typography.px (rich_list_indent policy));
+   ("--physical-block-gap",rich_block_gap policy);
+   ("--physical-list-indent",rich_list_indent policy);
    ("--physical-code-white-space","pre"); ("--physical-code-overflow-wrap","normal")].
 
 Definition root_properties env : list (string * string) :=
@@ -392,4 +410,4 @@ Definition root_properties env : list (string * string) :=
    ("--control-help-delay","300ms");
    ("--native-focus-ring",focus_color);
    ("--native-focus-width","2px"); ("--native-focus-offset","-4px")] ++
-  rich_properties env Typography.Body Typography.Regular.
+  rich_properties Typography.Body Typography.Regular.

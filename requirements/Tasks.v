@@ -13,7 +13,8 @@ Export TaskChangeProofs(append_only_changes_retain_history,
   a_field_plan_preserves_every_other_task).
 Export HistoryProofs(an_after_hook_retains_the_original_execution_receipt,
   native_results_append_their_completed_observation).
-Export WorkspaceProofs(updating_a_project_preserves_all_existing_tasks).
+Export WorkspaceProofs(updating_a_project_preserves_all_existing_tasks,
+  changing_project_archival_preserves_all_existing_tasks).
 Export ExecutionSettingsProofs(admitted_execution_settings_take_effect,
   default_effort_restores_frozen_configuration).
 
@@ -226,12 +227,15 @@ Export CompletionProofs(consumed_once, wrong_ticket_is_ignored,
     the world or emitting effects. Its private edit
     helper therefore does not need a second availability check or an identity
     guarantee for that already-refused state.
+    An explicit restoration returns a settled archived conversation with an
+    available execution workspace to Stopped at the same Task identity. It
+    retains the conversation history and starts no external work.
     [steering_replaces_inference_and_preserves_independent_work] additionally
     constrains the actual admitted steering transition, including its new input
     and cancellation of the current inference ticket. *)
 From Selvedge.Kernel Require Tasks SchedulerLifecycleProofs CallbacksProofs
   NativeAuthorityProofs SchedulerProofs NativeForkCommitProofs.
-Export Selvedge.Kernel.Tasks(control_command, input_changes, input_effects).
+Export Selvedge.Kernel.Tasks(control_command, restore_archive, input_changes, input_effects).
 Export SchedulerLifecycleProofs(a_runnable_task_requests_context_before_inference,
   frozen_tasks_without_ready_results_do_not_take_scheduler_steps,
   stopped_inference_requests_settle_without_effects,
@@ -240,6 +244,7 @@ Export CallbacksProofs(an_owned_tool_completion_while_frozen_keeps_the_unfreeze_
 Export TasksProofs(stopped_idle_receive_reactivates,
   archived_controls_reject_without_changing_world,
   archived_send_rejects_without_changing_world,
+  restored_archive_keeps_history_without_restarting,
   steering_replaces_inference_and_preserves_independent_work).
 Export NativeAuthorityProofs(announced_operations_allow_an_independent_model_turn).
 Export NativeForkCommitProofs(a_native_fork_uses_its_calling_task).

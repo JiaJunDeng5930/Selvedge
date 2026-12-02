@@ -299,6 +299,39 @@ Definition control_result (id : N) (command : control) (before : world) :=
  end.
 Definition control_command (id : N) (command : control) (value : world) :=
  CommandResult.decide value (control_result id command value).
+
+Inductive archive_restore_status :=
+| RestoreAvailable | RestoreNotArchived | RestoreSettling | RestoreWorkspaceUnavailable.
+Definition archive_restore_status_of (value : task) (world : world) :=
+ match task_lifecycle value with
+ | Archived [] => if WorkspaceBinding.selection_available (task_current_settings value) world
+                  then RestoreAvailable else RestoreWorkspaceUnavailable
+ | Archived (_ :: _) => RestoreSettling
+ | _ => RestoreNotArchived
+ end.
+Definition archive_restore_status_name status :=
+ match status with
+ | RestoreAvailable => "available"
+ | RestoreNotArchived => "not_archived"
+ | RestoreSettling => "settling"
+ | RestoreWorkspaceUnavailable => "workspace_unavailable"
+ end.
+Definition restore_archive_result (id : N) (before : world) :=
+ match TaskScope.select id before with
+ | None => CommandResult.refuse "task_not_found" "The target task does not exist"
+ | Some target =>
+   match archive_restore_status_of (TaskScope.selected target) before with
+   | RestoreAvailable =>
+     CommandResult.Accepted (CommandResult.Change JNull
+       (TaskChange.interpret (TaskChange.Plan before target [TaskChange.ChangeStatus TaskChange.StoppedStatus])) [])
+   | RestoreNotArchived => CommandResult.refuse "task_not_archived" "Only an archived conversation can be restored"
+   | RestoreSettling => CommandResult.refuse "task_archive_settling" "The archived conversation is still settling operations"
+   | RestoreWorkspaceUnavailable =>
+     CommandResult.refuse "task_archive_workspace_unavailable" "The archived conversation's execution workspace is unavailable"
+   end
+ end.
+Definition restore_archive id value :=
+ CommandResult.decide value (restore_archive_result id value).
 Definition cancel_operation (id operation_id : N) (value : world) :=
  match TaskScope.select id value with
  | None => reject "task_not_found" "The target task does not exist" value

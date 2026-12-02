@@ -53,7 +53,7 @@ test('a rejected card edit keeps its diagnostic visible as an assertive alert', 
   assert.equal(reply.error.code, 'card_conflict');
   const alert = dialog.getByRole('alert');
   await alert.waitFor();
-  assert.equal(await alert.innerText(), `${reply.error.code}: ${reply.error.message}`);
+  assert.equal(await alert.innerText(), '卡片已更新。请查看当前卡片后再操作。');
   assert.equal(await dialog.getByRole('textbox', { name: '标题', exact: true }).inputValue(), 'Keep my unsaved title');
 });
 
@@ -252,13 +252,13 @@ async function accessibleDescription(control) {
 test('keyboard users can read unavailable action reasons, choice context and collapsed activity summaries', { timeout: 60000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command } = fixture;
-  const start = page.getByRole('button', { name: 'Start task', exact: true });
+  const start = page.getByRole('button', { name: '发送新对话', exact: true });
   assert.equal(await start.isDisabled(), true);
   await start.focus();
   assert.equal(await start.evaluate(node => document.activeElement === node), true,
     'An unavailable action must keep its explanation reachable by keyboard');
-  assert.match(await accessibleDescription(start), /A task input needs text or an image/);
-  assert.equal(await page.getByText('A task input needs text or an image', { exact: true }).first().isVisible(), true);
+  assert.match(await accessibleDescription(start), /请输入文字或添加图片。/);
+  assert.equal(await page.getByText('请输入文字或添加图片。', { exact: true }).first().isVisible(), true);
   await page.getByRole('button', { name: /^权限:/ }).click();
   const automatic = page.getByRole('menuitemradio', { name: '自动审批', exact: true });
   await automatic.focus();
@@ -314,6 +314,6 @@ test('execution controls appear beside active work and stay out of conversation 
   assert.equal(await stop.getAttribute('aria-busy'), 'true');
   releaseInterrupt.resolve();
   await stop.waitFor({ state: 'hidden' });
-  await main.getByText('Stopped', { exact: true }).waitFor();
+  await main.getByText('已停止', { exact: true }).waitFor();
   assert.equal((await command({ op: 'read', task_id })).task.status, 'stopped');
 });

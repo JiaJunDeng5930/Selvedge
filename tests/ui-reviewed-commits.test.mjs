@@ -14,7 +14,7 @@ async function observed(predicate, explanation) {
 }
 
 async function inspectPermissionChoices(permissions, sandbox) {
-  const shared = '询问和自动审批 · ' + sandbox.replace('，', ' · ');
+  const shared = '两种受限模式共用执行范围 · ' + sandbox.replace('，', ' · ');
   const note = permissions.getByText(shared, { exact: true });
   await note.waitFor();
   assert.equal(await note.count(), 1, 'The restricted choices share one visible description');
@@ -127,9 +127,9 @@ test('conversation and board controls distinguish same-name configurations and e
   assert.ok(fixed?.key);
   assert.ok(adaptive?.key);
   await page.reload();
-  await page.getByRole('button', { name: /^Model:/ }).click();
-  const picker = page.getByRole('dialog', { name: 'Model', exact: true });
-  const summary = picker.getByRole('button', { name: /^Choose model:/ });
+  await page.getByRole('button', { name: /^模型:/ }).click();
+  const picker = page.getByRole('dialog', { name: '模型', exact: true });
+  const summary = picker.getByRole('button', { name: /^选择模型 ·/ });
   const ordinaryModel = picker.getByRole('menuitemradio', { name: 'image-fixture', exact: true });
   await Promise.any([summary.waitFor(), ordinaryModel.waitFor()]);
   if (await summary.isVisible()) await summary.click();
@@ -144,7 +144,7 @@ test('conversation and board controls distinguish same-name configurations and e
   await page.keyboard.press('Escape');
   await picker.waitFor({ state: 'hidden' });
   await page.getByRole('combobox', { name: 'Task', exact: true }).fill('Run the ordinary reviewed task.');
-  await page.getByRole('button', { name: 'Start task', exact: true }).click();
+  await page.getByRole('button', { name: '发送新对话', exact: true }).click();
   const ordinary = await observed(() => requests.find(request => JSON.stringify(request.input).includes('Run the ordinary reviewed task.')),
     'The ordinary Task must reach the actual provider HTTP boundary');
   assert.equal(ordinary.model, 'image-fixture');

@@ -204,6 +204,46 @@ test('Search finds the displayed conversation title and lets the user retry a lo
   assert.equal(await page.getByText('This command is already pending.', { exact: true }).count(), 0);
 });
 
+test('Open conversation search recovers when the event connection returns', { timeout: 45000 }, async t => {
+  const { browser, running } = await browserFixture(t);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    const fetchRequest = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (url.pathname !== '/api/events' || window.endFixtureStream) return fetchRequest(input, init);
+      const controller = new AbortController();
+      window.endFixtureStream = () => controller.abort();
+      return fetchRequest(input, { ...init,
+        signal: init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal });
+    };
+  });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const query = page.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  const search = page.getByRole('button', { name: '搜索', exact: true });
+  await query.fill('same keyword after reconnect');
+  await search.and(page.locator(':enabled')).waitFor();
+  const gate = Promise.withResolvers();
+  try {
+    await page.route('**/api/events?*', async route => {
+      await gate.promise;
+      await route.continue();
+    });
+    await page.evaluate(() => window.endFixtureStream());
+    const reconnect = page.locator('[data-semantic-key="history-reconnect"]');
+    await reconnect.waitFor();
+    assert.ok(await search.isDisabled());
+    assert.equal(await query.inputValue(), 'same keyword after reconnect');
+    gate.resolve();
+    await reconnect.waitFor({ state: 'hidden', timeout: 20000 });
+    await search.click();
+    await page.getByText('没有匹配结果', { exact: true }).waitFor();
+    assert.equal(await query.inputValue(), 'same keyword after reconnect');
+  } finally { gate.resolve(); }
+});
+
 test('Search gives the keyword room and keeps long scope choices usable on narrow screens', { timeout: 60000 }, async t => {
   const title = '季度复核的交付记录';
   const projectName = '季度复核与正式发布前需要逐项确认的文档归档项目';
@@ -296,7 +336,7 @@ test('Returning from a search hit restores its filtered results page and reading
   const search = page.getByRole('button', { name: '搜索对话', exact: true });
   const enterSearch = async () => {
     if (!(await search.isVisible()))
-      await page.getByRole('button', { name: 'Global navigation', exact: true }).click();
+      await page.getByRole('button', { name: '全局导航', exact: true }).click();
     await search.click();
   };
   await enterSearch();
@@ -310,9 +350,10 @@ test('Returning from a search hit restores its filtered results page and reading
   const checkSearch = async offset => {
     await hit.waitFor();
     await previous.waitFor();
-    assert.equal(await query.inputValue(), marker);
-    assert.equal(await project.inputValue(), String(project_id));
-    assert.equal(await work.inputValue(), String(work_id));
+    assert.equal(await main.locator('input[data-semantic-key="history-query"]').inputValue(), marker);
+    const storedScopes = main.locator('select[data-semantic-key="history-scope"]');
+    assert.equal(await storedScopes.nth(0).inputValue(), String(project_id));
+    assert.equal(await storedScopes.nth(1).inputValue(), String(work_id));
     assert.equal(await hit.textContent(), hitName);
     assert.ok(Math.abs((await main.evaluate(node => node.scrollTop)) - offset) <= 2,
       'The search list returns to its previous scroll position');
@@ -352,6 +393,294 @@ test('Returning from a search hit restores its filtered results page and reading
   assert.equal(await main.evaluate(node => node.scrollTop), 0);
 });
 
+test('returning to a search result keeps its title readable below the large-type query summary', { timeout: 30000 }, async t => {
+  const { browser, running, command } = await browserFixture(t);
+  const keyword = '发布前';
+  for (let index = 1; index <= 8; index++) {
+    await command({ op: 'create', profile: 'demo', message: `${keyword} 核对清单，第 ${index} 条记录。` });
+  }
+  const context = await browser.newContext({ viewport: { width: 420, height: 720 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => document.documentElement.style.setProperty('font-size', '200%', 'important'), { once: true });
+  });
+  await page.goto(running.url);
+  await page.getByRole('button', { name: '全局导航', exact: true }).tap();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).tap();
+  const main = page.getByRole('main');
+  const finder = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  await finder.fill(keyword);
+  await finder.press('Enter');
+  const result = main.locator('[data-semantic-key="result"]').nth(1);
+  const hit = result.getByRole('button', { name: /用户$/ }).first();
+  await hit.waitFor();
+  await finder.waitFor({ state: 'hidden' });
+  await main.locator('[data-semantic-key="result"]').first().getByRole('button').first()
+    .and(page.locator(':focus')).waitFor();
+  const firstHit = main.locator('[data-semantic-key="result"]').first().getByRole('button', { name: /用户$/ }).first();
+  assert.ok(await firstHit.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+  await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
+  await finder.and(page.locator(':focus')).waitFor();
+  assert.equal(await finder.inputValue(), keyword);
+  await main.getByRole('button', { name: '搜索', exact: true }).tap();
+  await hit.waitFor();
+  await result.evaluate(card => {
+    const main = card.closest('main');
+    const summary = main.querySelector('[data-semantic-key="history-query-summary"]');
+    main.scrollTop += card.firstElementChild.getBoundingClientRect().top -
+      main.getBoundingClientRect().top - summary.getBoundingClientRect().height + 25;
+  });
+  await hit.tap();
+  await main.getByRole('button', { name: '返回搜索结果', exact: true }).tap();
+  await hit.and(page.locator(':focus')).waitFor();
+  const visibleTitle = await result.evaluate(card => {
+    const summary = card.closest('main').querySelector('[data-semantic-key="history-query-summary"]');
+    return card.firstElementChild.getBoundingClientRect().top >= summary.getBoundingClientRect().bottom - 1;
+  });
+  assert.equal(visibleTitle, true);
+});
+
+test('a short touch search visit gives history room until the user begins a reply', { timeout: 30000 }, async t => {
+  const title = '发布现场备忘';
+  const fixture = await browserFixture(t, { taskTitle: () => title });
+  const { browser, running, command, profile } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: '把发布现场说明列出来。' });
+  const request = await until(() => fixture.requests[0], 'the assistant reply');
+  fixture.finish(request.index, { text: [
+    '## 发布现场说明', ...Array.from({ length: 12 }, (_, index) => '核对现场操作 ' + index),
+  ].join('\n\n') });
+  await taskIdle(running.service, task_id);
+  const context = await browser.newContext({ viewport: { width: 667, height: 375 }, hasTouch: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.goto(running.url);
+  const search = page.getByRole('button', { name: '搜索对话', exact: true }).filter({ visible: true });
+  const global = page.getByRole('button', { name: '全局导航', exact: true }).filter({ visible: true });
+  await search.or(global).first().waitFor();
+  if (!await search.count()) await global.tap();
+  await search.tap();
+  const main = page.getByRole('main');
+  const query = main.getByRole('searchbox');
+  await query.fill('发布现场说明');
+  await query.press('Enter');
+  const result = main.getByRole('button', { name: title + ' · 助手', exact: true });
+  await result.tap();
+  const reply = main.getByRole('combobox', { name: 'Message', exact: true });
+  const reader = main.getByRole('region', { name: 'Conversation', exact: true });
+  const toolbar = main.locator('[data-semantic-key="composer/actions"]');
+  const readerHeight = () => reader.evaluate(node => node.clientHeight);
+  await toolbar.waitFor({ state: 'hidden' });
+  const readingHeight = await readerHeight();
+  await reply.tap();
+  await toolbar.waitFor();
+  assert.ok(await readerHeight() + 25 <= readingHeight, 'The empty reply leaves more room for reading');
+  await reply.fill('继续核对现场说明。');
+  await main.getByRole('button', { name: '返回搜索结果', exact: true }).tap();
+  await result.tap();
+  await toolbar.waitFor();
+  assert.equal(await reply.inputValue(), '继续核对现场说明。');
+});
+
+test('magnifying a reply keeps its visible status table across message boundaries', { timeout: 35000 }, async t => {
+  const title = '上线检查手册';
+  const query = '发布前实施清单';
+  const passage = (keyword, checks) => [
+    '## ' + keyword,
+    Array.from({ length: checks }, (_, index) => '- [ ] **检查项 ' + (index + 1) + '：** ' +
+      '核对当前屏幕上的操作和状态提示，记录正常路径和异常反馈。'.repeat(checks === 12 ? 3 : 1)).join('\n'),
+    '## 状态表（两条记录，示例）',
+    '| 阶段 | 状态 |\n| --- | --- |\n| 产品走查 | 待执行 |\n| 发布审批 | 待走查通过 |',
+    ...Array.from({ length: 22 }, (_, index) => '其他发布记录 ' + index),
+  ].join('\n\n');
+  const fixture = await browserFixture(t, { taskTitle: () => title });
+  const { browser, command, profile, running } = fixture;
+  const shortQuery = '发布现场的简短清单';
+  for (const [index, keyword, checks] of [[0, query, 12], [1, shortQuery, 3]]) {
+    const { task_id } = await command({ op: 'create', profile, message: '整理上线检查。请列出交付前需要查验的事项。' });
+    const request = await until(() => fixture.requests[index], 'the assistant reply');
+    fixture.finish(request.index, { text: passage(keyword, checks) });
+    await taskIdle(running.service, task_id);
+  }
+  for (const [width, tableOffset] of [[420, 78], [900, 78], [420, 244], [900, 328], [420, null], [900, null]]) {
+    const page = await browser.newPage({ viewport: { width, height: 720 } });
+    try {
+      await page.goto(running.url);
+      const search = page.getByRole('button', { name: '搜索对话', exact: true }).filter({ visible: true });
+      const menu = page.getByRole('button', { name: '全局导航', exact: true }).filter({ visible: true });
+      await search.or(menu).first().waitFor();
+      if (!await search.count()) await menu.click();
+      await search.click();
+      const main = page.getByRole('main');
+      const finder = main.getByRole('searchbox');
+      await finder.fill(tableOffset === null ? shortQuery : query);
+      await finder.press('Enter');
+      await main.getByRole('button', { name: title + ' · 助手', exact: true }).click();
+      const reader = main.getByRole('region', { name: 'Conversation', exact: true });
+      const heading = await main.getByRole('heading', { name: '状态表（两条记录，示例）', exact: true }).elementHandle();
+      const row = await main.getByRole('row', { name: '产品走查 待执行' }).elementHandle();
+      const position = () => heading.evaluate(node =>
+        node.getBoundingClientRect().top - node.closest('[data-reading-root]').getBoundingClientRect().top);
+      await reader.hover({ position: { x: 94, y: 60 } });
+      if (tableOffset === null) {
+        await page.mouse.wheel(0, -600);
+        await page.waitForFunction(({ row }) => {
+          const reader = row.closest('[data-reading-root]');
+          const viewport = reader.getBoundingClientRect();
+          const first = reader.querySelector('[data-surface-role="user-message"]').getBoundingClientRect();
+          const bounds = row.getBoundingClientRect();
+          return reader.scrollTop === 0 && first.bottom > viewport.top &&
+            bounds.top > viewport.top + 100 && bounds.bottom <= viewport.bottom;
+        }, { row });
+      } else {
+        await page.mouse.wheel(0, await position() - tableOffset);
+        await page.waitForFunction(({ heading, tableOffset }) =>
+          Math.abs(heading.getBoundingClientRect().top -
+            heading.closest('[data-reading-root]').getBoundingClientRect().top - tableOffset) < 5,
+        { heading, tableOffset });
+      }
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+      await page.waitForFunction(({ heading, row }) => {
+        const viewport = heading.closest('[data-reading-root]').getBoundingClientRect();
+        return parseFloat(getComputedStyle(row.firstElementChild).fontSize) >= 26 &&
+          heading.getBoundingClientRect().top >= viewport.top - 1 &&
+          row.getBoundingClientRect().bottom <= viewport.bottom;
+      }, { heading, row });
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('search opens a readable question above its highlighted match on narrow screens', { timeout: 30000 }, async t => {
+  const title = '整理发布前检查清单';
+  const question = '产品走查测试。请给出发布前检查清单，包含三条检查项、一个两行状态表和一段演示 JSON。只回复文本，不要改动文件。';
+  const identifierTitle = '发布排查 VPSUX10BLONGREFERENCE';
+  const identifierQuestion = '请核实访问配置，列出发布前应当检查的事项。';
+  const fixture = await browserFixture(t, { taskTitle: prompt => prompt.includes('核实访问配置') ? identifierTitle : title });
+  const { page, command, requests, profile, finish, running } = fixture;
+  for (const message of [question, identifierQuestion]) {
+    const { task_id } = await command({ op: 'create', profile, message });
+    const request = await until(() => requests.find(entry => !entry.closed), 'the reply to the test question');
+    const checks = Array.from({ length: 18 }, (_, index) => `核对项 ${index + 1}，记录看到的实际结果。`);
+    finish(request.index, { text: [...checks, '```json\n{"checked":true}\n```'].join('\n\n') });
+    await taskIdle(running.service, task_id);
+  }
+  const main = page.getByRole('main');
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const finder = main.getByRole('searchbox');
+  await finder.fill('发布前');
+  await finder.press('Enter');
+  await main.getByRole('button', { name: title + ' · 用户', exact: true }).waitFor();
+  await finder.and(page.locator(':focus')).waitFor();
+  for (const [width, height, textScale, expectedTitle, expectedQuestion] of [
+    [320, 568, 100, title, question], [420, 720, 200, title, question],
+    [420, 720, 200, identifierTitle, identifierQuestion],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(scale => document.documentElement.style.setProperty('font-size', scale + '%', 'important'), textScale);
+    const match = main.getByRole('button', { name: expectedTitle + ' · 用户', exact: true });
+    await match.press('Enter');
+    await page.waitForFunction(() => CSS.highlights?.has('selvedge-history-match'));
+    const original = main.locator('[data-reading-anchor] .markdown').getByText(expectedQuestion, { exact: true });
+    const placement = await original.evaluate(node => {
+      const readerElement = node.closest('[data-reading-root]');
+      const reader = readerElement.getBoundingClientRect();
+      const bubble = node.closest('[data-surface-role="user-message"]').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
+      return { top: reader.top, bottom: reader.bottom,
+        readerWidth: reader.width, bubbleWidth: bubble.width, bubbleRight: bubble.right, readerRight: reader.right,
+        lines: lines.map(({ top, bottom }) => ({ top, bottom })) };
+    });
+    assert.ok(placement.lines.length > 1 && placement.lines.every(line =>
+      line.top >= placement.top && line.bottom <= placement.bottom), JSON.stringify(placement));
+    if (width === 420 && expectedTitle === title) {
+      assert.ok(placement.bubbleWidth >= placement.readerWidth * .87 &&
+        placement.bubbleRight <= placement.readerRight, JSON.stringify(placement));
+    }
+    const heading = main.getByRole('heading', { name: expectedTitle, exact: true });
+    assert.ok(await heading.evaluate(node => {
+      const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
+      const lines = new Map();
+      const range = document.createRange();
+      const bounds = node.getBoundingClientRect();
+      for (let index = 0; index < text.length; index++) {
+        range.setStart(text, index);
+        range.setEnd(text, index + 1);
+        const { top, right, bottom } = range.getBoundingClientRect();
+        if (right > bounds.right + 1 || bottom > bounds.bottom + 1) return false;
+        lines.set(top, (lines.get(top) ?? 0) + 1);
+      }
+      return Array.from(lines.values()).every(count => count > 1);
+    }), 'The complete title is visible without a single-character line');
+    const reader = main.locator('[data-reading-root]');
+    const scrollTop = await reader.evaluate(node => node.scrollTop);
+    await page.keyboard.press('Tab');
+    const latest = main.getByRole('button', { name: '返回最新消息', exact: true });
+    await latest.and(page.locator(':focus')).waitFor();
+    assert.equal(await reader.evaluate(node => node.scrollTop), scrollTop,
+      'Tab reaches a visible action without scrolling away from the original question');
+    assert.ok(await latest.evaluate(button => {
+      const reader = button.closest('[data-page-region="timeline-content"]').querySelector('[data-reading-root]');
+      const tooltip = getComputedStyle(button, '::after');
+      const top = parseFloat(tooltip.top) + parseFloat(tooltip.marginTop);
+      return top >= reader.getBoundingClientRect().bottom - 1;
+    }), 'The return hint leaves the original message unobstructed');
+    if (width === 420 && expectedTitle === title) {
+      const code = reader.getByRole('toolbar', { name: '代码操作', exact: true });
+      await code.scrollIntoViewIfNeeded();
+      for (const name of ['复制代码', '代码换行']) {
+        const control = code.getByRole('button', { name, exact: true });
+        assert.ok(await control.evaluate(node => {
+          const text = [...node.childNodes].find(child => child.nodeType === Node.TEXT_NODE);
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const box = node.getBoundingClientRect();
+          const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+          return lines.length === 1 && lines[0].left >= box.left && lines[0].right <= box.right;
+        }), name);
+      }
+      await code.getByRole('button', { name: '代码换行', exact: true }).click();
+      assert.equal(await code.getByRole('button', { name: '取消换行', exact: true }).getAttribute('aria-pressed'), 'true');
+    }
+    await main.getByRole('button', { name: '返回搜索结果', exact: true }).click();
+    await match.and(page.locator(':focus')).waitFor();
+  }
+
+  const fresh = await fixture.browser.newContext({ viewport: { width: 420, height: 720 } });
+  t.after(() => fresh.close());
+  const loadingPage = await fresh.newPage();
+  const heldHistory = Promise.withResolvers();
+  const historyStarted = Promise.withResolvers();
+  t.after(() => heldHistory.resolve());
+  await loadingPage.route(url => url.pathname === '/api/browser/state' && url.searchParams.has('history'), async route => {
+    historyStarted.resolve();
+    await heldHistory.promise;
+    await route.continue();
+  });
+  await loadingPage.goto(running.url);
+  await loadingPage.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  await loadingPage.getByRole('button', { name: '全局导航', exact: true }).click();
+  await loadingPage.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const loadingMain = loadingPage.getByRole('main');
+  const loadingQuery = loadingMain.getByRole('searchbox');
+  await loadingQuery.fill('发布前');
+  await loadingQuery.press('Enter');
+  await loadingMain.getByRole('button', { name: title + ' · 用户', exact: true }).press('Enter');
+  await historyStarted.promise;
+  await loadingMain.getByText('正在加载对话…', { exact: true }).waitFor();
+  const detail = loadingMain.getByRole('button', { name: '任务详情', exact: true });
+  await loadingPage.keyboard.press('Tab');
+  await detail.and(loadingPage.locator(':focus')).waitFor();
+  heldHistory.resolve();
+  await loadingPage.waitForFunction(() => CSS.highlights?.has('selvedge-history-match'));
+  await loadingMain.getByText(question, { exact: true }).waitFor();
+  assert.ok(await detail.evaluate(button => document.activeElement === button),
+    'The search match preserves the focus chosen while its history was loading');
+});
+
 test('A search result opens and highlights a deep visible match while later replies render', { timeout: 60000 }, async t => {
   const title = 'Conversation reading fixture';
   const fixture = await browserFixture(t, { taskTitle: () => title });
@@ -373,7 +702,7 @@ test('A search result opens and highlights a deep visible match while later repl
     '</ui>',
     '```',
   ].join('\n');
-  const visibleMatch = `The audit record uses **${marker}** to keep the earlier entries readable.`;
+  const visibleMatch = `The audit record uses **${marker}** to keep the earlier entries readable. [Read the record](https://example.com/record).`;
   fixture.finish((await requestFor(firstPrompt)).index, { text: [calculator, longText('Introduction', 48),
     '## Audit record', visibleMatch, longText('Audit details', 24)].join('\n\n') });
   const history = await taskIdle(fixture.running.service, task_id);
@@ -455,16 +784,17 @@ test('A search result opens and highlights a deep visible match while later repl
 
   await page.getByRole('button', { name: '返回搜索结果', exact: true }).click();
   await hit.and(page.locator(':focus')).waitFor();
-  assert.equal(await query.inputValue(), enteredQuery);
+  assert.equal(await page.locator('input[data-semantic-key="history-query"]').inputValue(), enteredQuery);
   await hit.press('Enter');
   await highlighted();
   await matchedMessage.and(page.locator(':focus-visible')).waitFor();
   await page.keyboard.press('Tab');
-  const focusedControl = matchedMessage.locator(':focus');
+  const focusedControl = matchedMessage.getByRole('link', { name: 'Read the record', exact: true })
+    .and(page.locator(':focus'));
   await focusedControl.waitFor();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await focusedControl.evaluate(isInViewport), true, 'Tab reveals the focused control in the matched message');
-  await page.getByRole('button', { name: 'Return to latest', exact: true }).click();
+  await page.getByRole('button', { name: '返回最新消息', exact: true }).click();
   await atLatest();
 });
 

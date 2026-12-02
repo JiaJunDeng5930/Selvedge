@@ -6,6 +6,28 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { browserFixture } from './fixtures/browser.mjs';
 import { taskIdle } from './support.mjs';
 
+test('a project conversation returns to its project and the opened row', async t => {
+  const { page, command } = await browserFixture(t);
+  const name = 'Release documentation';
+  const { project_id } = await command({ op: 'create_project', name, workspace: { roots: [] } });
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo', settings: { project_id } });
+  const { task } = await command({ op: 'read', task_id });
+  const main = page.getByRole('main');
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '项目', exact: true }).click();
+  await main.getByRole('button', { name, exact: true }).click();
+  const row = main.getByRole('button', { name: task.title, exact: true });
+  const returnToProject = main.getByRole('button', { name: '返回项目', exact: true });
+  await row.click();
+  await returnToProject.waitFor();
+  await page.goBack();
+  await row.and(page.locator(':focus')).waitFor();
+  await page.goForward();
+  await returnToProject.click();
+  await row.and(page.locator(':focus')).waitFor();
+  await main.getByRole('heading', { name, exact: true }).waitFor();
+});
+
 test('a Project task keeps its readable context and its primary and supporting actions', async t => {
   const { page, command, root } = await browserFixture(t);
   const workspace = path.join(root, 'Long path '.repeat(10).trim(), 'Original project workspace');
@@ -25,7 +47,7 @@ test('a Project task keeps its readable context and its primary and supporting a
     .getByText('Harbour 海港', { exact: true }).waitFor();
 
   const message = page.getByRole('combobox', { name: 'Task', exact: true });
-  const commit = page.getByRole('button', { name: 'Start task', exact: true });
+  const commit = page.getByRole('button', { name: '发送新对话', exact: true });
   const supporting = page.getByLabel('Supporting controls', { exact: true });
   await supporting.waitFor();
   assert.equal(await commit.isDisabled(), true, 'An empty draft must not start a Task');
@@ -46,6 +68,12 @@ test('a Project task keeps its readable context and its primary and supporting a
     'The action row belongs below the writing area');
 
   await message.fill('Preserve the original Project context.');
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  await creation.getByRole('heading', { name: '搜索对话', exact: true }).waitFor();
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
+  await creation.locator('[data-semantic-key="composer/project"]')
+    .getByText('Harbour 海港', { exact: true }).waitFor();
+  assert.equal(await message.inputValue(), 'Preserve the original Project context.');
   const receipt = page.waitForResponse(response => response.url().endsWith('/api/browser/command')
     && response.request().method() === 'POST');
   await commit.click();
@@ -71,6 +99,10 @@ test('a Project task keeps its readable context and its primary and supporting a
     }
   }
   const pathText = details.getByText(workspace, { exact: true });
+  const copy = details.getByRole('button', { name: '复制工作目录路径', exact: true });
+  const copyOffset = () => copy.evaluate(button =>
+    button.getBoundingClientRect().top - button.parentElement.getBoundingClientRect().top);
+  const copyBeforeExpansion = await copyOffset();
   assert.equal(await pathText.isVisible(), false, 'The compact summary shows the directory name before revealing its path');
   await details.getByText(`工作目录 · ${path.basename(workspace)}`, { exact: true }).click();
   await pathText.waitFor();
@@ -92,9 +124,10 @@ test('a Project task keeps its readable context and its primary and supporting a
   });
   assert.ok(pathLayout.lines > 1 && pathLayout.fits, 'The full directory path wraps inside the narrow details');
   assert.equal(pathLayout.directoryLines, 1, 'A directory that fits a line wraps as a whole segment');
-  const copy = details.getByRole('button', { name: '复制工作目录路径', exact: true });
+  assert.ok(Math.abs(await copyOffset() - copyBeforeExpansion) <= 1,
+    'Opening a long path keeps the copy action next to its summary');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await copy.press('Enter');
+  await copy.click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), workspace);
   await details.getByText('指引版本', { exact: true }).waitFor();
   await details.getByText(revision, { exact: true }).waitFor();

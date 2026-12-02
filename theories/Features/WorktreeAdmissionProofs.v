@@ -1,5 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Kernel Require Import Domain State Tasks CommandExecution TaskChangesProofs.
+From Selvedge.Kernel Require History.
 From Selvedge.Features Require Import WorkspaceBinding.
 Import ListNotations.
 
@@ -21,7 +22,8 @@ Proof.
  unfold CommandExecution.return_side; rewrite Found.
  destruct (task_lifecycle side); try (split; reflexivity);
  rewrite Handoff; cbn zeta;
- destruct (filter _ _) as [|first rest]; try (split; reflexivity).
+ destruct (History.side_return_messages (handoff_through handoff) side) as [|first rest];
+   try (split; reflexivity).
  all: rewrite TaskChangesProofs.input_result_expression; cbv beta zeta; rewrite Selected.
  all: destruct (task_lifecycle current); try (split; reflexivity).
  all: destruct (content_nonempty _); try (split; reflexivity).

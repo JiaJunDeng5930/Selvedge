@@ -9,6 +9,7 @@ From Selvedge.Interaction.Submission Require Draft Observation.
     and command admission. Each entry supplies these from its own session. *)
 Record resources := Resources {
   editor_pending : editor -> bool;
+  pending_side_returns : list N;
   editor_uploading : editor -> bool;
   directory_entry : editor -> string;
   directory_result : Draft.draft -> option (sum string (Domain.workspace * json));

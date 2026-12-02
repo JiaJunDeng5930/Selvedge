@@ -66,7 +66,7 @@ Definition label field := match field with
 | CreateWorktree => "新对话默认创建 Git 工作树" | TaskEnvironment => "Run environment"
 | WorkspaceDirectories => "Working directories" | WorkspacePrimary => "Primary directory"
 | ContextOrigin => "项目" | SandboxMode => "文件系统权限" | NetworkAccess => "联网权限"
-| ApprovalPolicy => "审批方式" | ApprovalReviewer => "审批模型" | ModelProfile => "Model"
+| ApprovalPolicy => "审批方式" | ApprovalReviewer => "审批模型" | ModelProfile => "模型"
 | ReasoningEffort => "Reasoning effort" | DeliveryIntent => "发送方式" | CardTitle => "标题"
 | CardDescription => "描述" | CardStage => "状态" | CardPriority => "优先级"
 | CardOwner => "负责人" | CardProject => "所属项目" | CardLabels => "标签"
@@ -102,6 +102,7 @@ Definition kind e field := match field with
 | DeliveryIntent => KEnum "send" ["steer"]
 | CardStage => KEnum (Domain.stage_name Domain.Backlog) (map Domain.stage_name (tl Domain.stages))
 | CardPriority => KEnum (Domain.priority_name Domain.NoPriority) (map Domain.priority_name (tl Domain.priorities))
+| CardProject => KOptional KNatural
 | CardLabels | ForkMessages => KArray KText
 | CardAttachments => KArray KJson
 | ForkCount => KNatural
