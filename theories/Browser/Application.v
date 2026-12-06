@@ -1064,6 +1064,30 @@ Definition run_stream request context namespace source :=
  |None=>run_stream_with_synchronization request context namespace source
  end.
 
+Definition decode_stream_deltas namespace notices :=
+ let decode:=Streams.decode_event_in_namespace (Origin.valid_namespace namespace) namespace in
+ match notices with
+ |first::second::rest=>
+   match decode first with
+   |Some (Streams.Delta key index text)=>
+     if String.eqb text "" then None else
+     suffix<-Streams.traverse (fun notice=>match decode notice with
+      |Some (Streams.Delta received part text)=>
+        if Streams.key_equal key received && N.eqb index part && negb (String.eqb text "")
+        then Some text else None
+      |_=>None end) (second::rest);;
+     Some (Streams.Delta key index (String.concat "" (text::suffix)))
+   |_=>None end
+ |_=>None end.
+
+(* The transport already collected these notices for a single publication.
+   A run of accepted appends to the same mounted prefix needs one DOM update. *)
+Definition append_stream_deltas request context :=
+ namespace<-string_field "namespace" request;;
+ notices<-bind (field "notices" request) as_array;;
+ event<-decode_stream_deltas namespace notices;;
+ append_stream_preview context namespace event.
+
 Definition input_decision request context namespace input raw:=
  let snapshot:=prepared_world context in let current:=prepared_state context in
  match input with
@@ -1119,6 +1143,10 @@ Definition prepared_call (full : bool) operation request context : json * prepar
   |Some restored=>let next:=with_state context restored in
     (Json.success(returned_state full next),next)
   |None=>unchanged(Json.failure "InvalidUpdateSession" "The update session checkpoint is invalid.")end
+ else if String.eqb operation "stream_deltas" then
+  match append_stream_deltas request context with
+  |Some (_,next)=>(Json.success(decision_packet full next [] None true false false "advance" None),next)
+  |None=>unchanged(Json.success JNull)end
  else if String.eqb operation "step"then match field "input" request with
   |None=>unchanged(Json.failure "InvalidInput" "An input observation is required.")
   |Some raw=>match decode_input request context raw with

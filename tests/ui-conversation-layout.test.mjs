@@ -341,6 +341,37 @@ test('reading follows new output after the reader scrolls back to the bottom', a
   await atBottom();
 });
 
+test('a burst of streamed fragments displays every paragraph before the reply completes', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile, running } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: 'Stream the review notes.' });
+  await modelRequest(fixture, 0);
+  await (await conversationEntry(fixture, task_id)).click();
+
+  const reading = page.getByRole('region', { name: 'Conversation', exact: true });
+  fixture.emit(0, 'Review begins.\n\n');
+  await reading.getByText('Review begins.', { exact: true }).waitFor();
+  const paragraphs = Array.from({ length: 64 }, (_, index) => `Review ${index + 1} includes 六和🌱.`);
+  const response = fixture.requests[0].response;
+  response.cork();
+  try {
+    for (const paragraph of paragraphs) {
+      const [start, ending] = paragraph.split(' includes ');
+      fixture.emit(0, `${start} **includes`);
+      fixture.emit(0, `** ${ending}\n\n`);
+    }
+    fixture.emit(0, 'Review ends.\n\n');
+  } finally { response.uncork(); }
+
+  const text = async () => (await reading.locator('p').allTextContents()).filter(value => /^Review \d/.test(value));
+  await reading.getByText('Review ends.', { exact: true }).waitFor();
+  assert.deepEqual(await text(), paragraphs);
+  fixture.finish(0);
+  await taskIdle(running.service, task_id);
+  await reading.getByText('Review ends.', { exact: true }).waitFor();
+  assert.deepEqual(await text(), paragraphs);
+});
+
 test('a small wheel movement from the latest reply keeps the reader near the latest processing card', async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile, running } = fixture;

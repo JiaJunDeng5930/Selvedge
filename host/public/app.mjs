@@ -501,12 +501,17 @@ function renderRecovery(reason) {
 }
 const cardDetailsBody = () => surface.querySelector(
   'dialog[data-semantic-key="card-details"][open] > [data-surface-role="dialog-body"]');
-function dispatch(input) {
-  if (disposed) return;
-  const decision = interaction('step', { state, input, world, environment, generation: publication.generation,
+function decide(operation, fields) {
+  return interaction(operation, { ...fields, state, world, environment, generation: publication.generation,
     namespace: publication.namespace, now: BigInt(Math.floor(Date.now() / 1000)),
     displayed_generation: publication.displayed_generation, native_displayed_generation: publication.native_displayed_generation,
     semantic_lagged: publicationEvent('semantic_pending') });
+}
+function dispatch(input) {
+  if (disposed) return;
+  return applyDecision(decide('step', { input }));
+}
+function applyDecision(decision) {
   const collection = decision.effects.find(effect => effect.type === 'push_collection_conversation');
   const position = collection ? {
     page: surface.querySelector('[data-measure-region="main"] > main')?.scrollTop ?? 0,
@@ -1708,6 +1713,11 @@ async function authenticate(effect) {
         const notices = streamNotices;
         streamNotices = [];
         const namespace = publication.namespace;
+        if (disposed || connection !== controller || controller.signal.aborted) return;
+        if (notices.length > 1 && notices.every(notice => notice.type === 'delta')) {
+          const decision = decide('stream_deltas', { notices });
+          if (decision) { applyDecision(decision); return; }
+        }
         let started = performance.now();
         for (const value of notices) {
           if (performance.now() - started >= 8) {

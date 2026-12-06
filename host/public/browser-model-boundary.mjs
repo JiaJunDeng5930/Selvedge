@@ -9,7 +9,7 @@ export const browser = (operation, source) => invoke(browserCall, operation, sou
 export const presentBrowserDocument = (operation, source, ops) =>
   publishBrowserDocument(operation, source, numberText, numberFromJsonToken, ops);
 
-const preparedOperations = new Set(['step', 'accepts_element', 'update_session', 'restore_update_session']);
+const preparedOperations = new Set(['step', 'stream_deltas', 'accepts_element', 'update_session', 'restore_update_session']);
 const nativePresentations = { document: publishNativeDocument, region: publishNativeRegion, stream: publishNativeStream };
 let prepared = null;
 const observations = new WeakMap();
@@ -51,7 +51,8 @@ export function interaction(operation, source = null) {
   if (token === null) return invoke(interactionCall, operation, { ...source, world: observe(world) });
   const [envelope, nextToken] = preparedInteractionCall(operation, request, token, numberText, numberFromJsonToken);
   const value = unwrapResult(envelope);
-  const current = operation === 'step' ? value.state : operation === 'restore_update_session' ? value : state;
+  const current = operation === 'restore_update_session' ? value
+    : operation === 'step' || operation === 'stream_deltas' ? value?.state ?? state : state;
   prepared = { state: current, world, environment, token: nextToken };
   return value;
 }
