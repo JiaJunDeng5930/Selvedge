@@ -11,19 +11,10 @@ let shared_writes before next =
   |> Array.of_list |> Js.array
 let initial_shared () = shared_writes None (initial ())
 
-let restore_state sequence shared tasks titles entities =
+let restore_state sequence shared tasks titles entities contracts =
   let number row key = Js.float_of_number (Js.Unsafe.get row key) in
   let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
-  let decoded_contracts = Hashtbl.create 16 in
-  let contract row =
-    let frozen = Js.to_bytestring (Js.Unsafe.get row "contract") in
-    match Hashtbl.find_opt decoded_contracts frozen with
-    | Some contract -> contract
-    | None ->
-        let contract = Stored_state.decode_task_contract_exn frozen in
-        Hashtbl.add decoded_contracts frozen contract;
-        contract in
-  let decode_task row =
+  let decode_task contracts row =
     let length, reversed =
       Array.fold_left (fun (cursor, reversed) chunk ->
         let messages = Stored_state.decode_history_exn (bytes chunk) in
@@ -33,9 +24,11 @@ let restore_state sequence shared tasks titles entities =
       (0, []) (Js.to_array (Js.Unsafe.get row "history")) in
     (* DEFENSE: The task record retains its expected length even if its last chunk is missing. *)
     if number row "length" <> float_of_int length then raise State_wire.Invalid_state;
-    Stored_state.decode_task_exn (bytes row) (contract row) (List.rev reversed) in
+    Stored_state.decode_task_exn (bytes row) contracts.(int_of_float (number row "contract")) (List.rev reversed) in
   try
-    let tasks = Array.to_list (Array.map decode_task (Js.to_array tasks)) in
+    let contracts = Array.map (fun contract -> Stored_state.decode_task_contract_exn (Js.to_bytestring contract))
+      (Js.to_array contracts) in
+    let tasks = Array.to_list (Array.map (decode_task contracts) (Js.to_array tasks)) in
     let sequence = Big_int_Z.big_int_of_string (Js.to_string sequence) in
     let sections = Array.map Js.to_bytestring (Js.to_array shared) in
     let titles = Model.selvedge_kernel_title_registry_restore
@@ -138,7 +131,27 @@ let with_input source apply =
   | TextJson.InputAccepted value -> apply value
   | TextJson.InputInvalid -> input_error "TypeError" "Invalid domain JSON input"
   | TextJson.InputNestingExceeded -> input_error "RangeError" Model.selvedge_input_nesting_error
-let observe world = Js.string (Json.stringify (Model.selvedge_kernel_world_json world))
+let observe world =
+  let program, task_tools = Model.selvedge_kernel_world_observation world in
+  let catalogs = Js.Unsafe.new_obj (Js.Unsafe.pure_js_expr "Map") [||] in
+  let texts = ref [] in
+  let next = ref 0 in
+  let catalog_id tools =
+    let key = Js.Unsafe.inject tools in
+    match Js.Optdef.to_option (Js.Unsafe.meth_call catalogs "get" [| key |]) with
+    | Some id -> id
+    | None ->
+        let id = Js.number_of_float (float_of_int !next) in
+        incr next;
+        texts := Js.string (Json.stringify (Model.selvedge_kernel_tool_catalog_json tools)) :: !texts;
+        ignore (Js.Unsafe.meth_call catalogs "set" [| key; Js.Unsafe.inject id |]);
+        id in
+  let references = List.map catalog_id task_tools in
+  Js.Unsafe.obj [|
+    "programText", Js.Unsafe.inject (Js.string (Json.stringify program));
+    "toolCatalogs", Js.Unsafe.inject (Js.array (Array.of_list (List.rev !texts)));
+    "taskToolCatalogs", Js.Unsafe.inject (Js.array (Array.of_list references))
+  |]
 
 let observe_patch next impact changes =
   let task_impact = impact.Publication.task_changes in

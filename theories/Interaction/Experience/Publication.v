@@ -79,6 +79,7 @@ Definition task_summary := task_summary_with_cursor true.
 Definition observe_history (facts : list ContextTypes.snapshot * bool) (event : message) :=
  let '(bindings,failed):=facts in
  (ContextUpdates.update_bindings bindings event, BoardFacts.observe_failure failed event).
+Definition tool_catalog_json tools := JArray (map tool_json tools).
 Definition history_json value id history := JArray (map (HistoryReferences.conversation_message value id) history).
 Definition task_snapshot_with_payload (include_history include_tools include_context include_history_facts : bool)
  (id : N) (value : task) (before : world) :=
@@ -93,7 +94,7 @@ Definition task_snapshot_with_payload (include_history include_tools include_con
     else fold_left observe_history history ([],false))
    else ([],if include_history_facts && negb busy then BoardFacts.latest_failure value else false) in
  JObject (fields ++
- (if include_tools then [("tools", JArray (map tool_json (contract_tools (task_contract value))))] else []) ++
+ (if include_tools then [("tools", tool_catalog_json (contract_tools (task_contract value)))] else []) ++
  [("lineage", JArray (map number (task_lineage value)));
  ("queued_messages", JArray (map content_json (task_queued value)));
  ("archive_restore", JString (Tasks.archive_restore_status_name (Tasks.archive_restore_status_of value before)));
@@ -155,7 +156,7 @@ Definition task_snapshot_fields_in_world include_history include_tools include_c
  |JObject fields=>JObject(fields++[("fork",fork_observation include_capacity id task value)] ++
     if include_capacity then [("side_children",side_children_json id value)] else [])
  |result=>result end.
-Definition task_snapshot_in_world := task_snapshot_fields_in_world true true true true true.
+Definition task_snapshot_in_world := task_snapshot_fields_in_world true false true true true.
 Definition task_publication (previous : option task) (appended : option (list message))
  (fork_affected : unit -> bool) id (current : task) (value : world) :=
  let born := match previous with None => true | Some _ => false end in
@@ -447,6 +448,9 @@ Definition commit_publication (same_task : task -> task -> bool) (before after :
        (fun _ => compaction_tasks_affected after tasks)))
  | _,_,_,_ => None
  end.
-Definition world_json (value : world) :=
- JObject (("tasks", JArray (indexed (fun id task => task_snapshot_in_world id task value) 0 (world_tasks value)))
-   :: shared_publication_fields (fun _ => true) true true value).
+Definition world_observation (value : world) :=
+ let tasks := world_tasks value in
+ (JObject (("tasks", JArray (indexed (fun id task => task_snapshot_in_world id task value) 0 tasks))
+   :: shared_publication_fields (fun _ => true) true true value),
+  map (fun task => contract_tools (task_contract task)) tasks).
+Definition world_json (value : world) := fst (world_observation value).

@@ -7,7 +7,7 @@ export const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const buildDirectory = path.join(root, '.build');
 export const targets = {
   schema: { module: 'Adapters.ModelSchema', model: 'SchemaModel', entry: ['call'], global: '__selvedgeSchema', exported: 'call' },
-  kernel: { module: 'Kernel.Packet', model: 'KernelModel', entry: ['initial', 'journal_publication', 'world_json',
+  kernel: { module: 'Kernel.Packet', model: 'KernelModel', entry: ['initial', 'journal_publication', 'world_observation', 'tool_catalog_json',
     'task_registry_restore', 'project_registry_restore', 'card_registry_restore', 'workflow_registry_restore',
     'task_fork_affected',
     'title_registry_restore',

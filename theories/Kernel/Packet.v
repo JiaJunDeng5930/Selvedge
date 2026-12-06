@@ -35,6 +35,8 @@ Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.
  fold_left (fun titles '(id, title) => IndexedRegistry.Slots.add (IndexedRegistry.key id) title titles)
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
 Definition world_json := Publication.world_json.
+Definition world_observation := Publication.world_observation.
+Definition tool_catalog_json := Publication.tool_catalog_json.
 Definition card_publication_at := Publication.card_publication_at.
 Definition workflow_instance_at := Publication.workflow_instance_at.
 Definition project_publication_at := Publication.project_publication_at.

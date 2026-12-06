@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Service } from '../host/service.mjs';
+import { startServer } from '../host/server.mjs';
 import { Journal } from '../host/journal.mjs';
 import { defaultConfig, validateConfig } from '../host/config.mjs';
 import { home, responsesServer, taskIdle } from './support.mjs';
@@ -235,4 +237,42 @@ test('a failed history append preserves the committed conversation and permits a
   const { messages } = await command({ op: 'read', task_id });
   assert.deepEqual(messages.slice(0, committed.length), committed);
   assert.equal(messages.filter(item => item.role === 'user' && JSON.stringify(item).includes(message)).length, 1);
+});
+
+test('reopening preserves the different tool catalogs frozen into individual tasks', async t => {
+  const directory = await home(t);
+  const fixture = fileURLToPath(new URL('./fixtures/discovery-tools.mjs', import.meta.url));
+  const config = validateConfig({ ...defaultConfig, chatgpt: false, port: 0,
+    profiles: { fixture: { provider: 'echo', model: 'fixture' } } });
+  const options = { home: directory, cwd: directory, config };
+  const name = 'mcp__fixture__deliver';
+  let running = await startServer({ ...options, config: validateConfig({ ...config,
+    mcp: { fixture: { command: process.execPath, args: [fixture, 'mcp', path.join(directory, 'mcp.log')] } },
+  }) });
+  t.after(() => running.close());
+  const request = async (route, options = {}) => {
+    const response = await fetch(`${running.address}${route}`, { ...options,
+      headers: { authorization: `Bearer ${running.token}`, 'content-type': 'application/json' } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const create = async () => {
+    const { ok, result } = await request('/api/commands', { method: 'POST',
+      body: JSON.stringify({ op: 'create_idle', profile: 'fixture' }) });
+    assert.equal(ok, true);
+    return result.task_id;
+  };
+  const first = await create();
+  const peer = await create();
+  await running.close();
+
+  running = await startServer(options);
+  const later = await create();
+  await running.close();
+
+  running = await startServer(options);
+  const frozenTool = async id => (await request(`/api/browser/state?history=${id}`)).tools.find(tool => tool.name === name);
+  assert.equal((await frozenTool(first))?.description, 'Send a foxtrot delivery receipt.');
+  assert.equal((await frozenTool(peer))?.description, 'Send a foxtrot delivery receipt.');
+  assert.equal(await frozenTool(later), undefined);
 });

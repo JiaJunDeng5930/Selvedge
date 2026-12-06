@@ -66,6 +66,8 @@ function readState(database) {
   const record = database.prepare('SELECT namespace, schema, sequence FROM state WHERE id = 1').get();
   // DEFENSE: An externally edited database cannot supply missing or invalid service identity.
   if (!record || !/^[0-9a-f]{32}$/.test(record.namespace)) throw new Error('Invalid Selvedge state metadata');
+  const contracts = [];
+  const contractIds = new Map();
   const tasks = database.prepare(`
     SELECT tasks.id, tasks.data, tasks.history_length, task_contracts.data AS contract
     FROM tasks LEFT JOIN task_contracts USING (id) ORDER BY tasks.id
@@ -74,7 +76,14 @@ function readState(database) {
     if (row.id !== index) throw new Error('Invalid Selvedge stored task identities');
     // DEFENSE: External edits can remove the frozen contract from an otherwise intact task.
     if (row.contract === null) throw new Error('Invalid Selvedge stored task contract');
-    return { data: Buffer.from(row.data).toString('latin1'), contract: Buffer.from(row.contract).toString('latin1'),
+    const frozen = Buffer.from(row.contract).toString('latin1');
+    let contract = contractIds.get(frozen);
+    if (contract === undefined) {
+      contract = contracts.length;
+      contractIds.set(frozen, contract);
+      contracts.push(frozen);
+    }
+    return { data: Buffer.from(row.data).toString('latin1'), contract,
       length: integer(row.history_length, 'history length'), history: [] };
   });
   for (const row of database.prepare('SELECT task_id, start, data FROM task_history ORDER BY task_id, start').all()) {
@@ -101,7 +110,7 @@ function readState(database) {
     records.push(Buffer.from(data).toString('latin1'));
   }
   return { namespace: record.namespace, schema: record.schema, sequence: integer(record.sequence, 'state sequence'),
-    shared, tasks, titles, entities };
+    shared, tasks, titles, entities, contracts };
 }
 
 function closeJournalDatabase(database) {
