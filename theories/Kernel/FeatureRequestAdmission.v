@@ -111,19 +111,21 @@ Definition account_prefix (key : string) := match split_slash key "" with
 Definition capable_profile (selected : profile) := negb (String.eqb (profile_provider selected) "echo").
 Definition explicit_title_profile key configured :=
  find (fun selected => String.eqb key (profile_key selected) && ordinary_profile selected) configured.
-Definition selected_title_profile (current : task) (before : world) :=
- let configured := environment_profiles (world_environment before) in
- match F.title_agent_profile (F.feature_title_settings (world_features before)) with
+Definition title_profile_for (current : profile) (agent : option string) (configured : list profile) :=
+ match agent with
  | Some key => explicit_title_profile key configured
  | None =>
-   let profile := task_current_profile current in
-   let fallback := find (fun selected => String.eqb (profile_key profile) (profile_key selected) && capable_profile selected) configured in
-   let prefix := account_prefix (profile_key profile) in
-   match find (fun selected => String.eqb (profile_provider profile) "chatgpt" &&
+   let fallback := find (fun selected => String.eqb (profile_key current) (profile_key selected) && capable_profile selected) configured in
+   let prefix := account_prefix (profile_key current) in
+   match find (fun selected => String.eqb (profile_provider current) "chatgpt" &&
      negb (String.eqb prefix "") && String.prefix prefix (profile_key selected) &&
      String.eqb (profile_provider selected) "chatgpt" && String.eqb (profile_model selected) "gpt-5.6-luna" &&
      ordinary_profile selected) configured with
    | Some selected => Some selected | None => fallback end end.
+Definition selected_title_profile (current : task) (before : world) :=
+ title_profile_for (task_current_profile current)
+  (F.title_agent_profile (F.feature_title_settings (world_features before)))
+  (environment_profiles (world_environment before)).
 Definition title_accepts (current : task) := negb (task_archived current).
 Definition title_prompt (current : task) (before : world) :=
  Titles.prompt_with (F.title_agent_instructions (F.feature_title_settings (world_features before)))

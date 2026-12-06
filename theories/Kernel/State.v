@@ -39,8 +39,6 @@ Definition side_tasks (value : world) :=
  TaskRegistry.selected_entries (TaskRegistry.side_conversations (world_task_registry value)).
 Definition plugin_tasks (value : world) :=
  TaskRegistry.selected_entries (TaskRegistry.notification_recipients (world_task_registry value)).
-Definition title_tasks (value : world) :=
- TaskRegistry.selected_entries (TaskRegistry.title_requests (world_task_registry value)).
 Definition with_sequence (replacement : N) (value : world) :=
  set world_sequence (fun _ => replacement) value.
 Definition with_task_registry (replacement : TaskRegistry.t) (value : world) :=

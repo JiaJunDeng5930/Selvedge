@@ -69,7 +69,8 @@ Theorem explicit_title_profile_uses_only_saved_key : forall task before key sele
  profile_key selected = key /\ FeatureRequestAdmission.ordinary_profile selected = true.
 Proof.
  intros task before key selected Config Chosen.
- unfold FeatureRequestAdmission.selected_title_profile, FeatureRequestAdmission.explicit_title_profile in Chosen.
+ unfold FeatureRequestAdmission.selected_title_profile, FeatureRequestAdmission.title_profile_for,
+   FeatureRequestAdmission.explicit_title_profile in Chosen.
  rewrite Config in Chosen.
  remember (environment_profiles (world_environment before)) as configured eqn:Configured.
  clear Configured.
@@ -86,7 +87,8 @@ Lemma a_selected_title_profile_belongs_to_the_available_catalog task before sele
  FeatureRequestAdmission.selected_title_profile task before = Some selected ->
  TitleCommit.title_profiles_available before = true.
 Proof.
- unfold FeatureRequestAdmission.selected_title_profile, TitleCommit.title_profiles_available.
+ unfold FeatureRequestAdmission.selected_title_profile, FeatureRequestAdmission.title_profile_for,
+   TitleCommit.title_profiles_available.
  remember (environment_profiles (world_environment before)) as profiles.
  intros Chosen.
  destruct (F.title_agent_profile (F.feature_title_settings (world_features before))).
@@ -104,11 +106,13 @@ Proof.
 Qed.
 
 Theorem title_scope_preserves_the_first_resolvable_request before :
- TitleCommit.resolve before = TitleCommit.resolve_waiting before.
+ TitleCommit.resolve before = TitleCommit.resolve_waiting before
+   (TaskRegistry.title_requests (world_task_registry before)).
 Proof.
  unfold TitleCommit.resolve.
  destruct (TitleCommit.title_profiles_available before) eqn:Available; [reflexivity|].
- destruct (TitleCommit.resolve_waiting before) as [plan|]; [|reflexivity].
+ change (None = TitleCommit.resolve_waiting before (TaskRegistry.title_requests (world_task_registry before))).
+ destruct (TitleCommit.resolve_waiting before _) as [plan|]; [|reflexivity].
  pose proof (a_selected_title_profile_belongs_to_the_available_catalog _ _ _
    (FeatureRequestAdmission.title_chosen plan)) as Found. congruence.
 Qed.

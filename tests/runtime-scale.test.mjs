@@ -270,6 +270,10 @@ test('reading and searching a Work stays responsive as other Works accumulate ta
   const { children: [child] } = await command({ op: 'fork', task_id: root, child_count: 1,
     messages: [query] });
   await taskIdle(fixture.running.service, child);
+  const { workflow_id } = await command({ op: 'create_workflow', name: 'Review retained evidence',
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'complete', source: 'start', target: 'finish' }],
+  });
 
   async function sample(earlier, size) {
     for (let first = earlier; first < size; first += 16) {
@@ -285,6 +289,7 @@ test('reading and searching a Work stays responsive as other Works accumulate ta
     }
     const searchTimes = [];
     const readTimes = [];
+    const archiveTimes = [];
     for (let repetition = 0; repetition < 24; repetition++) {
       const searchStart = performance.now();
       const results = await command({ op: 'search_history', work_id, query, limit: 1, include_titles: true });
@@ -295,9 +300,12 @@ test('reading and searching a Work stays responsive as other Works accumulate ta
       const work = await command({ op: 'read_work', work_id });
       readTimes.push(performance.now() - readStart);
       assert.deepEqual(work.task_ids, [root, child]);
+      const archiveStart = performance.now();
+      await command({ op: 'set_workflow_archived', workflow_id, archived: repetition % 2 === 1 });
+      archiveTimes.push(performance.now() - archiveStart);
     }
     const p90 = times => times.slice(4).sort((a, b) => a - b)[17];
-    return { search: p90(searchTimes), read: p90(readTimes) };
+    return { search: p90(searchTimes), read: p90(readTimes), archive: p90(archiveTimes) };
   }
 
   const small = await sample(0, 16);
@@ -306,6 +314,10 @@ test('reading and searching a Work stays responsive as other Works accumulate ta
     `Search P90 went from ${small.search.toFixed(1)} ms to ${large.search.toFixed(1)} ms`);
   assert.ok(large.read < small.read + 6,
     `Work read P90 went from ${small.read.toFixed(1)} ms to ${large.read.toFixed(1)} ms`);
+  assert.ok(large.archive < small.archive + 6,
+    `Workflow archive P90 went from ${small.archive.toFixed(1)} ms to ${large.archive.toFixed(1)} ms`);
+  const { definitions } = await command({ op: 'list_workflows' });
+  assert.equal(definitions.find(workflow => workflow.workflow_id === workflow_id).archived, true);
 });
 
 test('listing projects does not scan unrelated conversations and deleted projects', { timeout: 180000 }, async t => {
