@@ -327,16 +327,18 @@ export async function build(options = {}) {
       const jsonIo = (await readInput('runtime/json_io.ml')).toString('utf8');
       const persistence = name === 'kernel' ? {
         source: (await readInput('runtime/state_wire.ml')).toString('utf8'),
+        conversion: (await readInput('runtime/convert_state_wire.ml')).toString('utf8'),
         generator: digest(await readInput(persistenceGenerator)),
         domain: next[persistenceModule],
       } : null;
       const key = digest(JSON.stringify([extractionIdentity, next[filename], next['theories/Foundation/TextJson.v'], runtime, jsonIo, preparedExtraction, persistence]));
       const output = `.build/${name}-model.mjs`;
-      const actual = [await fingerprint(output)];
+      const conversionOutput = '.build/state-conversion.mjs';
+      const actual = await Promise.all((persistence ? [output, conversionOutput] : [output]).map(fingerprint));
       const expected = state[`target:${name}:artifacts`];
       // DEFENSE: Build-directory cleanup or external compilation can remove or replace a cached bundle.
       if (state[`target:${name}`] === key && actual.every(value => value !== null)
-          && expected?.every((value, index) => value === actual[index])) {
+          && expected?.length === actual.length && expected.every((value, index) => value === actual[index])) {
         if (['host','browser','interaction'].includes(name)) {
           publications.set(`host/public/generated/${name}-model.mjs`, await readFile(path.join(root, output), 'utf8'));
         }
@@ -406,8 +408,26 @@ export async function build(options = {}) {
       if (['host','browser','interaction'].includes(name)) {
         publications.set(`host/public/generated/${name}-model.mjs`, bundle);
       }
+      const artifacts = [digest(bundle)];
+      if (persistence) {
+        const conversionEntry = `${directory}/convert_state_wire.ml`;
+        const conversionBytecode = `${directory}/state-conversion.bc`;
+        const conversionRuntime = path.join(publicationDirectory, 'state-conversion.js');
+        await writeChanged(conversionEntry, persistence.conversion);
+        await run('ocamlfind', [...ocaml, '-c', conversionEntry]);
+        const modules = [...ordered.slice(0, -1), conversionEntry].map(source => source.replace(/\.ml$/, '.cmo'));
+        await run('ocamlfind', [...ocaml, '-linkpkg', '-o', conversionBytecode, ...modules]);
+        await run('js_of_ocaml', ['--target-env', 'browser', '-o', conversionRuntime,
+          `${stubsDirectory}/biginteger.js`, `${stubsDirectory}/runtime.js`, conversionBytecode]);
+        const conversionBundle = `${await readFile(conversionRuntime, 'utf8')}
+`
+          + 'const conversion = globalThis.__selvedgeStateConversion;\ndelete globalThis.__selvedgeStateConversion;\n'
+          + 'export const { workDefinitions, workflowDefinitions, workOwners } = conversion;\n';
+        publications.set(conversionOutput, conversionBundle);
+        artifacts.push(digest(conversionBundle));
+      }
       next[`target:${name}`] = key;
-      next[`target:${name}:artifacts`] = [digest(bundle)];
+      next[`target:${name}:artifacts`] = artifacts;
       console.log(`extracted ${name}`);
     })), 'Executable extraction failed');
     // No executable asset is published until every selected target and captured input has passed.

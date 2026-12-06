@@ -18,7 +18,15 @@ function rejected(error, outcome) {
   return error;
 }
 
-export const stateSchemaVersion = 6;
+export const stateSchemaVersion = 7;
+
+export const stateEntitiesSchema = `
+  CREATE TABLE state_entities (
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 5),
+    id INTEGER NOT NULL CHECK (id >= 0), data BLOB NOT NULL,
+    PRIMARY KEY (kind, id)
+  ) STRICT, WITHOUT ROWID;
+`;
 
 const schema = `
   CREATE TABLE state (
@@ -28,11 +36,7 @@ const schema = `
   CREATE TABLE state_sections (
     id INTEGER PRIMARY KEY CHECK (id >= 0), data BLOB NOT NULL
   ) STRICT;
-  CREATE TABLE state_entities (
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2),
-    id INTEGER NOT NULL CHECK (id >= 0), data BLOB NOT NULL,
-    PRIMARY KEY (kind, id)
-  ) STRICT, WITHOUT ROWID;
+  ${stateEntitiesSchema}
   CREATE TABLE tasks (
     id INTEGER PRIMARY KEY CHECK (id >= 0), created_at INTEGER NOT NULL, data BLOB NOT NULL,
     history_length INTEGER NOT NULL CHECK (history_length >= 0)
@@ -59,7 +63,7 @@ function writeStateSections(database, sections) {
   for (const { id, data } of sections) statement.run(id, Buffer.from(data, 'latin1'));
 }
 
-function readState(database) {
+export function readState(database) {
   // DEFENSE: The database can contain an earlier input journal or a newer schema.
   const version = database.prepare('PRAGMA user_version').get().user_version;
   if (version !== stateSchemaVersion) throw new Error(`Unsupported Selvedge SQLite state schema version ${version}`);
@@ -102,12 +106,15 @@ function readState(database) {
     if (tasks[id] === undefined) throw new Error('Invalid Selvedge stored title owner');
     return { id, data: Buffer.from(data).toString('latin1') };
   });
-  const entities = [[], [], []];
+  const entities = [[], [], [], [], [], []];
   for (const { kind, id, data } of database.prepare('SELECT kind, id, data FROM state_entities ORDER BY kind, id').all()) {
     const records = entities[kind];
     // DEFENSE: Missing rows must not reassign stable identities during restoration.
-    if (records === undefined || id !== records.length) throw new Error('Invalid Selvedge stored entity registry');
-    records.push(Buffer.from(data).toString('latin1'));
+    if (records === undefined || (kind === 5 ? tasks[id] === undefined : id !== records.length)) {
+      throw new Error('Invalid Selvedge stored entity registry');
+    }
+    const bytes = Buffer.from(data).toString('latin1');
+    records.push(kind === 5 ? { id, data: bytes } : bytes);
   }
   return { namespace: record.namespace, schema: record.schema, sequence: integer(record.sequence, 'state sequence'),
     shared, tasks, titles, entities, contracts };

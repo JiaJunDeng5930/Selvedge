@@ -4,13 +4,15 @@ From Selvedge.Foundation Require IndexedRegistry.
 From Selvedge.Foundation Require Import Json Utf8.
 From Selvedge.Kernel Require Import Numbers Domain State Tasks.
 From Selvedge.Features Require Import Domain State WorkUIPatch.
+From Selvedge.Features Require WorkOwnership.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
 Definition valid_name (name:string) := ArgumentDeclaration.check
  Selvedge.Features.Domain.work_name_declaration (JString name).
-Definition lookup (id:N) (value:world) := registry_at id (Selvedge.Features.Domain.feature_works (world_features value)).
+Definition work_registry value := Selvedge.Features.Domain.feature_works (world_features value).
+Definition lookup (id:N) (value:world) := IndexedRegistry.lookup id (work_registry value).
 Definition plain_json (id:N) (value:Selvedge.Features.Domain.work) := JObject [("work_id",number id);("name",JString (Selvedge.Features.Domain.work_name value))].
 Definition ui_json (id:N) (value:Selvedge.Features.Domain.work) := JObject [("work_id",number id);("source",JString (Selvedge.Features.Domain.work_ui_source value));("revision",number (Selvedge.Features.Domain.work_ui_revision value))].
 Definition task_owner (id:N) (value:world) := match find_task id value with Some task=>Selvedge.Features.Domain.owner_id id (task_lineage task) (world_features value) | None=>None end.
@@ -43,7 +45,7 @@ Definition observe (id:N) (work:Selvedge.Features.Domain.work) (value:world) := 
  ("ui_source",JString (Selvedge.Features.Domain.work_ui_source work));("ui_revision",number (Selvedge.Features.Domain.work_ui_revision work));
  ("archived",JBool (Selvedge.Features.Domain.work_archived work));
  ("task_ids",JArray (task_ids id value));("graph_ids",JArray (graph_ids id value))].
-Definition list_works (value:world) := JArray (indexed (fun id work=>observe id work value) 0 (Selvedge.Features.Domain.feature_works (world_features value))).
+Definition list_works (value:world) := JArray (indexed (fun id work=>observe id work value) 0 (IndexedRegistry.contents (work_registry value))).
 Definition read (id:N) (value:world) := match lookup id value with Some work=>Selvedge.Kernel.State.success (observe id work value) | None=>Selvedge.Kernel.State.failure "work_not_found" "The Work does not exist." end.
 Definition creation_name (id : N)
  (chosen : option (ArgumentDeclaration.denote Selvedge.Features.Domain.work_creation_name_declaration)) :=
@@ -52,16 +54,17 @@ Definition creation_name (id : N)
  | None | Some (inl _) => String.append "Work #" (Selvedge.Features.Domain.decimal_text id)
  | Some (inr (inr impossible)) => match impossible with end end.
 Definition create (chosen : option (ArgumentDeclaration.denote Selvedge.Features.Domain.work_creation_name_declaration)) (value:world) :=
- let features:=world_features value in let id:=N.of_nat (List.length (Selvedge.Features.Domain.feature_works features)) in
+ let features := world_features value in let id := IndexedRegistry.next (work_registry value) in
  let name:=creation_name id chosen in
  if N.ltb id 4294967295 then
- let next:=Selvedge.Features.Domain.feature_works features++[Selvedge.Features.Domain.Work name "" 0 false] in
- Selvedge.Kernel.State.accept (plain_json id (Selvedge.Features.Domain.Work name "" 0 false)) (with_features (Selvedge.Features.State.with_works next features) value) []
+ let work := Selvedge.Features.Domain.Work name "" 0 false in
+ let next := IndexedRegistry.append work (work_registry value) in
+ Selvedge.Kernel.State.accept (plain_json id work) (with_features (Selvedge.Features.State.with_works next features) value) []
  else Selvedge.Kernel.State.reject "capacity" "No more Work identifiers are available." value.
 Definition rename (id:N) (name:ArgumentDeclaration.denote Selvedge.Features.Domain.work_name_declaration) (value:world) := match lookup id value with
  | None=>Selvedge.Kernel.State.reject "not_found" "Work does not exist." value
  | Some previous=>let work:=Selvedge.Features.Domain.Work (proj1_sig name) (Selvedge.Features.Domain.work_ui_source previous) (Selvedge.Features.Domain.work_ui_revision previous) (Selvedge.Features.Domain.work_archived previous) in
- Selvedge.Kernel.State.accept JNull (with_features (Selvedge.Features.State.with_works (replace id work (Selvedge.Features.Domain.feature_works (world_features value))) (world_features value)) value) [] end.
+ Selvedge.Kernel.State.accept JNull (with_features (Selvedge.Features.State.with_works (IndexedRegistry.put id work (work_registry value)) (world_features value)) value) [] end.
 Definition set_archived (id:N) (archived:bool) (value:world) :=
  match lookup id value with
  |None=>Selvedge.Kernel.State.reject "work_not_found" "The Work does not exist." value
@@ -70,7 +73,7 @@ Definition set_archived (id:N) (archived:bool) (value:world) :=
    let current:=set Selvedge.Features.Domain.work_archived (fun _=>archived) previous in
    Selvedge.Kernel.State.accept JNull
      (with_features (Selvedge.Features.State.with_works
-       (replace id current (Selvedge.Features.Domain.feature_works features)) features) value) []
+       (IndexedRegistry.put id current (work_registry value)) features) value) []
  end.
 Definition read_ui (caller:option N) (value:world) := match caller with
  | None=>Selvedge.Kernel.State.failure "task_call_required" "Read the shared UI through a Task tool call."
@@ -84,7 +87,7 @@ Definition patch_work (id:N) (patch:string) (expected:N) (value:world) := match 
  match WorkUIPatch.apply (Selvedge.Features.Domain.work_ui_source previous) patch with
  | WorkUIPatch.Fail reason=>Selvedge.Kernel.State.reject "invalid_patch" reason value
  | WorkUIPatch.Done source=>let work:=Selvedge.Features.Domain.Work (Selvedge.Features.Domain.work_name previous) source (N.succ expected) (Selvedge.Features.Domain.work_archived previous) in
- Selvedge.Kernel.State.accept (ui_json id work) (with_features (Selvedge.Features.State.with_works (replace id work (Selvedge.Features.Domain.feature_works (world_features value))) (world_features value)) value) [] end
+ Selvedge.Kernel.State.accept (ui_json id work) (with_features (Selvedge.Features.State.with_works (IndexedRegistry.put id work (work_registry value)) (world_features value)) value) [] end
  else Selvedge.Kernel.State.reject "revision_conflict" "The Work UI changed. Read its current source and revision before applying another patch." value
  else Selvedge.Kernel.State.reject "capacity" "No more Work UI revisions are available." value end.
 Definition apply_ui_patch (caller:option N) (patch:string) (expected:N) (value:world) := match caller with
@@ -123,7 +126,8 @@ Definition own_birth {origin before : world} (owner : owner_scope origin)
  (_works : Selvedge.Features.Domain.feature_works (world_features value) =
    Selvedge.Features.Domain.feature_works (world_features origin)) :=
  with_features (Selvedge.Features.State.with_task_owners
-   ((TaskBirth.birth_id birth,owner_identity owner)::Selvedge.Features.Domain.feature_task_owners (world_features value))
+   (WorkOwnership.assign (TaskBirth.birth_id birth) (owner_identity owner)
+     (Selvedge.Features.Domain.feature_task_owners (world_features value)))
    (world_features value)) value.
 From Selvedge.Generated Require Import Commands.
 Definition handle_list_works (payload:Selvedge.Generated.Commands.list_works_payload) (caller:option N) (value:world) :json :=

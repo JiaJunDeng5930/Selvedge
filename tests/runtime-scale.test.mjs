@@ -367,6 +367,67 @@ test('listing projects does not scan unrelated conversations and deleted project
   const snapshot = await request('/api/browser/state');
   const ready = performance.now() - reopening;
   assert.deepEqual(facts(snapshot.program.projects), expected);
-  assert.ok(ready < 14000, `Reopening the populated workspace and reading its outline took ${ready.toFixed(0)} ms`);
+  assert.ok(ready < 7000, `Reopening the populated workspace and reading its outline took ${ready.toFixed(0)} ms`);
   assert.deepEqual(facts(await command({ op: 'list_projects' })), expected);
+});
+
+test('editing one Work and Workflow stays responsive as unrelated definitions accumulate', { timeout: 180000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers: { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  const createWork = name => command({ op: 'create_work', name });
+  const define = name => command({ op: 'create_workflow', name,
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'complete', source: 'start', target: 'finish' }],
+  });
+  const { work_id } = await createWork('Selected Work');
+  const { workflow_id } = await define('Selected Workflow');
+  const { workflow_id: neighbor } = await define('Independent Workflow');
+
+  async function measure() {
+    const rename = [];
+    const archive = [];
+    for (let sample = 0; sample < 24; sample++) {
+      const name = `Selected Work ${sample % 2}`;
+      const started = performance.now();
+      await command({ op: 'rename_work', work_id, name });
+      rename.push(performance.now() - started);
+      const archiving = performance.now();
+      await command({ op: 'set_workflow_archived', workflow_id, archived: sample % 2 === 1 });
+      archive.push(performance.now() - archiving);
+    }
+    const percentile = values => values.slice(4).sort((left, right) => left - right)[17];
+    return { rename: percentile(rename), archive: percentile(archive) };
+  }
+
+  const small = await measure();
+  for (let index = 0; index < 4096; index++) {
+    await define(`Retained workflow ${index}`);
+    if (index < 1024) await createWork(`Retained work ${index}`);
+  }
+  const large = await measure();
+  assert.ok(large.rename < small.rename + 8,
+    `Work rename P90 went from ${small.rename.toFixed(1)} ms to ${large.rename.toFixed(1)} ms`);
+  assert.ok(large.archive < small.archive + 8,
+    `Workflow archive P90 went from ${small.archive.toFixed(1)} ms to ${large.archive.toFixed(1)} ms`);
+
+  await fixture.restart();
+  const work = await command({ op: 'read_work', work_id });
+  assert.equal(work.name, 'Selected Work 1');
+  const response = await fetch(`${fixture.running.address}/api/browser/state`, {
+    headers: { authorization: `Bearer ${fixture.running.token}`, 'x-selvedge-browser-outline': 'true' },
+  });
+  assert.equal(response.status, 200);
+  const { program } = await response.json();
+  assert.equal(program.workflows.find(value => value.workflow_id === workflow_id).archived, true);
+  assert.equal(program.workflows.find(value => value.workflow_id === neighbor).archived, false);
 });

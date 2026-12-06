@@ -180,6 +180,36 @@ let schema_text = function
   | Variant (_, cases) -> "variant " ^ String.concat "," (List.map (fun (name, items) -> name ^ shape_text (Tuple items)) cases)
   | Adapter (version, shape) -> "adapter " ^ version ^ " " ^ shape_text shape
 
+let persisted_manifest roots nodes =
+  let indices = Hashtbl.create 128 and pending = Queue.create () in
+  let rec reference = function
+    | Primitive _ as value -> value
+    | List item -> List (reference item)
+    | Option item -> Option (reference item)
+    | Tuple items -> Tuple (List.map reference items)
+    | Ref old ->
+        match Hashtbl.find_opt indices old with
+        | Some id -> Ref id
+        | None ->
+            let id = Hashtbl.length indices in
+            Hashtbl.add indices old id;
+            Queue.add (id, old) pending;
+            Ref id
+  in
+  let shape = function
+    | Record (owner, fields) -> Record (owner, List.map (fun (name, item) -> name, reference item) fields)
+    | Variant (owner, cases) -> Variant (owner, List.map (fun (name, items) -> name, List.map reference items) cases)
+    | Adapter (version, wire) -> Adapter (version, reference wire)
+  in
+  let roots = List.map (fun (name, item) -> name ^ " " ^ shape_text (reference item)) roots in
+  let definitions = ref [] in
+  while not (Queue.is_empty pending) do
+    let id, previous = Queue.take pending in
+    let definition = string_of_int id ^ " " ^ schema_text (shape nodes.(previous)) in
+    definitions := definition :: !definitions
+  done;
+  roots @ List.rev !definitions
+
 let write_file filename write =
   let output = open_out filename in
   Fun.protect ~finally:(fun () -> close_out output) (fun () -> write output)
@@ -224,7 +254,10 @@ let () =
   let entities = [
     "project", dense_row (List.assoc "rows" project_fields);
     "card", dense_row (List.assoc "board_card_registry" board_fields);
-    "workflow", dense_row (List.assoc "rows" workflow_fields)
+    "workflow", dense_row (List.assoc "rows" workflow_fields);
+    "work", dense_row (List.assoc "feature_works" feature_fields);
+    "workflow_definition", dense_row (List.assoc "feature_workflows" feature_fields);
+    "work_owner", Primitive "big_int"
   ] in
   let title = match Array.to_list (Array.mapi (fun index node -> match node with
     | Variant (_, cases) when List.mem_assoc "TitlePending" cases -> Some (Ref index)
@@ -232,7 +265,7 @@ let () =
     | [title] -> title
     | _ -> fail "kernel state must contain one title state declaration" in
   let shared_features = List.filter (fun (name, _) ->
-    not (List.mem name ["feature_titles"; "feature_instances"; "feature_board"])) feature_fields in
+    not (List.mem name ["feature_titles"; "feature_instances"; "feature_board"; "feature_works"; "feature_workflows"; "feature_task_owners"])) feature_fields in
   let board_metadata = List.remove_assoc "board_card_registry" board_fields in
   let feature_prefix = qualified owner "world_features" ^ "." in
   let board_prefix = feature_prefix ^ qualified feature_owner "feature_board" ^ "." in
@@ -242,15 +275,12 @@ let () =
     @ List.map (fun (name, shape) -> feature_prefix ^ qualified feature_owner name, shape) shared_features
     @ List.map (fun (name, shape) -> board_prefix ^ qualified board_owner name, shape) board_metadata in
   write_file (Filename.concat directory "state-shape.txt") (fun output ->
-    (* Resource absence now records a completed unmanaged selection. Older records
-       may have used the same bytes for selection deferred to execution. *)
-    Printf.fprintf output "selvedge-state-wire-5 %s\n" (shape_text root);
-    Printf.fprintf output "task metadata %s\ntask contract %s\ntask history %s\n"
-      (schema_text (Record (task_owner, metadata))) (shape_text contract) (shape_text history);
-    Printf.fprintf output "task title %s\n" (shape_text title);
-    List.iter (fun (name, shape) -> Printf.fprintf output "section %s %s\n" name (shape_text shape)) sections;
-    List.iter (fun (name, shape) -> Printf.fprintf output "entity %s %s\n" name (shape_text shape)) entities;
-    Array.iteri (fun index node -> Printf.fprintf output "%d %s\n" index (schema_text node)) nodes);
+    let roots = List.map (fun (name, shape) -> "task metadata " ^ name, shape) metadata
+      @ ["task contract", contract; "task history", history; "task title", title]
+      @ List.map (fun (name, shape) -> "section " ^ name, shape) sections
+      @ List.map (fun (name, shape) -> "entity " ^ name, shape) entities in
+    Printf.fprintf output "selvedge-state-wire-6\n";
+    List.iter (Printf.fprintf output "%s\n") (persisted_manifest roots nodes));
   write_file (Filename.concat directory "stored_state.ml") (fun output ->
     Printf.fprintf output "(* Generated from the extracted kernel world. *)\nmodule Wire = State_wire\n";
     let emit direction arguments body = Array.iteri (fun index node ->
@@ -275,8 +305,8 @@ let () =
       (codec_name "write" title) (codec_name "read" title);
     List.iter (fun (name, shape) ->
       Printf.fprintf output
-        "let encode_%s = encode %s\nlet decode_%s_exn = decode_exn %s\n"
-        name (codec_name "write" shape) name (codec_name "read" shape)) entities;
+        "let encode_%s = encode %s\nlet read_%s = %s\nlet decode_%s_exn = decode_exn read_%s\n"
+        name (codec_name "write" shape) name (codec_name "read" shape) name name) entities;
     let items = variables (List.map snd metadata) in
     let assignments = List.map2 (fun (field, _) (name, _) -> qualified task_owner field ^ " = " ^ name)
       metadata items in
@@ -290,7 +320,7 @@ let () =
         "  (match before with Some previous when %s previous.%s value.%s -> ()\n   | _ -> updates := (%d, encode %s value.%s) :: !updates);\n"
         (comparison shape) name name id (codec_name "write" shape) name) sections;
     Printf.fprintf output "  List.rev !updates\n";
-    Printf.fprintf output "let restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows =\n";
+    Printf.fprintf output "let restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows ~work_definitions ~workflow_definitions ~work_owners =\n";
     Printf.fprintf output "  (* DEFENSE: A truncated or additional section cannot reconstruct this world. *)\n";
     Printf.fprintf output "  if Array.length sections <> %d then raise Wire.Invalid_state;\n" (List.length sections);
     List.iteri (fun id (_, shape) -> Printf.fprintf output "  let value%d = decode_exn %s sections.(%d) in\n"
@@ -303,6 +333,9 @@ let () =
     let feature_assignments = (qualified feature_owner "feature_titles" ^ " = titles") ::
       (qualified feature_owner "feature_board" ^ " = " ^ board) ::
       (qualified feature_owner "feature_instances" ^ " = workflows") ::
+      (qualified feature_owner "feature_works" ^ " = work_definitions") ::
+      (qualified feature_owner "feature_workflows" ^ " = workflow_definitions") ::
+      (qualified feature_owner "feature_task_owners" ^ " = work_owners") ::
       assignments_for feature_owner (List.length shared) shared_features in
     let features = "{ " ^ String.concat "; " feature_assignments ^ " }" in
     let assignments = (qualified owner "world_task_registry" ^ " = tasks") ::

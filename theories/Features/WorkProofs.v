@@ -1,10 +1,10 @@
 From Selvedge.Kernel Require TaskBirth.
-From Selvedge.Foundation Require Import RegistryProofs.
-From Selvedge.Foundation Require IndexedRegistry.
+From Selvedge.Foundation Require IndexedRegistry IndexedRegistryProofs.
 From Stdlib Require Import String List NArith Lia.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import State Codec Numbers LifecycleProofs.
 From Selvedge.Features Require Import Domain State Work WorkUIPatch.
+From Selvedge.Features Require WorkOwnership.
 Import ListNotations.
 Module F:=Selvedge.Features.Domain.
 Module K:=Selvedge.Kernel.State.
@@ -24,7 +24,7 @@ Proof.
 Qed.
 
 Theorem admitted_creation_stores_the_new_work : forall value chosen name,
- let id := N.of_nat (List.length (F.feature_works (world_features value))) in
+ let id := IndexedRegistry.next (Work.work_registry value) in
  name = Work.creation_name id chosen ->
  N.ltb id 4294967295 = true ->
  let updated := Work.create chosen value in
@@ -36,7 +36,7 @@ Proof.
  intros value chosen name id Name Available; subst name.
  cbv zeta; unfold Work.create; cbv beta zeta; fold id; rewrite Available.
  cbn [decision_world decision_effects]; split.
- - unfold Work.lookup; cbn; apply Selvedge.Foundation.RegistryProofs.registry_lookup_at_appended_index.
+ - unfold Work.lookup; cbn; apply IndexedRegistryProofs.lookup_append_new.
  - repeat split; reflexivity.
 Qed.
 
@@ -50,7 +50,8 @@ Theorem rename_preserves_shared_ui_and_ownership : forall value id previous name
 Proof.
  intros value id previous name Found; cbv zeta.
  unfold Work.rename; rewrite Found; cbn [decision_world]; split.
- - unfold Work.lookup in *; cbn; now apply registry_replace_selected with previous.
+ - unfold Work.lookup in *. cbn. apply IndexedRegistryProofs.lookup_put_present.
+   apply (IndexedRegistry.filled (Work.work_registry value) id). now exists previous.
  - repeat split; reflexivity.
 Qed.
 
@@ -60,7 +61,7 @@ Theorem rename_preserves_other_works : forall value id name other,
 Proof.
  intros value id name other Different; unfold Work.rename.
  destruct (Work.lookup id value); [|reflexivity].
- unfold Work.lookup; cbn; now apply Selvedge.Foundation.RegistryProofs.registry_replace_other.
+ unfold Work.lookup; cbn; apply IndexedRegistryProofs.lookup_put_other; congruence.
 Qed.
 
 Theorem shared_ui_patch_preserves_other_works : forall value id patch expected other,
@@ -72,7 +73,7 @@ Proof.
  destruct (N.ltb (F.work_ui_revision previous) 4294967295); [|reflexivity].
  destruct (N.eqb expected (F.work_ui_revision previous)); [|reflexivity].
  destruct (WorkUIPatch.apply (F.work_ui_source previous) patch); [|reflexivity].
- unfold Work.lookup; cbn; now apply Selvedge.Foundation.RegistryProofs.registry_replace_other.
+ unfold Work.lookup; cbn; apply IndexedRegistryProofs.lookup_put_other; congruence.
 Qed.
 
 Theorem shared_ui_patch_preserves_task_ownership : forall value id patch expected owner,
@@ -115,10 +116,10 @@ Theorem witnessed_root_birth_records_its_work : forall origin before
  F.explicit_owner (TaskBirth.birth_id birth)
    (world_features (Work.own_birth owner birth value tasks works)) = Some (Work.owner_identity owner).
 Proof.
- intros. unfold F.explicit_owner, F.task_owners_index, Json.reuse_projection.
+ intros. unfold F.explicit_owner, WorkOwnership.owner_of, WorkOwnership.selected_work.
  cbn [Work.own_birth world_features Selvedge.Features.State.with_task_owners
-   F.feature_task_owners F.rebuild_task_ownership fold_right].
- unfold F.assign_task_owner. cbn [F.task_work_ids]. apply Slots.gss.
+   F.feature_task_owners WorkOwnership.assign WorkOwnership.assignments].
+ apply Slots.gss.
 Qed.
 Theorem new_root_ownership_preserves_existing_roots : forall origin before
  (owner : Work.owner_scope origin) (birth : TaskBirth.birth_result before) value tasks works other,
@@ -127,9 +128,9 @@ Theorem new_root_ownership_preserves_existing_roots : forall origin before
  F.explicit_owner other (world_features value).
 Proof.
  intros origin before owner birth value tasks works other Different.
- unfold F.explicit_owner, F.task_owners_index, Json.reuse_projection.
+ unfold F.explicit_owner, WorkOwnership.owner_of, WorkOwnership.selected_work.
  cbn [Work.own_birth world_features Selvedge.Features.State.with_task_owners
-   F.feature_task_owners F.rebuild_task_ownership fold_right].
+   F.feature_task_owners WorkOwnership.assign WorkOwnership.assignments].
  apply Slots.gso. intro Same. apply Different. now apply IndexedRegistry.key_injective.
 Qed.
 
@@ -141,7 +142,7 @@ Theorem nearest_ancestor_owns_work : forall value child parent lineage owner,
  F.owner_id child (parent::lineage) value=Some owner.
 Proof.
  intros value child parent lineage owner Child Parent.
- unfold F.explicit_owner in Child, Parent.
+ unfold F.explicit_owner, WorkOwnership.owner_of, WorkOwnership.selected_work in Child, Parent.
  unfold F.owner_id. cbn [F.lineage_owner]. now rewrite Child, Parent.
 Qed.
 
@@ -160,10 +161,7 @@ Proof.
  intros value id previous patch source found available applied.
  cbv zeta. unfold Work.patch_work. rewrite found,available,N.eqb_refl,applied.
  cbn [decision_world]. split.
- - unfold Work.lookup in *. change
-   (registry_at id (replace id (F.Work (F.work_name previous) source
-     (N.succ (F.work_ui_revision previous)) (F.work_archived previous)) (F.feature_works (world_features value)))=
-     Some (F.Work (F.work_name previous) source (N.succ (F.work_ui_revision previous)) (F.work_archived previous))).
-   now apply registry_replace_selected with previous.
+ - unfold Work.lookup in *. cbn. apply IndexedRegistryProofs.lookup_put_present.
+   apply (IndexedRegistry.filled (Work.work_registry value) id). now exists previous.
  - repeat split; reflexivity.
 Qed.

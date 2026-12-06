@@ -35,6 +35,8 @@ function indexSharedCollections(program) {
     ...program,
     projects: indexRows(program.projects, row => row.id),
     workflow_instances: indexRows(program.workflow_instances, row => row.instance_id),
+    workflows: indexRows(program.workflows, row => row.workflow_id),
+    works: indexRows(program.works, row => row.work_id),
     board: board.cards === boardCards ? board : { ...board, cards: boardCards },
     card_save_facts: publishedProjects === undefined && cardSave.cards === cardFacts
       ? cardSave : { ...facts, cards: cardFacts },
@@ -94,6 +96,8 @@ export function programObservation(program) {
   return {
     ...program, projects: projects.rows,
     workflow_instances: workflowInstanceRows(program),
+    workflows: publishValue(program.workflows),
+    works: publishValue(program.works),
     board: publishValue(program.board, board => ({ ...board, cards: publishValue(board.cards) })),
     card_save_facts: { ...program.card_save_facts, cards: publishValue(program.card_save_facts.cards),
       projects: projects.identities },
@@ -173,6 +177,10 @@ export function applyProgramUpdates(program, updates) {
         cards: mergeRows(shared.board.cards, update.cards, value => value.card) };
       shared.card_save_facts = { ...shared.card_save_facts,
         cards: mergeRows(shared.card_save_facts.cards, update.cards, value => value.facts) };
+    }
+    if (update.works?.length) shared.works = mergeRows(shared.works, update.works, value => value);
+    if (update.workflowDefinitions?.length) {
+      shared.workflows = mergeRows(shared.workflows, update.workflowDefinitions, value => value);
     }
     if (update.workflowInstances?.length) {
       shared.workflow_instances = mergeRows(shared.workflow_instances, update.workflowInstances, value => value);

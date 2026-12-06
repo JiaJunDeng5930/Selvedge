@@ -2,7 +2,7 @@ From Stdlib Require Import String List Bool NArith Numbers.DecimalString.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry ScopedRegistry KeyedScope DependencyIndex.
 From Selvedge.Programming Require Import Schema RequestEnvelope FiniteChoice.
-From Selvedge.Features Require WorkflowTypes TaskMonitoringTypes.
+From Selvedge.Features Require WorkflowTypes TaskMonitoringTypes WorkOwnership.
 From Selvedge.Features Require Import Titles CompactionTypes ConnectionGrants BoardClock.
 From Selvedge.Kernel Require Import Domain ChatgptArguments WorkspaceBackend Codec.
 From Selvedge.Kernel Require WorkspaceUses.
@@ -114,8 +114,8 @@ Definition title_agent_prompt value := Titles.instruction_text (title_agent_inst
 Inductive title_state := TitlePending (request : RequestEnvelope.t (profile * string)) | Named (text : string) | TitleFailed (reason : string).
 Record state := State {
  feature_board : board;
- feature_works : list work;
- feature_task_owners : list (N * N);
+ feature_works : IndexedRegistry.t work;
+ feature_task_owners : WorkOwnership.t;
  feature_graphs : list (option task_graph);
  feature_worktrees : list worktree;
  feature_remote : remote;
@@ -123,15 +123,15 @@ Record state := State {
  feature_titles : IndexedRegistry.Slots.t title_state;
  feature_title_settings : title_settings;
  feature_compaction : CompactionTypes.state;
- feature_workflows : list (option (@WorkflowTypes.definition graph_message));
+ feature_workflows : IndexedRegistry.t (option (@WorkflowTypes.definition graph_message));
  feature_instances : ScopedRegistry.t (@WorkflowTypes.instance_in_progress graph_message);
  feature_ticket_workflows : list (N * WorkflowTypes.invocation);
  feature_ticket_instances : list (N * N);
  feature_task_monitoring : TaskMonitoringTypes.registry
 }.
-Definition initial := State (Board IndexedRegistry.empty [] false ""%string []) [] [] [] []
+Definition initial := State (Board IndexedRegistry.empty [] false ""%string []) IndexedRegistry.empty WorkOwnership.empty [] []
  (Remote false [] 1 []) (ConnectionState ConnectionGrants.Grants.empty (KeyedScope.empty job_addresses) 0) (IndexedRegistry.Slots.empty title_state)
- (TitleSettings 0 Titles.default_board_instructions Titles.default_instructions None) CompactionTypes.initial []
+ (TitleSettings 0 Titles.default_board_instructions Titles.default_instructions None) CompactionTypes.initial IndexedRegistry.empty
  (ScopedRegistry.empty (@WorkflowTypes.instance_in_progress graph_message)) [] []
  (KeyedScope.empty TaskMonitoringTypes.observers).
 
@@ -166,35 +166,8 @@ Definition decimal_text (value:N) := NilZero.string_of_uint (N.to_uint value).
 Definition owner_name (value:owner) := match value with
  | Unassigned=>"none"%string | Self=>"self"%string
  | ProfileOwner name=>String.append "profile/" name end.
-Record task_ownership := TaskOwnership {
- task_work_ids : IndexedRegistry.Slots.t N;
- explicitly_owned_tasks : DependencyIndex.t N
-}.
-Definition no_task_owners :=
- TaskOwnership (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _).
-Definition assign_task_owner '(task,work) ownership :=
- let task_key := IndexedRegistry.key task in
- let previous := IndexedRegistry.Slots.find task_key (task_work_ids ownership) in
- let prior := explicitly_owned_tasks ownership in
- let assignments := match previous with
-   | Some work => DependencyIndex.exclude (IndexedRegistry.key work) task prior
-   | None => prior end in
- TaskOwnership (IndexedRegistry.Slots.add task_key work (task_work_ids ownership))
-   (DependencyIndex.include (IndexedRegistry.key work) task task assignments).
-Definition rebuild_task_ownership := fold_right assign_task_owner no_task_owners.
-Definition task_owners_index : list (N * N) -> task_ownership :=
- Json.reuse_projection rebuild_task_ownership
-   (fun before current ownership => match current with
-    | assignment::rest =>
-      if Json.shared_value before rest then assign_task_owner assignment ownership
-      else rebuild_task_ownership current
-    | [] => no_task_owners end).
-Definition explicit_owner id value :=
- IndexedRegistry.Slots.find (IndexedRegistry.key id)
-   (task_work_ids (task_owners_index (feature_task_owners value))).
-Definition explicit_tasks_for_work work value :=
- DependencyIndex.members (IndexedRegistry.key work)
-   (explicitly_owned_tasks (task_owners_index (feature_task_owners value))).
+Definition explicit_owner id value := WorkOwnership.owner_of id (feature_task_owners value).
+Definition explicit_tasks_for_work work value := WorkOwnership.assigned_to work (feature_task_owners value).
 Fixpoint lineage_owner lineage (owners : IndexedRegistry.Slots.t N) :=
  match lineage with
  | []=>None
@@ -205,4 +178,4 @@ Fixpoint lineage_owner lineage (owners : IndexedRegistry.Slots.t N) :=
    end
  end.
 Definition owner_id id lineage value :=
- lineage_owner (id::lineage) (task_work_ids (task_owners_index (feature_task_owners value))).
+ lineage_owner (id::lineage) (WorkOwnership.assignments (feature_task_owners value)).

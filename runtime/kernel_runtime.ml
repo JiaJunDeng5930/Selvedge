@@ -42,7 +42,15 @@ let restore_state sequence shared tasks titles entities contracts =
     let projects = Model.selvedge_kernel_project_registry_restore (rows 0 Stored_state.decode_project_exn) in
     let cards = Model.selvedge_kernel_card_registry_restore (rows 1 Stored_state.decode_card_exn) in
     let workflows = Model.selvedge_kernel_workflow_registry_restore (rows 2 Stored_state.decode_workflow_exn) in
-    let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows in
+    let work_definitions = Model.selvedge_kernel_work_registry_restore (rows 3 Stored_state.decode_work_exn) in
+    let workflow_definitions = Model.selvedge_kernel_workflow_definition_registry_restore
+      (rows 4 Stored_state.decode_workflow_definition_exn) in
+    let work_owners = Model.selvedge_kernel_work_ownership_restore
+      (Array.to_list (Array.map (fun row ->
+        Big_int_Z.big_int_of_string (Printf.sprintf "%.0f" (number row "id")),
+        Stored_state.decode_work_owner_exn (bytes row)) (Js.to_array entities.(5)))) in
+    let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows
+      ~work_definitions ~workflow_definitions ~work_owners in
     if Model.selvedge_kernel_history_references_valid restored then Js.Unsafe.inject restored
     else Js.Unsafe.inject Js.null
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
@@ -107,7 +115,10 @@ let entity_writes impact =
       "data", Js.Unsafe.inject (Js.bytestring (encode change.IndexedRegistry.difference_after)) |]) changes in
   rows 0 Stored_state.encode_project impact.Publication.project_changes @
   rows 1 Stored_state.encode_card impact.Publication.card_changes @
-  rows 2 Stored_state.encode_workflow impact.Publication.instance_changes
+  rows 2 Stored_state.encode_workflow impact.Publication.instance_changes @
+  rows 3 Stored_state.encode_work impact.Publication.work_changes @
+  rows 4 Stored_state.encode_workflow_definition impact.Publication.workflow_changes @
+  rows 5 Stored_state.encode_work_owner impact.Publication.task_changes.Publication.changed_work_owners
   |> Array.of_list |> Js.array
 
 let row id text =
@@ -184,6 +195,12 @@ let observe_patch next impact changes =
       (publish_ids impact.Publication.publish_cards Model.selvedge_kernel_card_publication_at next)));
     "workflowInstances", Js.Unsafe.inject (Js.array (Array.of_list
       (publish_ids impact.Publication.publish_instances Model.selvedge_kernel_workflow_instance_at next)));
+    "works", Js.Unsafe.inject (Js.array (Array.of_list
+      (publish_ids (List.map (fun change -> change.IndexedRegistry.difference_id) impact.Publication.work_changes)
+        Model.selvedge_kernel_work_publication_at next)));
+    "workflowDefinitions", Js.Unsafe.inject (Js.array (Array.of_list
+      (publish_ids (List.map (fun change -> change.IndexedRegistry.difference_id) impact.Publication.workflow_changes)
+        Model.selvedge_kernel_workflow_definition_at next)));
     "tasks", Js.Unsafe.inject (Js.array (Array.of_list tasks));
     "references", Js.Unsafe.inject (Js.array (Array.of_list references))
   |]

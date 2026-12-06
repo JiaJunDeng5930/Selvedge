@@ -159,7 +159,7 @@ Definition search (query : string) (project work : option N) (after : N)
  let project_exists := match project with None => true | Some id =>
    match find_project id value with Some entry => negb (project_deleted entry) | None => false end end in
  let work_exists := match work with None => true | Some id =>
-   match registry_at id (Features.Domain.feature_works (world_features value)) with Some _ => true | None => false end end in
+   match Work.lookup id value with Some _ => true | None => false end end in
  if negb project_exists then State.failure "project_not_found" "The project does not exist" else
  if negb work_exists then State.failure "work_not_found" "The Work does not exist" else
  let query := trim query in

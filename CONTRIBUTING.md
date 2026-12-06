@@ -75,6 +75,12 @@ find the affected states and the corresponding capture log.
 There is one current SQLite state schema. Keep stored records tied to the owning
 domain declarations. Refuse unsupported formats before running recovery.
 
+With the service stopped, convert an existing v6 journal to the current format
+by building the project and running
+`bun scripts/convert-journal-v6.mjs --home <state-directory>`. Use the directory
+that contains `journal.sqlite`. The converter holds the service's ownership lock
+while it converts and validates the journal in one SQLite transaction.
+
 ## Requirements and reviews
 
 Work on a focused branch; main is protected. Explain the resulting behavior,

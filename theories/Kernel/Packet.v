@@ -18,7 +18,7 @@ From Selvedge.Kernel Require CreationFacts.
 From Selvedge.Kernel Require DeferredCommit.
 From Selvedge.Kernel Require BoardCommit ConnectionCommit CompactionCommit TitleCommit RequestDelivery.
 From Selvedge.Features Require Import Runtime.
-From Selvedge.Features Require Board BoardFacts.
+From Selvedge.Features Require Board BoardFacts WorkOwnership.
 From Selvedge.Features Require Remote Compaction Worktree.
 From Selvedge.Interaction Require UserCommand.
 From Selvedge.Interaction.Experience Require Publication.
@@ -31,6 +31,9 @@ Definition card_registry_restore := @IndexedRegistry.from_list (option Selvedge.
 Definition workflow_registry_restore (instances : list Selvedge.Features.Workflow.execution) :=
  fold_left (fun registry entry => ScopedRegistry.append entry registry) instances
   (ScopedRegistry.empty (@Selvedge.Features.WorkflowTypes.instance_in_progress Selvedge.Features.Domain.graph_message)).
+Definition work_registry_restore := @IndexedRegistry.from_list Selvedge.Features.Domain.work.
+Definition workflow_definition_registry_restore := @IndexedRegistry.from_list (option Selvedge.Features.Workflow.graph).
+Definition work_ownership_restore := WorkOwnership.restore.
 Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.title_state)) :=
  fold_left (fun titles '(id, title) => IndexedRegistry.Slots.add (IndexedRegistry.key id) title titles)
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
@@ -39,6 +42,8 @@ Definition world_observation := Publication.world_observation.
 Definition tool_catalog_json := Publication.tool_catalog_json.
 Definition card_publication_at := Publication.card_publication_at.
 Definition workflow_instance_at := Publication.workflow_instance_at.
+Definition work_publication_at := Publication.work_publication_at.
+Definition workflow_definition_at := Publication.workflow_definition_at.
 Definition project_publication_at := Publication.project_publication_at.
 Definition task_publication := Publication.task_publication.
 Definition task_history_since cursor task := skipn cursor (task_history task).
