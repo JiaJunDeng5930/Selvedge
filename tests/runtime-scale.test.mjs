@@ -137,6 +137,24 @@ test('opening and continuing a long committed conversation stays within the read
     })) });
     await taskIdle(running.service, task, 60000);
 
+    const query = { op: 'search_history', query: 'Stored report item', limit: 1 };
+    const searches = [];
+    let nextPage;
+    for (let sample = 0; sample < 17; sample++) {
+      const started = performance.now();
+      const result = await command(query);
+      searches.push(performance.now() - started);
+      assert.equal(result.hits.length, 1);
+      assert.equal(result.hits[0].task.id, task);
+      assert.ok(result.hits[0].snippet.includes(paragraphs.at(-1)));
+      assert.equal(result.has_more, true);
+      nextPage = result.next_after;
+    }
+    const following = await command({ ...query, after: nextPage });
+    assert.equal(following.hits[0].task.id, task);
+    assert.ok(following.hits[0].snippet.includes(paragraphs.at(-2)));
+    const search = searches.slice(3).sort((a, b) => a - b)[12];
+
     await page.goto(running.url);
     const entry = taskEntry(page, task);
     await entry.evaluate((button, latest) => {
@@ -164,13 +182,15 @@ test('opening and continuing a long committed conversation stays within the read
     const elapsed = await page.evaluate(() => globalThis.historyOpened);
     const visibleHistory = await reading.getByText(/^Stored report item \d+\.$/).allTextContents();
     assert.deepEqual(visibleHistory.slice(-8), paragraphs.slice(-8));
-    return { task, elapsed };
+    return { task, elapsed, search };
   }
 
   const small = await openHistory(64);
   const large = await openHistory(2048);
   assert.ok(large.elapsed < 3500,
     `Opening history took ${small.elapsed.toFixed(0)} ms for 64 messages and ${large.elapsed.toFixed(0)} ms for 2048 messages`);
+  assert.ok(large.search < small.search + 15,
+    `P90 first-page search latency went from ${small.search.toFixed(1)} ms to ${large.search.toFixed(1)} ms`);
 
   const next = fixture.requests.length;
   await command({ op: 'send', task_id: large.task, message: 'Continue the stored report.' });
@@ -178,11 +198,25 @@ test('opening and continuing a long committed conversation stays within the read
   while (!fixture.requests[next] && Date.now() < deadline) await delay(10);
   assert.ok(fixture.requests[next], 'The follow-up reaches the provider');
   const preview = 'Here is the next part of the report.';
+  await page.evaluate(text => {
+    globalThis.followUpPainted = false;
+    const observer = new MutationObserver(records => {
+      const published = records.some(record =>
+        (record.type === 'characterData' && record.target.textContent === text) ||
+        Array.from(record.addedNodes).some(node => node.textContent?.includes(text)));
+      if (published) {
+        observer.disconnect();
+        requestAnimationFrame(() => { globalThis.followUpPainted = true; });
+      }
+    });
+    observer.observe(document.getElementById('surface'), { subtree: true, childList: true, characterData: true });
+  }, preview);
   const started = performance.now();
   fixture.emit(next, `${preview}\n\n`);
-  await reading.getByText(preview, { exact: true }).waitFor({ timeout: 3500 });
+  await page.waitForFunction(() => globalThis.followUpPainted, null, { timeout: 3500 });
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 2200, `The first visible follow-up fragment took ${elapsed.toFixed(0)} ms`);
+  await reading.getByText(preview, { exact: true }).waitFor();
   fixture.finish(next);
   await taskIdle(running.service, large.task, 60000);
 });

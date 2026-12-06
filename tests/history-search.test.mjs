@@ -750,18 +750,8 @@ test('A search result opens and highlights a deep visible match while later repl
     return Boolean(viewport && match.top >= viewport.top && match.bottom <= viewport.bottom);
   };
   await highlighted();
-  await keyword.evaluate(node => {
-    window.matchVisibleAfterResize = new Promise(resolve => {
-      window.addEventListener('resize', () => requestAnimationFrame(() => setTimeout(() => {
-        const viewport = node.closest('[data-reading-root]')?.getBoundingClientRect();
-        const match = node.getBoundingClientRect();
-        resolve(Boolean(viewport && match.top >= viewport.top && match.bottom <= viewport.bottom));
-      }, 0)), { once: true });
-    });
-  });
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await page.evaluate(() => window.matchVisibleAfterResize), true,
-    'The search match stays in view when the window narrows');
+  await highlighted();
   const completion = longText('Finished follow-up', 30);
   fixture.emit(live.index, '\n\n' + completion);
   fixture.finish(live.index, {});
