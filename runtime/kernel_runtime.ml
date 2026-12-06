@@ -14,6 +14,15 @@ let initial_shared () = shared_writes None (initial ())
 let restore_state sequence shared tasks titles entities =
   let number row key = Js.float_of_number (Js.Unsafe.get row key) in
   let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
+  let decoded_contracts = Hashtbl.create 16 in
+  let contract row =
+    let frozen = Js.to_bytestring (Js.Unsafe.get row "contract") in
+    match Hashtbl.find_opt decoded_contracts frozen with
+    | Some contract -> contract
+    | None ->
+        let contract = Stored_state.decode_task_contract_exn frozen in
+        Hashtbl.add decoded_contracts frozen contract;
+        contract in
   let decode_task row =
     let length, reversed =
       Array.fold_left (fun (cursor, reversed) chunk ->
@@ -24,7 +33,7 @@ let restore_state sequence shared tasks titles entities =
       (0, []) (Js.to_array (Js.Unsafe.get row "history")) in
     (* DEFENSE: The task record retains its expected length even if its last chunk is missing. *)
     if number row "length" <> float_of_int length then raise State_wire.Invalid_state;
-    Stored_state.decode_task_exn (bytes row) (Js.to_bytestring (Js.Unsafe.get row "contract")) (List.rev reversed) in
+    Stored_state.decode_task_exn (bytes row) (contract row) (List.rev reversed) in
   try
     let tasks = Array.to_list (Array.map decode_task (Js.to_array tasks)) in
     let sequence = Big_int_Z.big_int_of_string (Js.to_string sequence) in

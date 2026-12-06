@@ -268,6 +268,7 @@ let () =
       (comparison contract) contract_field contract_field;
     Printf.fprintf output "let encode_task_contract = encode (fun output value -> %s output value.%s)\n"
       (codec_name "write" contract) contract_field;
+    Printf.fprintf output "let decode_task_contract_exn = decode_exn %s\n" (codec_name "read" contract);
     Printf.fprintf output "let encode_history = encode %s\nlet decode_history_exn = decode_exn %s\n"
       (codec_name "write" history) (codec_name "read" history);
     Printf.fprintf output "let encode_title = encode %s\nlet decode_title_exn = decode_exn %s\n"
@@ -281,8 +282,8 @@ let () =
       metadata items in
     let assignments = (qualified task_owner "task_history" ^ " = history") ::
       (contract_field ^ " = contract") :: assignments in
-    Printf.fprintf output "let decode_task_exn bytes frozen history =\n  let contract = decode_exn %s frozen in\n  decode_exn (fun reader -> %s) bytes\n"
-      (codec_name "read" contract) (read_values items ("{ " ^ String.concat "; " assignments ^ " }"));
+    Printf.fprintf output "let decode_task_exn bytes contract history =\n  decode_exn (fun reader -> %s) bytes\n"
+      (read_values items ("{ " ^ String.concat "; " assignments ^ " }"));
     Printf.fprintf output "let shared_writes before value =\n  let updates = ref [] in\n";
     List.iteri (fun id (name, shape) ->
       Printf.fprintf output

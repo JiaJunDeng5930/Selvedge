@@ -1,4 +1,5 @@
 From Selvedge.Kernel Require Runnable.
+From Selvedge.Kernel Require StateProofs TaskRegistry.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith Lia.
 From Selvedge.Programming Require CommandResult DecisionComposition.
@@ -455,12 +456,12 @@ Theorem recovery_of_pending_operations_creates_the_retained_frozen_demand :
  forall id current ticket revision purpose operations,
  task_lifecycle current = Frozen (ObservingContext ticket revision (ForMaintenance purpose false)) operations ->
  operations <> [] ->
- task_activity (Recovery.recover_task id (A.retire_context_task current)) = WantsModel.
+ task_activity (Recovery.recover_task id (match A.context_retirement current with Some updated => updated | None => current end)) = WantsModel.
 Proof.
  intros id current ticket revision purpose operations Lifecycle Pending.
  assert (Phase : task_activity current = ObservingContext ticket revision (ForMaintenance purpose false))
    by (unfold task_activity; now rewrite Lifecycle).
- unfold A.retire_context_task; rewrite Phase.
+ unfold A.context_retirement; rewrite Phase.
  destruct current as [contract profile settings lifecycle history queued lineage handoff consumed].
  cbn in Lifecycle; subst lifecycle; destruct operations; [contradiction|reflexivity].
 Qed.
@@ -468,8 +469,8 @@ Qed.
 Theorem manual_context_recovery_does_not_invent_model_demand :
  forall task ticket revision,
  task_activity task = ObservingContext ticket revision (ForMaintenance (Some Manual) false) ->
- A.retire_context_task task = with_activity Idle task.
-Proof. intros; unfold A.retire_context_task; now rewrite H. Qed.
+ A.context_retirement task = Some (with_activity Idle task).
+Proof. intros; unfold A.context_retirement; now rewrite H. Qed.
 
 Lemma cancellations_name_exact_pending_tickets : forall owner id ticket entry,
  In (Cancel owner ticket) (A.cancellations id entry) <->
@@ -540,13 +541,20 @@ Qed.
 Lemma live_reconfiguration_recovers_the_selected_task : forall value id task,
  K.find_task id value = Some task ->
  K.find_task id (K.decision_world (A.reconfigure value)) =
- Some (A.retire_context_task task).
+ Some (match A.context_retirement task with Some updated => updated | None => task end).
 Proof.
  intros value id task Found; rewrite live_reconfiguration_uses_the_existing_recovery_state.
  unfold A.recover; rewrite storing_maintenance_preserves_tasks.
- unfold A.retire_context_tasks. rewrite K.find_task_as_list in Found |- *.
- rewrite K.world_tasks_replaced.
- rewrite registry_lookup_commutes_with_mapping, Found; reflexivity.
+ unfold A.retire_context_tasks.
+ rewrite (StateProofs.active_task_edits_reach_the_selected_task (fun _ => A.context_retirement) value id task Found).
+ cbn beta.
+ destruct (A.context_retirement task) as [updated|] eqn:Retired.
+ - assert (Active : TaskRegistry.active_candidate task = true).
+   { unfold A.context_retirement in Retired.
+     destruct (task_activity task) eqn:Phase; try discriminate.
+     unfold TaskRegistry.active_candidate, task_busy. now rewrite Phase. }
+   now rewrite Active.
+ - now destruct (TaskRegistry.active_candidate task).
 Qed.
 
 Theorem live_reconfiguration_retains_the_saved_inference_demand :
@@ -557,7 +565,7 @@ Theorem live_reconfiguration_retains_the_saved_inference_demand :
  Some (with_activity (if resume_model then WantsModel else Idle) task).
 Proof.
  intros; rewrite (live_reconfiguration_recovers_the_selected_task value id task H).
- unfold A.retire_context_task; now rewrite H0.
+ unfold A.context_retirement; now rewrite H0.
 Qed.
 
 Theorem live_reconfiguration_preserves_an_unrelated_context_receiver :
@@ -568,7 +576,7 @@ Theorem live_reconfiguration_preserves_an_unrelated_context_receiver :
 Proof.
  intros value id task ticket revision Found Phase.
  rewrite (live_reconfiguration_recovers_the_selected_task value id task Found).
- unfold A.retire_context_task; now rewrite Phase.
+ unfold A.context_retirement; now rewrite Phase.
 Qed.
 
 Theorem manual_compaction_waits_without_resource_io : forall value

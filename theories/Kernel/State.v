@@ -94,6 +94,11 @@ Definition find_task (id : N) (value : world) := IndexedRegistry.lookup id (task
 Definition put_task (id : N) (replacement : task) (value : world) :=
  with_task_registry (TaskRegistry.replace_if_present (title_unissued (Feature.feature_titles (world_features value)) id)
    id replacement (world_task_registry value)) value.
+Definition edit_active_tasks (edit : N -> task -> option task) (value : world) :=
+ IndexedRegistry.Slots.fold (fun address task current =>
+   let id := N.pred (N.pos address) in
+   match edit id task with Some replacement => put_task id replacement current | None => current end)
+  (TaskRegistry.active (world_task_registry value)) value.
 Definition next_task (value : world) := IndexedRegistry.next (task_rows value).
 Definition append_task (task : task) (value : world) :=
  with_task_registry (TaskRegistry.append (title_unissued (Feature.feature_titles (world_features value)) (next_task value))

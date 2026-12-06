@@ -307,3 +307,63 @@ test('reading and searching a Work stays responsive as other Works accumulate ta
   assert.ok(large.read < small.read + 6,
     `Work read P90 went from ${small.read.toFixed(1)} ms to ${large.read.toFixed(1)} ms`);
 });
+
+test('listing projects does not scan unrelated conversations and deleted projects', { timeout: 180000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  async function request(route, input) {
+    const headers = { authorization: `Bearer ${fixture.running.token}` };
+    const options = input === undefined ? { headers } : {
+      method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(input),
+    };
+    const response = await fetch(`${fixture.running.address}${route}`, options);
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    if (input === undefined) return reply;
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  const command = input => request('/api/commands', input);
+  const create = name => command({ op: 'create_project', name, workspace: { roots: [fixture.root] } });
+  const expected = [];
+  for (let index = 0; index < 64; index++) {
+    const { id } = await create(`Project ${index}`);
+    const conversations = index % 3;
+    for (let count = 0; count < conversations; count++) {
+      await command({ op: 'create_idle', profile: 'demo', settings: { project_id: id } });
+    }
+    expected.unshift({ id, task_count: conversations, archived: false });
+  }
+  const selection = expected.pop();
+  await command({ op: 'update_project', project_id: selection.id, name: 'Most recently edited project' });
+  await command({ op: 'set_project_archived', project_id: selection.id, archived: true });
+  expected.unshift({ ...selection, archived: true });
+
+  const facts = projects => projects.map(({ id, task_count, archived }) => ({ id, task_count, archived }));
+  async function measureList() {
+    const samples = [];
+    for (let index = 0; index < 19; index++) {
+      const started = performance.now();
+      const projects = await command({ op: 'list_projects' });
+      samples.push(performance.now() - started);
+      assert.deepEqual(facts(projects), expected);
+    }
+    return samples.slice(4).toSorted((left, right) => left - right)[13];
+  }
+
+  const small = await measureList();
+  for (let index = 0; index < 256; index++) {
+    const { id } = await create(`Project removed after use ${index}`);
+    await command({ op: 'delete_project', project_id: id });
+  }
+  for (let first = 0; first < 2048; first += 16) {
+    await Promise.all(Array.from({ length: 16 }, () => command({ op: 'create_idle', profile: 'demo' })));
+  }
+  const large = await measureList();
+  assert.ok(large < small + 20, `Project listing P90 went from ${small.toFixed(1)} ms to ${large.toFixed(1)} ms`);
+
+  await fixture.restart();
+  const snapshot = await request('/api/browser/state');
+  assert.deepEqual(facts(snapshot.program.projects), expected);
+  assert.deepEqual(facts(await command({ op: 'list_projects' })), expected);
+});

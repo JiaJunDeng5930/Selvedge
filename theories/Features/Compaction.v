@@ -330,20 +330,21 @@ Definition resolve_task_completion (id : N) (completion : completion) (value : S
  end.
 (* Summary-context reads are not inference demand. Restart retires their
    exact receiver before the ordinary task recovery rule resumes inference. *)
-Definition retire_context_task (task : task) :=
+Definition context_retirement (task : task) :=
  match task_activity task with
  | ObservingContext _ _ (ForMaintenance _ resume_model) =>
-   with_activity (if resume_model then WantsModel else Idle) task
- | _ => task end.
+   Some (with_activity (if resume_model then WantsModel else Idle) task)
+ | _ => None end.
 Definition retire_context_tasks (value : Selvedge.Kernel.State.world) :=
- Selvedge.Kernel.State.with_tasks (map retire_context_task
-   (Selvedge.Kernel.State.world_tasks value)) value.
+ Selvedge.Kernel.State.edit_active_tasks (fun _ => context_retirement) value.
 Definition retire_affected_entry (affected : task -> bool) (id : N)
  : DecisionComposition.step := fun value _ =>
  match Selvedge.Kernel.State.find_task id value with
  | Some task => if affected task then
    let entry := current_entry id (registry value) in
-   let next := Selvedge.Kernel.State.put_task id (retire_context_task task) value in
+   let next := match context_retirement task with
+     | Some replacement => Selvedge.Kernel.State.put_task id replacement value
+     | None => value end in
    DecisionComposition.Update
      (store (with_entry id (recover_entry entry) (registry next)) next)
      (map Selvedge.Kernel.State.MaintainContext (cancellations id entry ++ context_cancellations id task))
