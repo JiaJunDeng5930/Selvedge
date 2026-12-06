@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { browserFixture } from './fixtures/browser.mjs';
+import { taskIdle } from './support.mjs';
+
+const taskEntry = (page, id) => page.getByRole('navigation', { name: 'Task tree', exact: true })
+  .locator(`[data-task-id="${id}"] > [data-task-tree-row] > button[data-semantic-key="open"]`);
+
+test('editing and sending in one conversation stays responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
+  const { page, command, running } = await browserFixture(t);
+  const prompt = 'The selected conversation in a retained workspace.';
+  const { task_id: selected } = await command({ op: 'create', profile: 'demo', message: prompt });
+  await taskIdle(running.service, selected);
+  const input = 'Keep this exact draft.';
+  async function sampleAtSize(earlier, size) {
+    await page.goto('about:blank');
+    for (let count = earlier; count < size; count++) await command({ op: 'create_idle', profile: 'demo' });
+
+    await page.goto(running.url);
+    await taskEntry(page, selected).click();
+    const composer = page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true });
+    await composer.fill('');
+    await composer.focus();
+    await composer.evaluate(element => {
+      globalThis.scaleInputTimes = [];
+      document.addEventListener('input', event => {
+        if (event.target !== element) return;
+        const started = performance.now();
+        requestAnimationFrame(() => globalThis.scaleInputTimes.push(performance.now() - started));
+      }, true);
+    });
+    for (const [index, character] of Array.from(input).entries()) {
+      await page.keyboard.insertText(character);
+      await page.waitForFunction(index => globalThis.scaleInputTimes.length > index, index);
+    }
+    assert.equal(await composer.inputValue(), input);
+    const samples = await page.evaluate(() => globalThis.scaleInputTimes.slice(4).sort((a, b) => a - b));
+    return samples[Math.ceil(samples.length * 0.9) - 1];
+  }
+
+  const baseline = await sampleAtSize(1, 16);
+  const populated = await sampleAtSize(16, 1024);
+  assert.ok(populated < 100 && populated < baseline + 45,
+    `P90 input-to-frame latency went from ${baseline.toFixed(1)} ms to ${populated.toFixed(1)} ms`);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const committed = await taskIdle(running.service, selected);
+  assert.ok(JSON.stringify(committed.messages).includes(input), 'The browser submits the draft to its selected conversation');
+});
+
+test('a long fragmented reply reaches the browser and the journal within the streamed reply budget', { timeout: 120000 }, async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, running } = fixture;
+  const prompt = 'Stream the long report.';
+  const { task_id: task } = await command({ op: 'create', profile: fixture.profile, message: prompt });
+  await taskEntry(page, task).click();
+  const requestDeadline = Date.now() + 10000;
+  while (!fixture.requests[0] && Date.now() < requestDeadline) await delay(10);
+  assert.ok(fixture.requests[0], 'The conversation reaches the provider');
+
+  const reading = page.getByRole('region', { name: 'Conversation', exact: true });
+  const opening = 'The report starts here.';
+  fixture.emit(0, `${opening}\n\n`);
+  await reading.getByText(opening, { exact: true }).waitFor();
+  const paragraphs = Array.from({ length: 1536 }, (_, index) =>
+    `Report item ${index + 1}. ${'Compare the result with the original record 六 七 八. '.repeat(9)}`);
+  const source = `${paragraphs.join('\n\n')}\n\n`;
+  const end = 'The full report is available.';
+
+  // The budget is for the burst after the stream is mounted. Provider
+  // inference, session setup and navigation do not enter this measurement.
+  const started = performance.now();
+  for (let index = 0; index < paragraphs.length; index++) {
+    fixture.emit(0, source.slice(Math.floor(index * source.length / paragraphs.length),
+      Math.floor((index + 1) * source.length / paragraphs.length)));
+  }
+  fixture.emit(0, `${end}\n\n`);
+  await reading.getByText(end, { exact: true }).waitFor({ timeout: 4500 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+  assert.ok(performance.now() - started < 5000, 'A visible streamed reply must stay responsive as its accumulated prefix grows');
+  fixture.finish(0);
+  const committed = await taskIdle(running.service, task);
+  assert.ok(performance.now() - started < 8000, 'The complete report must become durable within the same response budget');
+  const rendered = await reading.locator('p').allTextContents();
+  const report = rendered.filter(text => text.startsWith('Report item '));
+  assert.equal(report.length, paragraphs.length);
+  assert.equal(report.findIndex((text, index) => text !== paragraphs[index]), -1, 'First incorrect report paragraph');
+  assert.equal(rendered.filter(text => text === end).length, 1);
+  const stored = committed.messages.find(message => message.role === 'model_context' && message.content.item?.role === 'assistant');
+  assert.ok(stored?.content.item.content[0]?.text === `${opening}\n\n${source}${end}\n\n`,
+    'The committed provider item contains the exact streamed reply');
+});
