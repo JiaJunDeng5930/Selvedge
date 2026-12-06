@@ -248,19 +248,17 @@ Definition card_fact value id card := JArray [
  JBool (BoardFacts.busy card value);
  JBool (BoardFacts.has_workflow id value);
  JBool (BoardFacts.workflow_in_progress id value)].
-Definition card_save_facts (value : world) :=
- let board := BoardFacts.registry value in
- JObject [
-  ("automatic", JBool (Selvedge.Features.Domain.board_automatic board));
-  ("draft_profile", JString (Selvedge.Features.Domain.board_draft_profile board));
+Definition card_save_properties (value : world) :=
+ Selvedge.Features.Observation.board_properties value ++ [
   ("identity_available", JBool (N.ltb (IndexedRegistry.next (BoardFacts.rows value)) 4294967295));
-  ("order", JArray (map number (Selvedge.Features.Domain.board_order board)));
-  ("cards", JArray (map (fun '(id,card) => card_fact value id card) (BoardFacts.retained_rows value)));
-  ("projects", JArray (map (fun item => number (fst item))
-    (filter (fun item => negb (project_deleted (snd item)))
-      (indexed (fun id project => (id,project)) 0 (world_projects value)))));
   ("drafting_profiles", JArray (map (fun profile => JString (profile_key profile))
     (filter FeatureRequestAdmission.ordinary_profile (environment_profiles (world_environment value)))))].
+Definition card_save_facts (value : world) := JObject
+ (("cards", JArray (map (fun '(id,card) => card_fact value id card) (BoardFacts.retained_rows value))) ::
+  ("projects", JArray (map (fun item => number (fst item))
+    (filter (fun item => negb (project_deleted (snd item)))
+      (indexed (fun id project => (id,project)) 0 (world_projects value))))) ::
+  card_save_properties value).
 
 Theorem card_save_facts_ignore_journal_cursor value cursor :
  card_save_facts (with_sequence cursor value) = card_save_facts value.
@@ -290,28 +288,31 @@ Record publication_change := PublicationChange {
 Record publication_field := PublicationField {
  publication_name : string;
  publication_read : world -> json;
+ publication_delta : world -> json;
  publication_affected : publication_change -> bool
 }.
+Definition shared_field name read affected := PublicationField name read read affected.
 Definition feature_changed {A} (select : F.state -> A) (change : publication_change) :=
  negb (shared_value (select (world_features (publication_before change)))
    (select (world_features (publication_after change)))).
 Definition feature_field {A} name (select : F.state -> A) (encode : A -> json) :=
- PublicationField name (fun value => encode (select (world_features value))) (feature_changed select).
+ shared_field name (fun value => encode (select (world_features value))) (feature_changed select).
 
 Definition live_publication_projections : list publication_field := [
- PublicationField "sequence" (fun value => number (world_sequence value)) (fun _ => true);
- PublicationField "compaction" (fun value => Selvedge.Features.CompactionCodec.state_json
+ shared_field "sequence" (fun value => number (world_sequence value)) (fun _ => true);
+ shared_field "compaction" (fun value => Selvedge.Features.CompactionCodec.state_json
    (fun id => find_task id value) (F.feature_compaction (world_features value)))
    (fun change => if feature_changed F.feature_compaction change then true else compaction_tasks_changed change tt);
  feature_field "title_settings" F.feature_title_settings Selvedge.Features.Observation.title_settings_json;
  feature_field "works" F.feature_works (fun works => JArray (indexed Features.work_json 0 works));
  feature_field "graphs" F.feature_graphs (fun graphs => JArray (Features.present_values graph_snapshot graphs));
- PublicationField "board" Selvedge.Features.Observation.board_json_in_world board_metadata_changed;
- PublicationField "card_save_facts" card_save_facts
+ PublicationField "board" Selvedge.Features.Observation.board_json_in_world
+   (fun value => JObject (Selvedge.Features.Observation.board_properties value)) board_metadata_changed;
+ PublicationField "card_save_facts" card_save_facts (fun value => JObject (card_save_properties value))
    (fun change => board_metadata_changed change || catalog_changed change);
- PublicationField "workflows" Workflow.definitions_json (feature_changed F.feature_workflows);
- PublicationField "workflow_instances" Workflow.instances_json (fun _ => false);
- PublicationField "ticket_workflows" Workflow.ticket_bindings_json
+ shared_field "workflows" Workflow.definitions_json (feature_changed F.feature_workflows);
+ shared_field "workflow_instances" Workflow.instances_json (fun _ => false);
+ shared_field "ticket_workflows" Workflow.ticket_bindings_json
    (fun change => feature_changed F.feature_ticket_instances change || feature_changed F.feature_ticket_workflows change);
  feature_field "worktrees" F.feature_worktrees (fun trees => JArray (map Features.worktree_json trees));
  feature_field "remote" F.feature_remote Features.remote_json].
@@ -341,7 +342,7 @@ Theorem live_publication_fields_select_exactly selected value :
 Proof.
  unfold live_publication_fields, select_publication.
  generalize live_publication_projections as projections.
- induction projections as [|[key project affected] rest IH]; cbn [filter map publication_name]; [reflexivity|].
+ induction projections as [|[key project delta affected] rest IH]; cbn [filter map publication_name]; [reflexivity|].
  unfold project_field at 2. cbn [fst publication_name publication_read].
  destruct (selected key); cbn [map]; now rewrite IH.
 Qed.
@@ -352,7 +353,8 @@ Definition shared_publication_fields selected (catalog_changed projects_changed 
  ++ (if projects_changed then project_publication_fields value else []).
 Definition shared_publication_patch before after board catalog compaction :=
  let change := PublicationChange before after board catalog compaction in
- JObject (select_publication (fun projection => publication_affected projection change) after ++
+ JObject (map (fun projection => (publication_name projection, publication_delta projection after))
+   (filter (fun projection => publication_affected projection change) live_publication_projections) ++
    (if catalog then catalog_publication_fields after else [])).
 Definition publication_project task := settings_project (task_current_settings task).
 Definition add_optional {A} (optional : option A) (rest : list A) :=
@@ -417,10 +419,14 @@ Definition commit_publication (same_task : task -> task -> bool) (before after :
    let changed := changed_task_rows tasks in
    let board_changed := board_metadata_affected before after in
    let catalog_changed := negb (shared_value (world_environment before) (world_environment after)) in
-   let affected_cards := if board_changed then [] else identities
+   let auto_changed := xorb (F.board_automatic (BoardFacts.registry before)) (F.board_automatic (BoardFacts.registry after)) in
+   let queued := if auto_changed then flat_map (fun profile => BoardFacts.queued_card_ids profile after)
+       (BoardFacts.queue_profiles after) else [] in
+   let affected_cards := identities
      (map (IndexedRegistry.difference_id _) cards ++ flat_map (fun edit => add_optional (instance_affected_card edit) []) instances ++
       flat_map (task_card_dependents after) changed ++
-      flat_map (fun name => BoardFacts.unlinked_card_ids name after) (linked_profile_changes before after cards changed)) in
+      flat_map (fun name => BoardFacts.unlinked_card_ids name after) (linked_profile_changes before after cards changed) ++
+      queued) in
    let sharing_changed := negb (shared_value (F.feature_sharing (world_features before))
      (F.feature_sharing (world_features after))) in
    let affected_projects := if sharing_changed

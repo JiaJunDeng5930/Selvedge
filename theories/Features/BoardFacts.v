@@ -134,6 +134,10 @@ Definition dependencies value := projections (rows value).
 Definition retained_entries : CardIds.t F.card -> list (N * F.card) :=
  Json.reuse_observation (@CardIds.elements F.card).
 Definition retained_rows value := retained_entries (retained_cards (dependencies value)).
+Definition queue_profiles value := DependencyIndex.values (queued_profiles (dependencies value)).
+Definition queued_card_ids profile value :=
+ DependencyIndex.members (DependencyIndex.text_address (F.owner_name (F.ProfileOwner profile)))
+   (profile_queue (dependencies value)).
 Definition linked_card_ids task value :=
  DependencyIndex.members (IndexedRegistry.key task) (task_cards (dependencies value)).
 Definition unlinked_card_ids profile value :=

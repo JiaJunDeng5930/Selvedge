@@ -163,8 +163,10 @@ export function applyProgramUpdates(program, updates) {
   if (!updates.length) return program;
   let shared = { ...program };
   for (const update of updates) {
-    Object.assign(shared, update.shared);
-    if (update.shared.board || update.shared.card_save_facts) shared = indexSharedCollections(shared);
+    const { board, card_save_facts: cardSave, ...fields } = update.shared;
+    Object.assign(shared, fields);
+    if (board) shared.board = { ...shared.board, ...board };
+    if (cardSave) shared.card_save_facts = { ...shared.card_save_facts, ...cardSave };
     if (update.projects?.length) shared.projects = mergeRows(shared.projects, update.projects, value => value);
     if (update.cards?.length) {
       shared.board = { ...shared.board,

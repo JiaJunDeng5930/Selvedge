@@ -56,7 +56,7 @@ test('assisted cards trim the saved title and provider request before applying t
   assert.ok(invalid.reply.error?.code);
 });
 
-test('creating a card stays responsive after thousands of unrelated cards were deleted', { timeout: 120000 }, async t => {
+test('creating a card stays responsive with many deleted or retained cards', { timeout: 120000 }, async t => {
   const directory = await home(t);
   const config = validateConfig({ ...defaultConfig, chatgpt: false });
   const service = await Service.open({ home: directory, cwd: directory, config });
@@ -91,5 +91,11 @@ test('creating a card stays responsive after thousands of unrelated cards were d
   const large = await latency(2048);
   assert.ok(large < small + 4,
     `P90 card creation latency went from ${small.toFixed(1)} ms to ${large.toFixed(1)} ms`);
+  for (let index = 1; index < 480; index++) {
+    await command({ op: 'create_card', title: `Retained card ${index}` });
+  }
+  const populated = await latency(removed);
+  assert.ok(populated < large + 6,
+    `P90 card creation latency with retained cards went from ${large.toFixed(1)} ms to ${populated.toFixed(1)} ms`);
   assert.equal((await command({ op: 'read_card', card_id: kept.card_id })).title, 'Keep this board card');
 });

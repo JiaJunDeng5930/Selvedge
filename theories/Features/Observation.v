@@ -94,12 +94,14 @@ Definition card_json_in_world (value:world) (id:N) (card:Selvedge.Features.Domai
    else BoardFacts.activity card value));("capabilities",JObject [
  ("edit",JBool (BoardFacts.editable card));("metadata",JBool (BoardFacts.editable card));("regenerate",JBool (BoardFacts.request_available card));("drag",JBool (BoardFacts.editable card));
  ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (BoardFacts.deletable id card value))])]) | other=>other end.
-Definition board_json_in_world (value:world) :=
- let board:=Selvedge.Features.Domain.feature_board (world_features value) in JObject [
- ("cards", JArray (map (fun '(id,card) => card_json_in_world value id card) (BoardFacts.retained_rows value)));
+Definition board_properties (value:world) :=
+ let board:=Selvedge.Features.Domain.feature_board (world_features value) in [
  ("order", JArray (map number (Selvedge.Features.Domain.board_order board)));
  ("automatic", JBool (Selvedge.Features.Domain.board_automatic board));
  ("draft_profile", JString (Selvedge.Features.Domain.board_draft_profile board))].
+Definition board_json_in_world (value:world) := JObject
+ (("cards", JArray (map (fun '(id,card) => card_json_in_world value id card) (BoardFacts.retained_rows value)))
+  :: board_properties value).
 
 Definition first_request := Selvedge.Kernel.Domain.first_request.
 Definition named_title (item:Selvedge.Features.Domain.title_state) :=

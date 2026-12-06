@@ -342,12 +342,10 @@ Definition queue_precedes positions (left : N * F.card) (right : N * F.card) :=
    if N.eqb (priority l) (priority r) then position_before positions (fst left) (fst right)
    else N.ltb (priority r) (priority l)
  else F.card_pinned l.
-Definition queued_profiles value := DependencyIndex.values (BoardFacts.queued_profiles (BoardFacts.dependencies value)).
 Definition ready_profile profile value :=
  if BoardFacts.has_active_card (F.ProfileOwner profile) value then [] else
  filter (fun id => negb (BoardFacts.has_workflow id value))
-   (DependencyIndex.members (DependencyIndex.text_address (F.owner_name (F.ProfileOwner profile)))
-     (BoardFacts.profile_queue (BoardFacts.dependencies value))).
+   (BoardFacts.queued_card_ids profile value).
 Definition next_for profiles (value : world) :=
  if F.board_automatic (registry value) then
  let positions := observe_positions (F.board_order (registry value)) in
@@ -428,7 +426,7 @@ Definition after_transition before (continue : bool) : DecisionComposition.step 
  let profiles := if F.board_automatic board then
    if F.board_automatic (registry before)
    then activation_profiles before value ++ (if continue then F.board_pending_profiles board else [])
-   else queued_profiles value
+   else BoardFacts.queue_profiles value
    else [] in
  match nodup String.string_dec profiles with
  | [] => DecisionComposition.Update (if F.board_automatic board then value else note_pending [] value) []
@@ -441,4 +439,4 @@ Definition after_transition before (continue : bool) : DecisionComposition.step 
 Definition recover (value:world) := let b:=registry value in
  let cards:=map (option_map (fun card=>if pending card then
  (set Selvedge.Features.Domain.card_enrichment (fun _=>(Selvedge.Features.Domain.EnrichmentFailed "The service restarted during drafting. Review the saved request and explicitly retry; no paid drafting request was replayed.")) (set Selvedge.Features.Domain.card_revision (fun _=>(N.succ (Selvedge.Features.Domain.card_revision card))) (card))) else card)) (Selvedge.Features.Domain.board_cards b) in
- store ((set F.board_pending_profiles (fun _ => queued_profiles value) (set F.board_card_registry (fun _=>IndexedRegistry.from_list cards) b))) value.
+ store ((set F.board_pending_profiles (fun _ => BoardFacts.queue_profiles value) (set F.board_card_registry (fun _=>IndexedRegistry.from_list cards) b))) value.
