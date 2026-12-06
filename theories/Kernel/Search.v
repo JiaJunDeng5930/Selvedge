@@ -1,6 +1,7 @@
 From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json Utf8.
 From Selvedge.Kernel Require Import Numbers Domain Codec Conversation Observation State Pagination.
+From Selvedge.Kernel Require TaskRegistry WorkspaceUses.
 From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 Open Scope string_scope.
@@ -103,6 +104,16 @@ Definition page_remaining (remaining : list json) (after limit : N) :=
   ("has_more", JBool more); ("next_after", if more then number (after+limit)%N else JNull)]).
 Definition page (hits : list json) (after limit : N) :=
  page_remaining (if N.leb after (N.of_nat (List.length hits)) then skipn (N.to_nat after) hits else []) after limit.
+Definition search_tasks (project : option N) (value : world) : list (N * task) :=
+ match project with
+ | None => rev (indexed (fun id task => (id,task)) 0 (world_tasks value))
+ | Some id =>
+   let uses := TaskRegistry.workspace_uses (world_task_registry value) in
+   let task_ids := WorkspaceUses.project_tasks id uses in
+   let entries := flat_map (fun task_id =>
+     match find_task task_id value with Some task => [(task_id,task)] | None => [] end) task_ids in
+   rev (TaskRegistry.Ordered.sort entries)
+ end.
 Definition search (query : string) (project work : option N) (after : N)
  (size : Pagination.size Pagination.search_limit) (include_titles : bool) (value : world) :=
  let limit := proj1_sig size in
@@ -115,7 +126,7 @@ Definition search (query : string) (project work : option N) (after : N)
  let query := trim query in
  match Utf8.scalar_count query with
  | Some length => if valid_length length then
-   let tasks := rev (indexed (fun id task => (id, task)) 0 (world_tasks value)) in
+   let tasks := search_tasks project value in
    let titles := if include_titles then
      flat_map (fun entry => title_hits query project work (fst entry) (snd entry) value) tasks else [] in
    let messages := flat_map (fun entry => task_hits query project work (fst entry) (snd entry) value) tasks in

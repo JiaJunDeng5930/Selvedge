@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { browserFixture } from './fixtures/browser.mjs';
 import { taskIdle } from './support.mjs';
@@ -7,11 +9,20 @@ import { taskIdle } from './support.mjs';
 const taskEntry = (page, id) => page.getByRole('navigation', { name: 'Task tree', exact: true })
   .locator(`[data-task-id="${id}"] > [data-task-tree-row] > button[data-semantic-key="open"]`);
 
-test('editing and sending in one conversation stays responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
-  const { page, command, running } = await browserFixture(t);
+test('editing, sending and scoped search stay responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
+  const { page, command, running, root } = await browserFixture(t);
   const prompt = 'The selected conversation in a retained workspace.';
   const { task_id: selected } = await command({ op: 'create', profile: 'demo', message: prompt });
   await taskIdle(running.service, selected);
+  const projectRoot = path.join(root, 'Research notes');
+  await mkdir(projectRoot);
+  const { project_id } = await command({
+    op: 'create_project', name: 'Research notes', workspace: { roots: [projectRoot] },
+  });
+  const { task_id: scoped } = await command({
+    op: 'create', profile: 'demo', settings: { project_id }, message: 'Keep this scoped research note.',
+  });
+  await taskIdle(running.service, scoped);
   const input = 'Keep this exact draft.';
   async function sampleAtSize(earlier, size) {
     await page.goto('about:blank');
@@ -36,13 +47,27 @@ test('editing and sending in one conversation stays responsive in a thousand-con
     }
     assert.equal(await composer.inputValue(), input);
     const samples = await page.evaluate(() => globalThis.scaleInputTimes.slice(4).sort((a, b) => a - b));
-    return samples[Math.ceil(samples.length * 0.9) - 1];
+    const searches = [];
+    for (let sample = 0; sample < 29; sample++) {
+      const started = performance.now();
+      const result = await command({ op: 'search_history', project_id, query: 'scoped research note' });
+      searches.push(performance.now() - started);
+      assert.ok(result.hits.some(hit => hit.task.id === scoped && hit.role === 'user'));
+      assert.ok(result.hits.every(hit => hit.task.id === scoped));
+    }
+    const searchSamples = searches.slice(5).sort((a, b) => a - b);
+    return {
+      typing: samples[Math.ceil(samples.length * 0.9) - 1],
+      search: searchSamples[Math.ceil(searchSamples.length * 0.9) - 1],
+    };
   }
 
-  const baseline = await sampleAtSize(1, 16);
+  const baseline = await sampleAtSize(2, 16);
   const populated = await sampleAtSize(16, 1024);
-  assert.ok(populated < 100 && populated < baseline + 45,
-    `P90 input-to-frame latency went from ${baseline.toFixed(1)} ms to ${populated.toFixed(1)} ms`);
+  assert.ok(populated.typing < 100 && populated.typing < baseline.typing + 45,
+    `P90 input-to-frame latency went from ${baseline.typing.toFixed(1)} ms to ${populated.typing.toFixed(1)} ms`);
+  assert.ok(populated.search < baseline.search + 5,
+    `P90 scoped search latency went from ${baseline.search.toFixed(1)} ms to ${populated.search.toFixed(1)} ms`);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const committed = await taskIdle(running.service, selected);
   assert.ok(JSON.stringify(committed.messages).includes(input), 'The browser submits the draft to its selected conversation');
