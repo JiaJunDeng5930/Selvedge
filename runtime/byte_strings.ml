@@ -1,5 +1,14 @@
 open Js_of_ocaml
 
+(* Native indexOf returns byte positions when both operands use the raw representation. *)
+let index start query source =
+  let available = Big_int_Z.big_int_of_int (String.length source) in
+  if Big_int_Z.gt_big_int start available then None else
+    let offset = Big_int_Z.int_of_big_int start in
+    let found = Js.Unsafe.meth_call (Js.bytestring source) "indexOf"
+      [|Js.Unsafe.inject (Js.bytestring query); Js.Unsafe.inject offset|] in
+    if found < 0 then None else Some (Big_int_Z.big_int_of_int found)
+
 let translate transform =
   let compile = Js.Unsafe.pure_js_expr {|
     (function (table) {

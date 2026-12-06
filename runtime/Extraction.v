@@ -33,6 +33,7 @@ Extract Constant Json.reuse_projection =>
 (* Native strings report their byte length without recursively copying suffixes.
    Convert that representable native length to the exact extracted nat. *)
 Extract Constant String.length => "(fun s -> Big_int_Z.big_int_of_int (Stdlib.String.length s))".
+Extract Constant String.index => "Byte_strings.index".
 (* The extracted number is already arbitrary-precision. Format it directly
    instead of reconstructing the inductive binary and decimal digits. *)
 Extract Constant Numbers.show_natural => "Big_int_Z.string_of_big_int".

@@ -1,5 +1,6 @@
 From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json Utf8.
+From Selvedge.Foundation Require TextJson.
 From Selvedge.Kernel Require Import Numbers Domain Codec Conversation Observation State Pagination.
 From Selvedge.Kernel Require TaskRegistry WorkspaceUses.
 From Selvedge.Features Require Work.
@@ -14,13 +15,9 @@ Definition lower_ascii (c : ascii) :=
    if (if b4 then negb (b3 && (b2 || (b1 && b0))) else b0 || b1 || b2 || b3)
    then Ascii b0 b1 b2 b3 b4 true true false else c
  | _ => c end.
-(* Reconstruct once after folding, so long admitted transcripts do not require
-   one compiler stack frame per byte. *)
-Definition lower (s : string) := String.string_of_list_ascii
- (List.rev_append (fold_left (fun acc c => lower_ascii c :: acc) (String.list_ascii_of_string s) []) []).
-Fixpoint contains (query text : string) :=
- if String.prefix query text then true else
- match text with EmptyString => false | String _ rest => contains query rest end.
+Definition lower := TextJson.translate_bytes (fun byte => String (lower_ascii byte) EmptyString).
+Definition contains (query text : string) :=
+ match String.index 0 query text with Some _ => true | None => false end.
 Fixpoint context_prefix (limit : nat) (text : string) : string :=
  match limit, text with
  | S remaining, String _ _ => match Utf8.decode_one text with

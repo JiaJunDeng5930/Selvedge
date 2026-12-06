@@ -1,4 +1,5 @@
 (** Native operations on the byte strings used by extracted Gallina. *)
+val index : Big_int_Z.big_int -> string -> string -> Big_int_Z.big_int option
 val translate : (char -> string) -> string -> string
 
 (** Split into spans with their following separator, including the final span. *)
