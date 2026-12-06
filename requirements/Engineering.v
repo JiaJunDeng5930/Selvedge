@@ -31,6 +31,18 @@ From Selvedge.Foundation Require IndexedRegistry IndexedRegistryProofs.
     UTF-8 mappings. Public execution checks exercise those translations and
     physical effects where pure contracts cannot establish the observation.
 
+    ** Retire replaced implementations
+
+    When replacing an implementation, remove the retired implementation and
+    the code, fixtures and proofs used solely by it. This applies to copies
+    kept only for validation and to copies in proof modules.
+
+    Validate the replacement directly against the existing requirements and
+    the operations that production executes. Proofs equating the retired
+    implementation with its replacement are prohibited. Git history preserves
+    the retired source. Temporary comparisons with earlier revisions belong
+    in the ignored [.workpad] directory.
+
     ** Give operations only their required authority
 
     A request's observations, a domain object's retained state, and a service
