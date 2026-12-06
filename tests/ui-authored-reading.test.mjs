@@ -104,5 +104,6 @@ test('a passage keeps its place when an earlier widget in the same reply grows',
   await source.evaluate(button => button.focus({ preventScroll: true }));
   await page.keyboard.press('Enter');
   await reader.getByRole('button', { name: '收起源码', exact: true }).waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   assert.ok(Math.abs(await offset() - before) < 3, 'The visible passage remains at its original offset');
 });
