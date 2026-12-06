@@ -24,7 +24,6 @@ Definition status_label (value : task) := match task_lifecycle value with
  | Running _ _ => if task_busy value then "Working" else "Ready"
  | Frozen _ _ => "Paused" | Stopped _ _ => "Stopped" | Archived _ => "Archived" end.
 From Selvedge.Kernel Require RealtimeContext.
-From Selvedge.Foundation Require ListCount.
 
 (** Task observations include the frozen context consumed by the experience layer;
     the model-tool settings codec remains the narrower protocol it already owns. *)
@@ -110,9 +109,6 @@ Definition task_snapshot_with_payload (include_history include_tools include_con
  if include_history then [("history", history_json before id history)] else [])
  | value => value end.
 Definition task_snapshot := task_snapshot_with_payload true true true true.
-Definition project_task_count (id : N) (tasks : list task) :=
- N.of_nat (ListCount.count (fun task => match settings_project (task_current_settings task) with
- | Some selected => N.eqb selected id | None => false end) tasks).
 Definition project_reference_json reference :=
  match reference with
  | None => JNull
@@ -126,18 +122,17 @@ Definition project_summary_fields id value count reference :=
  ("task_count", number count); ("sort_order", number (project_order value));
  ("deletion_reference", project_reference_json reference)].
 Definition project_summary_json (state : world) (id : N) (value : project) :=
- JObject (project_summary_fields id value (project_task_count id (world_tasks state))
-  (project_deletion_reference id state)).
-Definition published_project_count id value :=
- N.of_nat (List.length (WorkspaceUses.project_tasks id (TaskRegistry.workspace_uses (world_task_registry value)))).
+ let conversations := project_conversations id state in
+ JObject (project_summary_fields id value (N.of_nat (List.length conversations))
+  (project_reference_from_conversations id state conversations)).
 Definition project_publication_at id value :=
- match find_project id value with
- | Some current => if project_deleted current then JNull else
-   JObject (project_summary_fields id current (published_project_count id value) (project_deletion_reference id value))
+ match ProjectRegistry.lookup_live id (world_project_registry value) with
+ | Some current => project_summary_json value id current
  | None => JNull
  end.
 Definition projects_json (value : world) :=
- map (fun entry => project_summary_json value (fst entry) (snd entry)) (Workspace.ordered_projects (world_projects value)).
+ map (fun '(id, project) => project_summary_json value id project)
+   (ProjectRegistry.ordered (world_project_registry value)).
 Definition graph_snapshot id graph :=
  match Features.graph_json id graph with JObject fields=>JObject(fields++
   [("work_id",optional_number(Selvedge.Features.Domain.graph_work graph))])
@@ -441,7 +436,7 @@ Definition commit_publication (same_task : task -> task -> bool) (before after :
    let sharing_changed := negb (shared_value (F.feature_sharing (world_features before))
      (F.feature_sharing (world_features after))) in
    let affected_projects := if sharing_changed
-     then map fst (Workspace.ordered_projects (world_projects after)) else [] in
+     then map fst (ProjectRegistry.ordered (world_project_registry after)) else [] in
    Some (CommitImpact tasks projects cards instances
      (identities (map (IndexedRegistry.difference_id _) projects ++ flat_map project_affected_by_task changed ++
        flat_map project_affected_by_card cards ++ affected_projects))

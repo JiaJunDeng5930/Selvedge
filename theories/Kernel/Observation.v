@@ -39,8 +39,10 @@ Definition operation_summary (settings : task_settings) (value : operation) := J
   | _ => [] end)).
 Inductive project_reference :=
  | ProjectConversation (id : N) | ProjectBoardCard | ProjectConnection.
-Definition project_deletion_reference (id : N) (value : world) :=
- match WorkspaceUses.project_tasks id (TaskRegistry.workspace_uses (world_task_registry value)) with
+Definition project_conversations id value :=
+ WorkspaceUses.project_tasks id (TaskRegistry.workspace_uses (world_task_registry value)).
+Definition project_reference_from_conversations (id : N) (value : world) conversations :=
+ match conversations with
  | task :: _ => Some (ProjectConversation task)
  | [] => if Selvedge.Features.Domain.board_card_uses_project id
           (Selvedge.Features.Domain.feature_board (world_features value))
@@ -48,6 +50,8 @@ Definition project_deletion_reference (id : N) (value : world) :=
         else if Selvedge.Features.Domain.sharing_retains_project id
           (Selvedge.Features.Domain.feature_sharing (world_features value))
         then Some ProjectConnection else None end.
+Definition project_deletion_reference id value :=
+ project_reference_from_conversations id value (project_conversations id value).
 Definition project_fields (id : N) (value : project) := [
  ("id", number id); ("project_id", number id); ("name", JString (project_name value));
  ("workspace", workspace_json (project_workspace value)); ("guidance", Guidance.json (Domain.project_guidance value));
