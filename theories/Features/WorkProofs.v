@@ -1,5 +1,6 @@
 From Selvedge.Kernel Require TaskBirth.
 From Selvedge.Foundation Require Import RegistryProofs.
+From Selvedge.Foundation Require IndexedRegistry.
 From Stdlib Require Import String List NArith Lia.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import State Codec Numbers LifecycleProofs.
@@ -7,6 +8,7 @@ From Selvedge.Features Require Import Domain State Work WorkUIPatch.
 Import ListNotations.
 Module F:=Selvedge.Features.Domain.
 Module K:=Selvedge.Kernel.State.
+Module Slots:=IndexedRegistry.Slots.
 
 (** A stale writer cannot overwrite source, revision, ownership or task state. *)
 Theorem stale_ui_is_atomic : forall value id previous patch expected,
@@ -110,33 +112,38 @@ Proof.
 Qed.
 Theorem witnessed_root_birth_records_its_work : forall origin before
  (owner : Work.owner_scope origin) (birth : TaskBirth.birth_result before) value tasks works,
- F.association (TaskBirth.birth_id birth) (F.feature_task_owners
-   (world_features (Work.own_birth owner birth value tasks works))) = Some (Work.owner_identity owner).
+ F.explicit_owner (TaskBirth.birth_id birth)
+   (world_features (Work.own_birth owner birth value tasks works)) = Some (Work.owner_identity owner).
 Proof.
- intros; unfold Work.own_birth.
- change (F.association (TaskBirth.birth_id birth)
-   ((TaskBirth.birth_id birth,Work.owner_identity owner)::F.feature_task_owners (world_features value)) = Some (Work.owner_identity owner)).
- unfold F.association; cbn; now rewrite N.eqb_refl.
+ intros. unfold F.explicit_owner, F.task_owners_index, Json.reuse_projection.
+ cbn [Work.own_birth world_features Selvedge.Features.State.with_task_owners
+   F.feature_task_owners F.rebuild_task_ownership fold_right].
+ unfold F.assign_task_owner. cbn [F.task_work_ids]. apply Slots.gss.
 Qed.
 Theorem new_root_ownership_preserves_existing_roots : forall origin before
  (owner : Work.owner_scope origin) (birth : TaskBirth.birth_result before) value tasks works other,
  other <> TaskBirth.birth_id birth ->
- F.association other (F.feature_task_owners (world_features (Work.own_birth owner birth value tasks works))) =
- F.association other (F.feature_task_owners (world_features value)).
+ F.explicit_owner other (world_features (Work.own_birth owner birth value tasks works)) =
+ F.explicit_owner other (world_features value).
 Proof.
- intros origin before owner birth value tasks works other Different; unfold Work.own_birth.
- change (F.association other ((TaskBirth.birth_id birth,Work.owner_identity owner)::F.feature_task_owners (world_features value)) =
-   F.association other (F.feature_task_owners (world_features value))).
- unfold F.association; cbn. apply N.eqb_neq in Different; now rewrite Different.
+ intros origin before owner birth value tasks works other Different.
+ unfold F.explicit_owner, F.task_owners_index, Json.reuse_projection.
+ cbn [Work.own_birth world_features Selvedge.Features.State.with_task_owners
+   F.feature_task_owners F.rebuild_task_ownership fold_right].
+ apply Slots.gso. intro Same. apply Different. now apply IndexedRegistry.key_injective.
 Qed.
 
 (** Explicit ownership wins; an unassociated fork inherits the closest
     explicitly owned ancestor, rather than assuming only roots have owners. *)
 Theorem nearest_ancestor_owns_work : forall value child parent lineage owner,
- F.association child (F.feature_task_owners value)=None ->
- F.association parent (F.feature_task_owners value)=Some owner ->
+ F.explicit_owner child value=None ->
+ F.explicit_owner parent value=Some owner ->
  F.owner_id child (parent::lineage) value=Some owner.
-Proof. intros. unfold F.owner_id. rewrite H. cbn [F.lineage_owner]. now rewrite H0. Qed.
+Proof.
+ intros value child parent lineage owner Child Parent.
+ unfold F.explicit_owner in Child, Parent.
+ unfold F.owner_id. cbn [F.lineage_owner]. now rewrite Child, Parent.
+Qed.
 
 (** An admitted exact-context patch changes the one Work-owned source and
     increments its revision. It cannot rewrite membership or Task execution. *)

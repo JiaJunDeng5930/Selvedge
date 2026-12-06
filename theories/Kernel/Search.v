@@ -2,6 +2,7 @@ From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json Utf8.
 From Selvedge.Kernel Require Import Numbers Domain Codec Conversation Observation State Pagination.
 From Selvedge.Kernel Require TaskRegistry WorkspaceUses.
+From Selvedge.Features Require Work.
 From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 Open Scope string_scope.
@@ -144,10 +145,11 @@ Definition page_reply page after limit :=
   ("has_more",JBool (another_match page));
   ("next_after",if another_match page then number (after+limit)%N else JNull)]).
 
-Definition search_tasks (project : option N) (value : world) : list (N * task) :=
- match project with
- | None => rev_append (indexed (fun id task => (id,task)) 0 (world_tasks value)) []
- | Some id =>
+Definition search_tasks (project work : option N) (value : world) : list (N * task) :=
+ match project,work with
+ | None,None => rev_append (indexed (fun id task => (id,task)) 0 (world_tasks value)) []
+ | None,Some owner => rev_append (Work.task_candidates owner value) []
+ | Some id,_ =>
    let uses := TaskRegistry.workspace_uses (world_task_registry value) in
    let task_ids := WorkspaceUses.project_tasks id uses in
    let entries := flat_map (fun task_id =>
@@ -168,7 +170,7 @@ Definition search (query : string) (project work : option N) (after : N)
  | Some length => if valid_length length then
    let query := lower query in
    let normalize := normalize_for query in
-   let tasks := search_tasks project value in
+   let tasks := search_tasks project work value in
    let page := PageSelection after limit [] false in
    let titles := if include_titles then
      collect_tasks (fun id task => collect_title query project work id task value) tasks page

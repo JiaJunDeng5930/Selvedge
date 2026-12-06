@@ -1,5 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Kernel Require TaskBirth.
+From Selvedge.Kernel Require TaskBirth TaskRegistry WorkspaceUses.
+From Selvedge.Foundation Require IndexedRegistry.
 From Selvedge.Foundation Require Import Json Utf8.
 From Selvedge.Kernel Require Import Numbers Domain State Tasks.
 From Selvedge.Features Require Import Domain State WorkUIPatch.
@@ -13,7 +14,23 @@ Definition lookup (id:N) (value:world) := registry_at id (Selvedge.Features.Doma
 Definition plain_json (id:N) (value:Selvedge.Features.Domain.work) := JObject [("work_id",number id);("name",JString (Selvedge.Features.Domain.work_name value))].
 Definition ui_json (id:N) (value:Selvedge.Features.Domain.work) := JObject [("work_id",number id);("source",JString (Selvedge.Features.Domain.work_ui_source value));("revision",number (Selvedge.Features.Domain.work_ui_revision value))].
 Definition task_owner (id:N) (value:world) := match find_task id value with Some task=>Selvedge.Features.Domain.owner_id id (task_lineage task) (world_features value) | None=>None end.
-Definition task_ids (id:N) (value:world) := fold_right (fun entry rest=>let '(key,task):=entry in match Selvedge.Features.Domain.owner_id key (task_lineage task) (world_features value) with Some owner=>if N.eqb id owner then number key::rest else rest | None=>rest end) [] (indexed (fun key task=>(key,task)) 0 (world_tasks value)).
+Definition task_candidates work value :=
+ let roots := Selvedge.Features.Domain.explicit_tasks_for_work work (world_features value) in
+ let uses := TaskRegistry.workspace_uses (world_task_registry value) in
+ let add candidates id :=
+   match find_task id value with
+   | Some task => IndexedRegistry.Slots.add (IndexedRegistry.key id) task candidates
+   | None => candidates
+   end in
+ TaskRegistry.selected_entries (fold_left (fun candidates root =>
+   fold_left add (WorkspaceUses.ancestor_tasks root uses) (add candidates root))
+   roots (IndexedRegistry.Slots.empty _)).
+Definition task_ids work value :=
+ fold_right (fun '(id,task) rest =>
+   match Selvedge.Features.Domain.owner_id id (task_lineage task) (world_features value) with
+   | Some owner => if N.eqb work owner then number id::rest else rest
+   | None => rest
+   end) [] (task_candidates work value).
 Definition graph_ids (id:N) (value:world) :=
  fold_right (fun entry rest=>let '(key,graph):=entry in
  match graph with
