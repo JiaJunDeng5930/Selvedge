@@ -210,9 +210,14 @@ Definition escape_char c : string :=
  if ascii_code c <? 32 then
    "\u00" ++ String (hex_char (ascii_code c/16)) (String (hex_char (ascii_code c mod 16)) "")
  else String c "".
-Fixpoint escape_acc s reversed:=match s with EmptyString=>String.concat ""(List.rev_append reversed [])
- |String c rest=>escape_acc rest(escape_char c::reversed)end.
-Definition escape_string s:=escape_acc s [].
+Fixpoint translate_acc (translate : ascii -> string) s reversed :=
+ match s with
+ | EmptyString => String.concat "" (List.rev_append reversed [])
+ | String c rest => translate_acc translate rest (translate c :: reversed)
+ end.
+Definition translate_bytes translate s := translate_acc translate s [].
+Definition escape_acc := translate_acc escape_char.
+Definition escape_string := translate_bytes escape_char.
 Definition quote s := """"++escape_string s++"""".
 Fixpoint render_json (value:json) : string :=
  match value with

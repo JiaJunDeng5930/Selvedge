@@ -158,7 +158,7 @@ Proof.
    pose proof (quoted_quote key token_budget
      (":" ++ render_json value ++ (match map member_text members with [] => "" | _ => "," ++ String.concat "," (map member_text members) end) ++ "}" ++ suffix)
      KeyBudget) as KeyScan.
-   rewrite quote_shape in KeyScan. unfold escape_string in KeyScan.
+   rewrite quote_shape in KeyScan. unfold escape_string, translate_bytes in KeyScan.
    repeat rewrite <- string_append_assoc in KeyScan.
    repeat rewrite <- string_append_assoc.
    cbn [String.append] in KeyScan |- *.
@@ -178,7 +178,7 @@ Proof.
      pose proof (IH fuel (key :: seen) ((key,value) :: reversed) suffix ltac:(cbn in *; lia)) as TailScan.
      rewrite map_cons, concat_comma_cons, <- string_append_assoc in TailScan.
      unfold member_text at 1 in TailScan. cbn [fst snd] in TailScan. rewrite quote_shape in TailScan.
-     unfold escape_string in TailScan.
+     unfold escape_string, translate_bytes in TailScan.
      repeat rewrite <- string_append_assoc in TailScan.
      repeat rewrite <- string_append_assoc.
      cbn [String.append] in TailScan |- *.

@@ -1,9 +1,15 @@
 From Stdlib Require Import List NArith ZArith.
-From Selvedge.Foundation Require Json.
+From Selvedge.Foundation Require Json TextJson TextMetrics Utf8.
 From Stdlib Require Export Extraction ExtrOcamlBasic ExtrOcamlNativeString ExtrOcamlNatBigInt ExtrOcamlZBigInt.
 Extraction Language OCaml.
 (* Extracted modules must not shadow native modules used by string mappings. *)
 Extraction Blacklist String List.
+Extract Constant TextJson.translate_bytes => "Byte_strings.translate".
+Extract Constant TextJson.utf8_count => "Byte_strings.scalar_count".
+Extract Constant TextMetrics.utf16_units => "Byte_strings.utf16_units".
+Extract Constant Utf8.chunks => "Byte_strings.chunks".
+Extract Constant Utf8.scalar_count => "Byte_strings.scalar_count".
+Extract Constant Utf8.well_formed => "Byte_strings.well_formed".
 Extract Constant Json.same_reference => "(==)".
 Extract Constant Json.shared_value => "(==)".
 Extract Constant Json.reuse_observation =>

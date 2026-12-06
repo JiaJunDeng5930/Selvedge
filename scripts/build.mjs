@@ -176,6 +176,11 @@ export async function build(options = {}) {
   const assumptionAudit = await readInput('scripts/assumptions.mjs');
   if (selected.includes('schema')) await readInput('scripts/generate-model-schema.mjs');
   const stubsDirectory = '.build/deps/zarith_stubs_js';
+  const byteStringFiles = ['byte_strings.ml', 'byte_strings.mli'];
+  const byteStrings = selected.length
+    ? await Promise.all(byteStringFiles.map(async filename =>
+      [filename, (await readInput(`runtime/${filename}`)).toString('utf8')]))
+    : [];
   let extractionIdentity;
   if (selected.length) {
     const [ocaml, javascript, zarith] = await Promise.all([
@@ -194,7 +199,7 @@ export async function build(options = {}) {
     }
     const extraction = await readInput('runtime/Extraction.v');
     extractionIdentity = digest(JSON.stringify([identity, [ocaml, javascript, zarith, Bun.version],
-      pins, buildScript, buildTools, sourceLayout, assumptionAudit, extraction]));
+      pins, buildScript, buildTools, sourceLayout, assumptionAudit, extraction, byteStrings]));
   }
   const state = await exists('.build/build-state.json') ? JSON.parse(await readFile(stateFile, 'utf8')) : {};
   const next = {};
@@ -355,6 +360,9 @@ export async function build(options = {}) {
       await run('rocq', ['c', ...flags, extractionFile]);
       await writeChanged(`${directory}/${target.model}.ml`, `include Json\ninclude Extract${target.model}\n`);
       await writeChanged(`${directory}/json_io.ml`, jsonIo);
+      for (const [filename, source] of byteStrings) {
+        await writeChanged(`${directory}/${filename}`, source);
+      }
       if (!persistence) await writeChanged(`${directory}/entry.ml`, runtime);
       // Extraction and its runtime wrappers share one dependency-ordered unit
       // list. A wrapper is compiled and linked exactly once, like every unit.
