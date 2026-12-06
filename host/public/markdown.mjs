@@ -7,7 +7,7 @@ let displayId = 0;
 let displayFrame = null;
 function paint(time) {
   displayFrame = null;
-  const start = performance.now();
+  const deadline = performance.now() + 6;
   // A history page can introduce many Markdown instances at once. They share
   // a main-thread budget instead of each claiming a whole animation frame.
   const last = displayId;
@@ -15,14 +15,14 @@ function paint(time) {
     const callback = displayJobs.get(id);
     displayJobs.delete(id);
     landingJobs.delete(id);
-    callback(time);
+    callback(time, deadline);
   };
   for (const id of landingJobs) {
-    if (id > last || performance.now() - start >= 6) break;
+    if (id > last || performance.now() >= deadline) break;
     run(id);
   }
   for (const id of displayJobs.keys()) {
-    if (id > last || performance.now() - start >= 6) break;
+    if (id > last || performance.now() >= deadline) break;
     run(id);
   }
   if (displayJobs.size && displayFrame === null) displayFrame = requestAnimationFrame(paint);
@@ -76,7 +76,7 @@ export class PacedText {
   }
   schedule() {
     if (!this.stopped && this.scheduled === null) {
-      this.scheduled = this.frame(time => this.tick(time));
+      this.scheduled = this.frame((time, deadline) => this.tick(time, deadline));
       if (this.frame === scheduleDisplay && this.visible < this.priorityLength) landingJobs.add(this.scheduled);
     }
   }
@@ -84,17 +84,18 @@ export class PacedText {
     this.priorityLength = Math.max(this.priorityLength, length);
     if (this.frame === scheduleDisplay && displayJobs.has(this.scheduled)) landingJobs.add(this.scheduled);
   }
-  tick(time) {
+  tick(time, deadline = -Infinity) {
     this.scheduled = null;
     if (this.stopped) return;
     if (this.defer?.() || this.smooth && time - this.last < 32) { this.schedule(); return; }
     this.last = time;
-    const backlog = this.target.length - this.visible;
-    const size = this.smooth && !this.done ? Math.max(24, Math.ceil(backlog / 5)) : 4096;
-    let end = Math.min(this.target.length, this.visible + Math.min(4096, size));
-    // Keep surrogate pairs intact, including a pair split between arrivals.
-    if (end > this.visible && /[\uD800-\uDBFF]/.test(this.target[end - 1]) && (end < this.target.length || !this.done)) end--;
-    if (end > this.visible) {
+    while (this.visible < this.target.length) {
+      const backlog = this.target.length - this.visible;
+      const size = this.smooth && !this.done ? Math.max(24, Math.ceil(backlog / 5)) : 4096;
+      let end = Math.min(this.target.length, this.visible + Math.min(4096, size));
+      // Keep surrogate pairs intact, including a pair split between arrivals.
+      if (/[\uD800-\uDBFF]/.test(this.target[end - 1]) && (end < this.target.length || !this.done)) end--;
+      if (end === this.visible) break;
       const chunk = this.target.slice(this.visible, end);
       this.metrics.characters += chunk.length;
       this.metrics.batches++;
@@ -104,7 +105,9 @@ export class PacedText {
       this.metrics.maxParseMs = Math.max(this.metrics.maxParseMs, performance.now() - start);
       this.visible = end;
       this.settlePrefixes();
+      if (this.smooth || this.stopped || performance.now() >= deadline || this.defer?.()) break;
     }
+    if (this.stopped) return;
     if (this.visible < this.target.length) this.schedule();
     else if (this.done) {
       this.stopped = true;
