@@ -178,6 +178,10 @@ dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="collecti
 [data-workspace-navigation="collection"]:not(dialog *) {
   mask-image: linear-gradient(to bottom, transparent, #000 7px);
 }
+[data-workspace-sidebar]:not(dialog *) [data-task-tree-row]:not(:hover, :focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--task-row-height);
+}
 
 dialog[data-semantic-key="task-navigation"] [data-workspace-navigation="header"] h2 {
   margin: 0;

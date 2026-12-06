@@ -319,6 +319,20 @@ Definition navigation_without_layers context := without_fields ["layers";"genera
  (state_section "navigation" context).
 Definition current_route ctx :=
  Session.location (Session.navigation_state (prepared_state ctx)).
+Definition navigation_selection_rows before after :=
+ let snapshot := prepared_world after in
+ let prior := prepared_state before in let current := prepared_state after in
+ match current_route before,current_route after with
+ | Conversation old,Conversation next =>
+   let layout context := without_fields ["location"] (navigation_without_layers context) in
+   if negb (N.eqb old next) && shared_value (prepared_world before) snapshot &&
+      Json.equal (layout before) (layout after) &&
+      Read.same_id (Projection.selected_project snapshot prior) (Projection.selected_project snapshot current)
+   then match Read.find_task old snapshot,Read.find_task next snapshot with
+   | Some previous,Some selected => map (Projection.task_with_visible_title current) [previous;selected]
+   | _,_=>[] end
+   else []
+ | _,_=>[] end.
 Definition shell_mode_changed before after :=
  match prepared_environment before,prepared_environment after with
  |Some a,Some b=>match capacity (current_route before) a,capacity (current_route after) b with
@@ -513,13 +527,9 @@ Definition task_composer_projection_changed task before after :=
  task_workspace_changed task before after ||
  world_fields_changed ["profiles";"defaults";"projects"] before after.
 Definition task_actions_projection_changed task before after :=
- let child_id entry := match natural_field "side_parent" entry with
-   | Some id => if N.eqb task id then value_or JNull (field "id" entry) else JNull
-   | None => JNull end in
- task_field_changed ["status";"status_label";"working";"side_parent";"side_return_status";"work_id";"archive_restore"] task before after ||
- task_relation_title_changed "side_parent" task before after ||
- existsb (fun '(old, current) => negb (Json.equal (child_id old) (child_id current)))
-   (World.changed_task_rows (prepared_world before) (prepared_world after)).
+ task_field_changed ["status";"status_label";"working";"side_parent";"side_children";"side_return_status";
+                     "work_id";"archive_restore"] task before after ||
+ task_relation_title_changed "side_parent" task before after.
 Definition reply_projection_changed task before after :=
  let source context:=Projection.document_context (prepared_world context) (prepared_state context) in
  let retention context:=Session.document_retention (prepared_state context) in
@@ -606,8 +616,10 @@ Definition planned_regions (context : prepared) : option region_plan :=
  let voice_before:=Projection.active_voice_task (prepared_state before) in
  let voice_after:=Projection.active_voice_task current in
  let voice_owner_changed:=negb(Read.same_id voice_before voice_after) in
+ let selection_rows:=navigation_selection_rows before context in
+ let selection_only:=match selection_rows with []=>false|_=>true end in
  let nav:=invalidate || resized || voice_owner_changed || (snapshot && navigation_world_changed before context) ||
-   negb(Json.equal(navigation_without_layers before)(navigation_without_layers context)) ||
+   (negb selection_only && negb(Json.equal(navigation_without_layers before)(navigation_without_layers context))) ||
    state_changed ["collapsed_projects";"collapsed_tasks"] before context in
  let connection_failure ctx:=Services.connection_failure(Services.connection
    (Session.service_state(prepared_state ctx))) in
@@ -630,16 +642,19 @@ Definition planned_regions (context : prepared) : option region_plan :=
    if invalidate || resized || overlay_projection_dirty before context incoming snapshot layer ||
       negb (Json.equal (value_or JNull(option_map V.overlay_region_descriptor(old_descriptor layer)))
          (V.overlay_region_descriptor layer)) then
-     [broad_change key (overlay_roots(V.view_overlay_region layer world current size (compact_picker env))) old]
+     match V.view_overlay_region layer world current size (compact_picker env),old with
+     | [],[]=>[]
+     | nodes,_=>[broad_change key (overlay_roots nodes) old] end
    else []) layers in
  let removed_layers:=flat_map (fun layer=>
    let key:=overlay_key layer in
    if existsb (fun next=>String.eqb key(overlay_key next)) layers then []
-   else [broad_change key [] (cached_region controls key)]) old_layers in
+   else match cached_region controls key with
+    | []=>[] | old=>[broad_change key [] old] end) old_layers in
  let layers_changed_in_drawer:=existsb (fun change=>String.eqb (changed_identity change)
    (overlay_key V.DrawerOverlay)) (layer_changes++removed_layers)%list in
- let rows:=if snapshot && negb nav && negb layers_changed_in_drawer then
-   match changed_navigation_rows before context with
+ let rows:=if negb nav && negb layers_changed_in_drawer then
+   match (selection_rows ++ (if snapshot then changed_navigation_rows before context else []))%list with
    |[]=>[]
    |changed=>
    flat_map (fun key=>match cached_region_entry controls key with

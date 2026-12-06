@@ -109,6 +109,7 @@ let pendingHistoryLocation = null;
 let historyLocation = null;
 let searchResultsPosition = null;
 let historyResultsNode = null;
+let presentedNavigationGeneration = null;
 let boardTrack = null;
 let boardQuery = '';
 let boardFirstLane = null;
@@ -578,7 +579,7 @@ function render(mode = 'region') {
     fatal(error);
   }
 }
-function refreshPageLayout(previous, offset, routeChanged) {
+function refreshPageLayout(previous, offset, routeChanged, previousMain) {
   const track = surface.querySelector('[data-page-region="board-stages"]');
   const query = surface.querySelector('[data-semantic-key="board-search"]')?.value.trim() ?? '';
   if (track && (track !== boardTrack || query !== boardQuery) && track.scrollWidth > track.clientWidth) {
@@ -618,7 +619,7 @@ function refreshPageLayout(previous, offset, routeChanged) {
   if (previous) searchResultsPosition = { key: previous.dataset.key, offset };
   if (routeChanged || previous) {
     const main = surface.querySelector('[data-measure-region="main"] > main');
-    main?.scrollTo(0, 0);
+    if (main && !(previousMain?.node === main && previousMain.atOrigin)) main.scrollTo(0, 0);
   }
   if (current) current.parentElement.scrollTop =
     current.dataset.key === searchResultsPosition?.key ? searchResultsPosition.offset : 0;
@@ -653,16 +654,24 @@ function present(mode) {
   const previousResults = historyResultsNode?.isConnected ? historyResultsNode : null;
   const scrollport = !streamed ? previousResults?.parentElement : null;
   const offset = scrollport?.scrollTop;
+  const navigationGeneration = state.navigation.generation;
+  const observingMain = !streamed && (previousResults ||
+    !sameGeneration(presentedNavigationGeneration, navigationGeneration));
+  const main = observingMain ? surface.querySelector('[data-measure-region="main"] > main') : null;
+  // Reading the mounted scrollport before applying the patch avoids forcing
+  // layout of the replacement when the reused scrollport is already at its origin.
+  const previousMain = main ? { node: main, atOrigin: main.scrollLeft === 0 && main.scrollTop === 0 } : null;
   const active = document.activeElement;
   const searchControl = active?.matches('[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
   const regions = !streamed && renderer.renderRegions(materialize('region'), generation);
   if (!streamed && !regions) throw new Error('Unable to publish the native regions');
   const pageChanged = starting || regions?.page_changed;
   if (pageChanged) {
-    refreshPageLayout(previousResults, offset, regions?.route_changed);
+    refreshPageLayout(previousResults, offset, regions?.route_changed, previousMain);
     focusCollapsedSearch(searchControl, historyResultsNode);
     synchronizeWorkflowViewport();
   }
+  if (!streamed) presentedNavigationGeneration = navigationGeneration;
   if (!streamed && draftRecovery) {
     const view = initialConversation === undefined
       ? 'main:has(> [data-page-region="creation-introduction"])'
@@ -1525,7 +1534,7 @@ function waitingForReadingPassage(reader) {
 }
 function layoutReading(initialOnly = false) {
   const modal = activeModal();
-  const fontSize = getComputedStyle(document.documentElement).fontSize;
+  const ready = [];
   for (const node of surface.querySelectorAll('[data-reading-root="true"]')) {
     if (modal && !modal.contains(node)) continue;
     const locating = pendingHistoryLocation && historyReaderOwns(node, pendingHistoryLocation);
@@ -1533,17 +1542,21 @@ function layoutReading(initialOnly = false) {
     const completing = node.hasAttribute('data-reading-initial');
     if (initialOnly && readingVisits.get(node) === generation && !locating && !completing) continue;
     if (readingVisits.get(node) !== generation || locating || completing) {
-      const loading = locating || (!currentHistoryLocation(node) && waitingForReadingPassage(node));
-      node.toggleAttribute('data-reading-initial', Boolean(loading));
+      const loading = Boolean(locating || (!currentHistoryLocation(node) && waitingForReadingPassage(node)));
+      node.toggleAttribute('data-reading-initial', loading);
       // Keep the text measurable for history search while the reader is hidden.
-      node.inert = Boolean(loading);
+      if (node.inert !== loading) node.inert = loading;
       if (loading) continue;
       // The same viewport that receives the first visible frame must receive
       // its reading position before paint. Later live updates stay visible.
       readingVisits.set(node, generation);
       readingLayouts.delete(node);
     }
-    if (locating) continue;
+    ready.push({ node, completing });
+  }
+  if (!ready.length) return;
+  const fontSize = getComputedStyle(document.documentElement).fontSize;
+  for (const { node, completing } of ready) {
     const dock = node.closest('[data-view]')?.querySelector('[data-composer-dock]');
     const key = readingKey(node);
     const state = readings.get(key);

@@ -1482,7 +1482,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    [("data-task-tree-row","");("data-task-status",status);("data-reveal-on-layout",flag selected)]
    [("display","flex");("align-items","center");("min-inline-size","0")] [] empty
    (map row_control (filter(fun pair=>negb(nested pair))paired)) in
- element "div" [("data-task-id",text_number task);("aria-current",flag selected);("data-task-tree-entry","")] [] empty
+ element "div" [("data-task-id",text_number task);("data-task-tree-entry","")] [] empty
  (row::map snd(filter nested paired))
  |S.ObjectGroup object=>element "section"
    [("aria-labelledby",group_heading_keys key(S.node_children value))][]empty

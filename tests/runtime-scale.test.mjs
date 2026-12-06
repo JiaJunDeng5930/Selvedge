@@ -4,16 +4,18 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { browserFixture } from './fixtures/browser.mjs';
+import { interactiveMarkdownFixture } from './fixtures/interactive-markdown.mjs';
 import { taskIdle } from './support.mjs';
 
 const taskEntry = (page, id) => page.getByRole('navigation', { name: 'Task tree', exact: true })
   .locator(`[data-task-id="${id}"] > [data-task-tree-row] > button[data-semantic-key="open"]`);
 
-test('editing, sending and scoped search stay responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
+test('switching, editing, sending and scoped search stay responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
   const { page, command, running, root } = await browserFixture(t);
   const prompt = 'The selected conversation in a retained workspace.';
   const { task_id: selected } = await command({ op: 'create', profile: 'demo', message: prompt });
   await taskIdle(running.service, selected);
+  const { task_id: neighbor } = await command({ op: 'create_idle', profile: 'demo' });
   const projectRoot = path.join(root, 'Research notes');
   await mkdir(projectRoot);
   const { project_id } = await command({
@@ -30,6 +32,26 @@ test('editing, sending and scoped search stay responsive in a thousand-conversat
 
     await page.goto(running.url);
     await taskEntry(page, selected).click();
+    const switches = [];
+    let previous = selected;
+    for (let visit = 0; visit < 14; visit++) {
+      const target = visit % 2 === 0 ? neighbor : selected;
+      const entry = taskEntry(page, target);
+      switches.push(await entry.evaluate((button, id) => new Promise(resolve => {
+        const started = performance.now();
+        const observer = new MutationObserver(() => {
+          if (!document.querySelector(`[data-view="main-task/${id}"] [data-composer-dock]`)) return;
+          observer.disconnect();
+          requestAnimationFrame(() => resolve(performance.now() - started));
+        });
+        observer.observe(document.getElementById('surface'), { subtree: true, childList: true });
+        button.click();
+      }), target));
+      assert.equal(await entry.getAttribute('aria-current'), 'true');
+      assert.equal(await entry.evaluate(button => button.closest('[data-task-tree-row]').dataset.revealOnLayout), 'true');
+      assert.equal(await taskEntry(page, previous).getAttribute('aria-current'), 'false');
+      previous = target;
+    }
     const composer = page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true });
     await composer.fill('');
     await composer.focus();
@@ -56,14 +78,18 @@ test('editing, sending and scoped search stay responsive in a thousand-conversat
       assert.ok(result.hits.every(hit => hit.task.id === scoped));
     }
     const searchSamples = searches.slice(5).sort((a, b) => a - b);
+    const switchSamples = switches.slice(4).sort((a, b) => a - b);
     return {
+      switch: switchSamples[Math.ceil(switchSamples.length * 0.9) - 1],
       typing: samples[Math.ceil(samples.length * 0.9) - 1],
       search: searchSamples[Math.ceil(searchSamples.length * 0.9) - 1],
     };
   }
 
-  const baseline = await sampleAtSize(2, 16);
+  const baseline = await sampleAtSize(3, 16);
   const populated = await sampleAtSize(16, 1024);
+  assert.ok(populated.switch < 110 && populated.switch < baseline.switch + 50,
+    `P90 conversation switching latency went from ${baseline.switch.toFixed(1)} ms to ${populated.switch.toFixed(1)} ms`);
   assert.ok(populated.typing < 100 && populated.typing < baseline.typing + 45,
     `P90 input-to-frame latency went from ${baseline.typing.toFixed(1)} ms to ${populated.typing.toFixed(1)} ms`);
   assert.ok(populated.search < baseline.search + 5,
@@ -199,24 +225,85 @@ test('opening and continuing a long committed conversation stays within the read
   assert.ok(fixture.requests[next], 'The follow-up reaches the provider');
   const preview = 'Here is the next part of the report.';
   await page.evaluate(text => {
-    globalThis.followUpPainted = false;
+    globalThis.followUpPainted = null;
     const observer = new MutationObserver(records => {
       const published = records.some(record =>
         (record.type === 'characterData' && record.target.textContent === text) ||
         Array.from(record.addedNodes).some(node => node.textContent?.includes(text)));
       if (published) {
         observer.disconnect();
-        requestAnimationFrame(() => { globalThis.followUpPainted = true; });
+        requestAnimationFrame(() => { globalThis.followUpPainted = performance.timeOrigin + performance.now(); });
       }
     });
     observer.observe(document.getElementById('surface'), { subtree: true, childList: true, characterData: true });
   }, preview);
-  const started = performance.now();
+  const started = Date.now();
   fixture.emit(next, `${preview}\n\n`);
-  await page.waitForFunction(() => globalThis.followUpPainted, null, { timeout: 3500 });
-  const elapsed = performance.now() - started;
+  const displayed = await page.waitForFunction(() => globalThis.followUpPainted, null, { timeout: 3500 });
+  const elapsed = await displayed.jsonValue() - started;
   assert.ok(elapsed < 2200, `The first visible follow-up fragment took ${elapsed.toFixed(0)} ms`);
   await reading.getByText(preview, { exact: true }).waitFor();
   fixture.finish(next);
   await taskIdle(running.service, large.task, 60000);
+});
+
+test('reading and searching a Work stays responsive as other Works accumulate tasks', { timeout: 240000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers: { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply));
+    assert.equal(reply.ok, true, JSON.stringify(reply));
+    return reply.result;
+  }
+
+  const { work_id } = await command({ op: 'create_work', name: 'Retained evidence' });
+  const unrelated = await command({ op: 'create_work', name: 'Routine backlog' });
+  const { task_id: root } = await command({ op: 'create_work_task', work_id, profile: 'demo',
+    message: 'Prepare the evidence.' });
+  await taskIdle(fixture.running.service, root);
+  const query = 'scoped follow-up evidence';
+  const { children: [child] } = await command({ op: 'fork', task_id: root, child_count: 1,
+    messages: [query] });
+  await taskIdle(fixture.running.service, child);
+
+  async function sample(earlier, size) {
+    for (let first = earlier; first < size; first += 16) {
+      const created = [];
+      for (let count = first; count < Math.min(first + 16, size); count++) {
+        const { task_id } = await command({ op: 'create_work_task', work_id: unrelated.work_id, profile: 'demo',
+          message: count === 0 ? query : 'Finish a routine note.' });
+        created.push(task_id);
+      }
+      const last = created.pop();
+      await taskIdle(fixture.running.service, last);
+      await Promise.all(created.map(task => taskIdle(fixture.running.service, task)));
+    }
+    const searchTimes = [];
+    const readTimes = [];
+    for (let repetition = 0; repetition < 24; repetition++) {
+      const searchStart = performance.now();
+      const results = await command({ op: 'search_history', work_id, query, limit: 1, include_titles: true });
+      searchTimes.push(performance.now() - searchStart);
+      assert.equal(results.hits.length, 1);
+      assert.equal(results.hits[0].task.id, child);
+      const readStart = performance.now();
+      const work = await command({ op: 'read_work', work_id });
+      readTimes.push(performance.now() - readStart);
+      assert.deepEqual(work.task_ids, [root, child]);
+    }
+    const p90 = times => times.slice(4).sort((a, b) => a - b)[17];
+    return { search: p90(searchTimes), read: p90(readTimes) };
+  }
+
+  const small = await sample(0, 16);
+  const large = await sample(16, 1024);
+  assert.ok(large.search < small.search + 6,
+    `Search P90 went from ${small.search.toFixed(1)} ms to ${large.search.toFixed(1)} ms`);
+  assert.ok(large.read < small.read + 6,
+    `Work read P90 went from ${small.read.toFixed(1)} ms to ${large.read.toFixed(1)} ms`);
 });

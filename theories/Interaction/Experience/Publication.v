@@ -147,9 +147,19 @@ Definition fork_observation (include_capacity:bool) (id:N)(task:task)(value:worl
  if include_capacity then [("capacities",JArray(map(fun ancestor=>match Tasks.ancestor_capacity value ancestor with
   |None=>JNull|Some(descendants,limit)=>JObject[("descendants",number descendants);("limit",number limit)]end)
   (id::task_lineage task)))] else []).
+Definition side_children_json id value :=
+ let uses := TaskRegistry.workspace_uses (world_task_registry value) in
+ JArray (flat_map (fun child =>
+   match find_task child value with
+   | Some current => match task_side_parent current with
+     | Some parent => if N.eqb id parent then [number child] else []
+     | None => [] end
+   | None => [] end) (WorkspaceUses.ancestor_tasks id uses)).
 Definition task_snapshot_fields_in_world include_history include_tools include_context include_history_facts include_capacity id task value :=
  match task_snapshot_with_payload include_history include_tools include_context include_history_facts id task value with
- |JObject fields=>JObject(fields++[("fork",fork_observation include_capacity id task value)])|result=>result end.
+ |JObject fields=>JObject(fields++[("fork",fork_observation include_capacity id task value)] ++
+    if include_capacity then [("side_children",side_children_json id value)] else [])
+ |result=>result end.
 Definition task_snapshot_in_world := task_snapshot_fields_in_world true true true true true.
 Definition task_publication (previous : option task) (appended : option (list message))
  (fork_affected : unit -> bool) id (current : task) (value : world) :=
@@ -165,7 +175,8 @@ Definition task_publication (previous : option task) (appended : option (list me
 
 Definition task_publication_references (include_capacity:bool) id task value :=
  JObject (task_label_fields id task (world_features value) ++
-   if include_capacity then [("fork", fork_observation true id task value)] else []).
+   if include_capacity then [("fork", fork_observation true id task value);
+     ("side_children",side_children_json id value)] else []).
 Record task_reference_change := TaskReferenceChange {
  reference_id : N;
  reference_task : task;

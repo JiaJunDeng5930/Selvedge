@@ -670,7 +670,7 @@ button:is([data-help], [data-overflow-help])[aria-disabled="true"] { cursor: def
   min-block-size: var(--task-row-height);
   border-radius: 6px;
 }
-[data-task-tree-entry][aria-current="true"] > [data-task-tree-row] {
+[data-task-tree-row][data-reveal-on-layout="true"] {
   background: var(--selvedge-selection);
 }
 [data-task-tree-row] > button[data-semantic-key="open"] {
