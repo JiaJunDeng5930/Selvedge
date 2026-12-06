@@ -250,13 +250,12 @@ Definition card_fact value id card := JArray [
  JBool (BoardFacts.workflow_in_progress id value)].
 Definition card_save_facts (value : world) :=
  let board := BoardFacts.registry value in
- let cards := Selvedge.Features.Domain.board_cards board in
  JObject [
   ("automatic", JBool (Selvedge.Features.Domain.board_automatic board));
   ("draft_profile", JString (Selvedge.Features.Domain.board_draft_profile board));
-  ("identity_available", JBool (N.ltb (N.of_nat (List.length cards)) 4294967295));
+  ("identity_available", JBool (N.ltb (IndexedRegistry.next (BoardFacts.rows value)) 4294967295));
   ("order", JArray (map number (Selvedge.Features.Domain.board_order board)));
-  ("cards", JArray (Features.present_values (card_fact value) cards));
+  ("cards", JArray (map (fun '(id,card) => card_fact value id card) (BoardFacts.retained_rows value)));
   ("projects", JArray (map (fun item => number (fst item))
     (filter (fun item => negb (project_deleted (snd item)))
       (indexed (fun id project => (id,project)) 0 (world_projects value)))));

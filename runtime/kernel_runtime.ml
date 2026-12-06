@@ -73,7 +73,7 @@ let changed_tasks impact =
     changed_task (Big_int_Z.int_of_big_int change.IndexedRegistry.difference_id)
       change.IndexedRegistry.difference_before change.IndexedRegistry.difference_after)
     impact.Publication.changed_task_rows
-  |> List.sort (fun left right -> Int.compare left.id right.id)
+  |> List.sort (fun left right -> Stdlib.Int.compare left.id right.id)
 
 let task_writes changes =
   let number value = Js.Unsafe.inject (Js.number_of_float (float_of_int value)) in

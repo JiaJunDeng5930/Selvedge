@@ -96,7 +96,7 @@ Definition card_json_in_world (value:world) (id:N) (card:Selvedge.Features.Domai
  ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (BoardFacts.deletable id card value))])]) | other=>other end.
 Definition board_json_in_world (value:world) :=
  let board:=Selvedge.Features.Domain.feature_board (world_features value) in JObject [
- ("cards", JArray (present_values (card_json_in_world value) (Selvedge.Features.Domain.board_cards board)));
+ ("cards", JArray (map (fun '(id,card) => card_json_in_world value id card) (BoardFacts.retained_rows value)));
  ("order", JArray (map number (Selvedge.Features.Domain.board_order board)));
  ("automatic", JBool (Selvedge.Features.Domain.board_automatic board));
  ("draft_profile", JString (Selvedge.Features.Domain.board_draft_profile board))].

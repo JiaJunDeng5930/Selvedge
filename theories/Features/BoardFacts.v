@@ -1,5 +1,6 @@
 From Selvedge.Features Require WorkflowTypes.
 From Stdlib Require Import String List Bool NArith.
+From Stdlib Require FSets.FMapAVL Structures.OrderedTypeEx.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry ScopedRegistry.
 From Selvedge.Foundation Require DependencyIndex.
@@ -87,7 +88,9 @@ Definition queued_candidate (card:Selvedge.Features.Domain.card) :=
  match Selvedge.Features.Domain.draft_owner (Selvedge.Features.Domain.card_contents card) with Selvedge.Features.Domain.ProfileOwner _=>true|_=>false end.
 
 Module F := Selvedge.Features.Domain.
+Module CardIds := FMapAVL.Make OrderedTypeEx.N_as_OT.
 Record card_dependencies := CardDependencies {
+ retained_cards : CardIds.t F.card;
  task_cards : DependencyIndex.t N;
  owner_cards : DependencyIndex.t N;
  owner_unlinked : DependencyIndex.t N;
@@ -116,16 +119,21 @@ Definition update_dependencies (add : bool) id (candidate : option F.card) curre
            | None => IndexedRegistry.Slots.remove address profiles | Some _ => profiles end
        | _ => profiles end)
      else (queues, profiles) in
-   CardDependencies (fst linked) (snd linked)
+   CardDependencies
+     (if add then CardIds.add id card (retained_cards current) else CardIds.remove id (retained_cards current))
+     (fst linked) (snd linked)
      (if unlinked card then update address (owner_unlinked current) else owner_unlinked current)
      queues profiles
  end.
 Definition projections := DependencyIndex.project
- (CardDependencies (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _)
+ (CardDependencies (CardIds.empty _) (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _)
    (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _))
  (update_dependencies true) (update_dependencies false).
 Definition rows value := F.board_card_registry (registry value).
 Definition dependencies value := projections (rows value).
+Definition retained_entries : CardIds.t F.card -> list (N * F.card) :=
+ Json.reuse_observation (@CardIds.elements F.card).
+Definition retained_rows value := retained_entries (retained_cards (dependencies value)).
 Definition linked_card_ids task value :=
  DependencyIndex.members (IndexedRegistry.key task) (task_cards (dependencies value)).
 Definition unlinked_card_ids profile value :=
