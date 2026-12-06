@@ -977,10 +977,14 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |Roles.WorkTabGroup=>styles++[("max-inline-size",Typography.px
    (List.length(S.node_children value)*Typography.scaled(Layout.root_font_size_milli env)232))]
  |_=>styles end in
- let styles:=match role,meaning with
- |Roles.Content,S.Region=>if fact_content(S.node_children value)then
-   styles++[("display","flex");("flex-direction","column");("gap","4px")]else styles
- |_,_=>styles end in
+ let '(attrs,styles):=match role,meaning with
+ |Roles.Content,S.Region=>
+   let facts:=S.node_children value in
+   if fact_content facts then
+    let attrs:=match facts with [ _;_ ]=>("data-labelled-fact","")::attrs|_=>attrs end in
+    (attrs,styles++[("display","flex");("flex-direction","column");("gap","4px")])
+   else (attrs,styles)
+ |_,_=>(attrs,styles) end in
  let element tag extra events metadata content:=
  let field_styles:=if String.eqb tag "input" || String.eqb tag "textarea" || String.eqb tag "select"
    then native_field_properties (match attribute_value "type" extra with Some kind=>kind|None=>"" end)

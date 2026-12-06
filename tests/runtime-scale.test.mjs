@@ -116,7 +116,7 @@ test('a long fragmented reply reaches the browser and the journal within the str
     'The committed provider item contains the exact streamed reply');
 });
 
-test('opening a long committed conversation presents its latest reply within the reading budget', { timeout: 120000 }, async t => {
+test('opening and continuing a long committed conversation stays within the reading budget', { timeout: 120000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, running } = fixture;
   const reading = page.getByRole('region', { name: 'Conversation', exact: true });
@@ -164,10 +164,25 @@ test('opening a long committed conversation presents its latest reply within the
     const elapsed = await page.evaluate(() => globalThis.historyOpened);
     const visibleHistory = await reading.getByText(/^Stored report item \d+\.$/).allTextContents();
     assert.deepEqual(visibleHistory.slice(-8), paragraphs.slice(-8));
-    return elapsed;
+    return { task, elapsed };
   }
 
   const small = await openHistory(64);
   const large = await openHistory(2048);
-  assert.ok(large < 4500, `Opening history took ${small.toFixed(0)} ms for 64 messages and ${large.toFixed(0)} ms for 2048 messages`);
+  assert.ok(large.elapsed < 3500,
+    `Opening history took ${small.elapsed.toFixed(0)} ms for 64 messages and ${large.elapsed.toFixed(0)} ms for 2048 messages`);
+
+  const next = fixture.requests.length;
+  await command({ op: 'send', task_id: large.task, message: 'Continue the stored report.' });
+  const deadline = Date.now() + 10000;
+  while (!fixture.requests[next] && Date.now() < deadline) await delay(10);
+  assert.ok(fixture.requests[next], 'The follow-up reaches the provider');
+  const preview = 'Here is the next part of the report.';
+  const started = performance.now();
+  fixture.emit(next, `${preview}\n\n`);
+  await reading.getByText(preview, { exact: true }).waitFor({ timeout: 3500 });
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 2200, `The first visible follow-up fragment took ${elapsed.toFixed(0)} ms`);
+  fixture.finish(next);
+  await taskIdle(running.service, large.task, 60000);
 });
