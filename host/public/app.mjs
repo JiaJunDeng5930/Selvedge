@@ -511,6 +511,13 @@ function dispatch(input) {
   if (disposed) return;
   return applyDecision(decide('step', { input }));
 }
+function dispatchStreamDeltas(notices) {
+  if (notices.length < 2 || !notices.every(notice => notice.type === 'delta')) return false;
+  const decision = decide('stream_deltas', { notices });
+  if (!decision) return false;
+  applyDecision(decision);
+  return true;
+}
 function applyDecision(decision) {
   const collection = decision.effects.find(effect => effect.type === 'push_collection_conversation');
   const position = collection ? {
@@ -1714,19 +1721,18 @@ async function authenticate(effect) {
         streamNotices = [];
         const namespace = publication.namespace;
         if (disposed || connection !== controller || controller.signal.aborted) return;
-        if (notices.length > 1 && notices.every(notice => notice.type === 'delta')) {
-          const decision = decide('stream_deltas', { notices });
-          if (decision) { applyDecision(decision); return; }
-        }
+        if (dispatchStreamDeltas(notices)) return;
         let started = performance.now();
-        for (const value of notices) {
+        for (let index = 0; index < notices.length; index++) {
           if (performance.now() - started >= 8) {
             await new Promise(resolve => setTimeout(resolve, 0));
             started = performance.now();
           }
           if (disposed || connection !== controller || controller.signal.aborted ||
               publication.namespace !== namespace) return;
-          dispatch({ type: 'stream', value });
+          // The first notice can mount a preview without a prior part to append to.
+          if (index === 1 && dispatchStreamDeltas(notices.slice(index))) return;
+          dispatch({ type: 'stream', value: notices[index] });
         }
       },
       current: () => !disposed && connection === controller && !controller.signal.aborted,
