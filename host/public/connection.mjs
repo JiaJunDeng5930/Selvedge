@@ -1,6 +1,9 @@
 import { EventFrames } from './events.mjs';
 
 const commandSnapshotWaitMs = 750;
+// A publication can apply consecutive deltas in one native update. Bound the
+// queued window while allowing a burst to reuse that update.
+const streamNoticeLimit = 256;
 
 /** Observe one authenticated connection. Retry and failure admission belong to the extracted model. */
 export async function observeConnection({ request, fetchEvents, signal, sequence, snapshot, ready, notice,
@@ -107,7 +110,7 @@ export async function observeConnection({ request, fetchEvents, signal, sequence
         else {
           if (notice(event)) queueStreams();
           if (dirty) dirtyNoticeCount++;
-          if (dirty && (lifecycle || dirtyNoticeCount >= 64)) await flushStreams();
+          if (dirty && (lifecycle || dirtyNoticeCount >= streamNoticeLimit)) await flushStreams();
         }
         continue;
       }
