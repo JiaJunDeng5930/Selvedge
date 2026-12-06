@@ -50,23 +50,26 @@ Definition authoritative_documents observation :=
  else [].
 Definition stamp_in_namespace namespace stamp:=
  valid_namespace namespace&&interactive_origin(document_origin stamp)&&
- String.eqb(document_identity stamp)(content_key namespace(document_viewer stamp)(document_origin stamp)).
+ String.eqb namespace (document_namespace stamp).
 
 Definition stamp_is_current_in observation documents stamp :=
- existsb (fun doc=>String.eqb (key (context_namespace observation) doc) (document_identity stamp))
-   documents.
+ String.eqb (context_namespace observation) (document_namespace stamp) &&
+ existsb (fun doc=>N.eqb (viewer doc) (document_viewer stamp) &&
+   same_origin (provenance doc) (document_origin stamp)) documents.
 Definition stamp_is_current observation stamp :=
  stamp_is_current_in observation (documents_for (document_viewer stamp) observation) stamp.
 Definition unfinished_stamp observation stamp :=
- stamp_in_namespace (context_namespace observation) stamp &&
- match document_ending stamp with Types.Complete=>false|_=>true end.
+ match document_ending stamp with
+ | Types.Complete=>false
+ | _=>stamp_in_namespace (context_namespace observation) stamp
+ end.
 Definition retained_stamps observation r :=
  let viewers:=visible_tasks observation in
- filter (fun stamp=>existsb (N.eqb (document_viewer stamp)) viewers &&
-   unfinished_stamp observation stamp && negb (stamp_is_current observation stamp))
+ filter (fun stamp=>unfinished_stamp observation stamp &&
+   existsb (N.eqb (document_viewer stamp)) viewers && negb (stamp_is_current observation stamp))
    (document_lifetimes r).
 Definition task_retained_stamps observation r viewing :=
- let stamps:=filter (fun stamp=>N.eqb (document_viewer stamp) viewing && unfinished_stamp observation stamp)
+ let stamps:=filter (fun stamp=>unfinished_stamp observation stamp && N.eqb (document_viewer stamp) viewing)
    (document_lifetimes r) in
  match stamps with []=>[]|_=>let current:=documents_for viewing observation in
    filter (fun stamp=>negb (stamp_is_current_in observation current stamp)) stamps end.
@@ -83,18 +86,51 @@ Definition same_ending left right:=match left,right with
 Definition continuous_document prior doc:=
  String.prefix(document_source prior)(markdown doc)&&
  (same_ending(document_ending prior)Types.Open||String.eqb(document_source prior)(markdown doc)).
-Definition remember_document namespace doc s:=
- let identity:=key namespace doc in
- let prior:=find(fun stamp=>String.eqb identity(document_identity stamp))(document_lifetimes s)in
+Definition document_stamp namespace doc s :=
+ DocumentMap.find (key namespace doc) (document_index (document_lifetimes s)).
+
+Definition remember_lifetime namespace doc epoch prior :=
  let ending:=if complete doc then Types.Complete else Types.Open in
- let r:=s in
- let '(next_epoch,stamp):=match prior with
- |Some prior=>if continuous_document prior doc then
-   (retention_next_epoch r,update_stamp(markdown doc)ending false false(document_observed_prefix prior)(document_observations prior)prior)
-  else (N.succ(retention_next_epoch r),DocumentLifetime namespace(viewer doc)(provenance doc)(retention_next_epoch r)(markdown doc)ending false false 0[])
- |None=>(N.succ(retention_next_epoch r),DocumentLifetime namespace(viewer doc)(provenance doc)(retention_next_epoch r)(markdown doc)ending false false 0[])
- end in
+ let new_lifetime := fun _ =>
+   (N.succ epoch,DocumentLifetime namespace(viewer doc)(provenance doc)epoch(markdown doc)ending false false 0[]) in
+ match prior with
+ |Some previous=>if continuous_document previous doc then
+   (epoch,update_stamp(markdown doc)ending false false(document_observed_prefix previous)(document_observations previous)previous)
+  else new_lifetime tt
+ |None=>new_lifetime tt
+ end.
+
+Definition remember_document namespace doc s :=
+ let identity:=key namespace doc in
+ let '(next_epoch,stamp):=remember_lifetime namespace doc (retention_next_epoch s) (document_stamp namespace doc s) in
  Retention namespace next_epoch (stamp::filter(fun old=>negb(String.eqb identity(document_identity old)))(document_lifetimes s)) (discarded_outputs s).
+
+Definition remember_indexed namespace '(epoch,index,recent) doc :=
+ let identity := key namespace doc in
+ let '(next_epoch,stamp) := remember_lifetime namespace doc epoch (DocumentMap.find identity index) in
+ (next_epoch,DocumentMap.add identity stamp index,identity::recent).
+
+Definition take_remembered (state:list document_lifetime * DocumentMap.t document_lifetime) (identity:string) :=
+ let '(values,index) := state in
+ match DocumentMap.find identity index with
+ |None=>(values,index)
+ |Some stamp=>(stamp::values,DocumentMap.remove identity index)
+ end.
+
+(* Synchronizing a history visits its lifetimes by key. Keep the most recently
+   observed occurrence of each key before the lifetimes outside this batch. *)
+Definition remember_documents namespace docs s :=
+ match docs with
+ | []=>s
+ | _=>
+   let previous := document_lifetimes s in
+   let '(epoch,index,recent) := fold_left (remember_indexed namespace) docs
+     (retention_next_epoch s,document_index previous,[]) in
+   let '(remembered,untouched) := fold_left take_remembered recent ([],index) in
+   Retention namespace epoch
+     (rev remembered ++ filter (fun stamp=>DocumentMap.mem (document_identity stamp) untouched) previous)
+     (discarded_outputs s)
+ end.
 Definition pending_stamp world stamp:=
  let origin:=document_origin stamp in
  match find_task(producer origin)world with None=>false|Some task=>
@@ -179,7 +215,7 @@ Definition synchronize_documents observation lagged r :=
    map Streams.output_task previews) in
  let docs:=if valid_namespace namespace then
    flat_map (fun viewing=>documents_for_with_previews viewing observation previews) viewers else [] in
- let next:=fold_left (fun current doc=>remember_document namespace doc current) docs r in
+ let next:=remember_documents namespace docs r in
  let ended:=map (mark_interrupted observation lagged) (document_lifetimes next) in
  limit_retained_documents next ended.
 
@@ -199,8 +235,7 @@ Definition synchronize_stream_documents before after lagged viewers retained :=
    let current:=live_documents viewing after in
    if same_live_documents (live_documents viewing before) current then updates
    else (viewing,current)::updates) [] viewers in
- let next:=fold_left (fun current update=>fold_left
-   (fun current doc=>remember_document (context_namespace after) doc current) (snd update) current) updates retained in
+ let next:=remember_documents (context_namespace after) (flat_map snd updates) retained in
  (* A prior lagged observation can leave an open lifetime even when neither
     preview has text. Recheck open lifetimes for the viewers named by the event. *)
  let '(ended,interrupted):=fold_right (fun stamp '(ended,interrupted)=>
@@ -212,7 +247,6 @@ Definition synchronize_stream_documents before after lagged viewers retained :=
  |[],false=>None
  |_,_=>Some (limit_retained_documents next ended)
  end.
-Definition document_stamp namespace doc s:=find(fun stamp=>String.eqb(key namespace doc)(document_identity stamp))(document_lifetimes s).
 
 Definition eligible_fence namespace doc ordinal s:=match document_stamp namespace doc s with None=>false|Some stamp=>
  negb(document_archived stamp)&&(existsb(N.eqb ordinal)(document_fences stamp)||Nat.ltb(List.length(document_fences stamp))Bounds.interactive_fences_per_document)end.

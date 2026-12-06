@@ -1,5 +1,5 @@
 From Stdlib Require Import List NArith ZArith.
-From Selvedge.Foundation Require ByteStrings Json TextJson TextMetrics Utf8.
+From Selvedge.Foundation Require ByteStrings Json Numbers TextJson TextMetrics Utf8.
 From Stdlib Require Export Extraction ExtrOcamlBasic ExtrOcamlNativeString ExtrOcamlNatBigInt ExtrOcamlZBigInt.
 Extraction Language OCaml.
 (* Extracted modules must not shadow native modules used by string mappings. *)
@@ -33,6 +33,9 @@ Extract Constant Json.reuse_projection =>
 (* Native strings report their byte length without recursively copying suffixes.
    Convert that representable native length to the exact extracted nat. *)
 Extract Constant String.length => "(fun s -> Big_int_Z.big_int_of_int (Stdlib.String.length s))".
+(* The extracted number is already arbitrary-precision. Format it directly
+   instead of reconstructing the inductive binary and decimal digits. *)
+Extract Constant Numbers.show_natural => "Big_int_Z.string_of_big_int".
 (* Ordered control keys compare lexicographically by byte in both runtimes.
    Native comparison avoids allocating the two suffixes for each common byte. *)
 Extract Constant String.compare => "(fun a b -> let order = Stdlib.String.compare a b in if order = 0 then Eq else if order < 0 then Lt else Gt)".

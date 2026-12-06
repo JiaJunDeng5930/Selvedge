@@ -85,24 +85,24 @@ Proof.
 Qed.
 
 Theorem continuous_document_preserves_epoch_and_observation : forall namespace doc s prior,
- find(fun stamp=>String.eqb(key namespace doc)(document_identity stamp))(document_lifetimes s)=Some prior ->
+ document_stamp namespace doc s=Some prior ->
  continuous_document prior doc=true ->
  exists tail,document_lifetimes(remember_document namespace doc s)=
   update_stamp(markdown doc)(if complete doc then Complete else Open)false false(document_observed_prefix prior)(document_observations prior)prior::tail.
 Proof.
  intros namespace doc s prior Found Continuous.
- unfold remember_document. rewrite Found,Continuous.
+ unfold remember_document,remember_lifetime. rewrite Found,Continuous.
  eexists. reflexivity.
 Qed.
 Theorem discontinuous_document_allocates_fresh_epoch : forall namespace doc s prior,
- find(fun stamp=>String.eqb(key namespace doc)(document_identity stamp))(document_lifetimes s)=Some prior ->
+ document_stamp namespace doc s=Some prior ->
  continuous_document prior doc=false ->
  exists stamp tail,document_lifetimes(remember_document namespace doc s)=stamp::tail /\
  document_epoch stamp=retention_next_epoch(s) /\
  document_observed_prefix stamp=0%nat /\ document_observations stamp=[] /\
  retention_next_epoch(remember_document namespace doc s)=N.succ(retention_next_epoch(s)).
 Proof.
- intros namespace doc s prior Found Discontinuous. unfold remember_document;rewrite Found,Discontinuous.
+ intros namespace doc s prior Found Discontinuous. unfold remember_document,remember_lifetime;rewrite Found,Discontinuous.
  do 2 eexists. repeat split;reflexivity.
 Qed.
 Theorem namespace_switch_preserves_epoch_allocator : forall namespace world s,
@@ -307,19 +307,46 @@ Proof. reflexivity. Qed.
 Theorem remember_epoch_allocator_never_decreases : forall namespace doc s,
  (retention_next_epoch(s)<=retention_next_epoch(remember_document namespace doc s))%N.
 Proof.
- intros;unfold remember_document.
- destruct(find(fun stamp=>String.eqb(key namespace doc)(document_identity stamp))(document_lifetimes s))as [prior|];
+ intros;unfold remember_document,remember_lifetime.
+ destruct(document_stamp namespace doc s)as [prior|];
  [destruct(continuous_document prior doc)|];cbn;[apply N.le_refl|apply N.le_succ_diag_r|apply N.le_succ_diag_r].
 Qed.
-Lemma fold_remember_epoch_monotone : forall namespace docs s,
- (retention_next_epoch(s)<=retention_next_epoch(fold_left(fun current doc=>remember_document namespace doc current)docs s))%N.
+
+Lemma remember_indexed_epoch_monotone : forall namespace doc epoch index recent,
+ let '(next,_,_):=remember_indexed namespace (epoch,index,recent) doc in (epoch<=next)%N.
 Proof.
- intros namespace docs;induction docs as [|doc rest IH];intros s;cbn;[apply N.le_refl|].
- eapply N.le_trans;[apply remember_epoch_allocator_never_decreases|apply IH].
+ intros;unfold remember_indexed,remember_lifetime.
+ destruct(DocumentMap.find (key namespace doc) index)as [prior|];
+ [destruct(continuous_document prior doc)|];cbn;[apply N.le_refl|apply N.le_succ_diag_r|apply N.le_succ_diag_r].
+Qed.
+
+Lemma fold_remember_epoch_monotone : forall namespace docs epoch index recent,
+ let '(next,_,_):=fold_left (remember_indexed namespace) docs (epoch,index,recent) in (epoch<=next)%N.
+Proof.
+ intros namespace docs;induction docs as [|doc rest IH];intros epoch index recent;cbn [fold_left].
+ - apply N.le_refl.
+ - pose proof (remember_indexed_epoch_monotone namespace doc epoch index recent) as Step.
+   destruct (remember_indexed namespace (epoch,index,recent) doc) as [[next current] order].
+   specialize (IH next current order).
+   destruct (fold_left (remember_indexed namespace) rest (next,current,order)) as [[final completed] observed].
+   eapply N.le_trans; eassumption.
+Qed.
+
+Lemma remember_documents_epoch_monotone : forall namespace docs s,
+ (retention_next_epoch s<=retention_next_epoch (remember_documents namespace docs s))%N.
+Proof.
+ intros namespace docs s;destruct docs as [|doc rest];[apply N.le_refl|].
+ unfold remember_documents.
+ pose proof (fold_remember_epoch_monotone namespace (doc::rest) (retention_next_epoch s)
+   (document_index (document_lifetimes s)) []) as Progress.
+ destruct (fold_left (remember_indexed namespace) (doc::rest)
+   (retention_next_epoch s,document_index (document_lifetimes s),[])) as [[next index] recent].
+ destruct (fold_left take_remembered recent ([],index)).
+ exact Progress.
 Qed.
 Theorem replacement_epoch_exceeds_decoded_owners : forall namespace doc s prior encoded,
  decode_retention encoded=Some(s) ->
- find(fun stamp=>String.eqb(key namespace doc)(document_identity stamp))(document_lifetimes s)=Some prior ->
+ document_stamp namespace doc s=Some prior ->
  continuous_document prior doc=false ->
  exists replacement tail,document_lifetimes(remember_document namespace doc s)=replacement::tail /\
  (forall old,In old(document_lifetimes s) -> (document_epoch old<document_epoch replacement)%N).
@@ -338,8 +365,8 @@ Proof.
    destruct(trim_archives stamps 0%nat)as [kept discarded]eqn:Trim
  end.
  match goal with
- | |- context[fold_left(fun(current:retention)(doc:document)=>remember_document (context_namespace context) doc current)?docs ?initial]=>
-   pose proof(fold_remember_epoch_monotone (context_namespace context) docs initial)as Progress
+ | |- context[remember_documents (context_namespace context) ?docs ?initial]=>
+   pose proof(remember_documents_epoch_monotone (context_namespace context) docs initial)as Progress
  end.
  rewrite namespace_switch_preserves_epoch_allocator in Progress. exact Progress.
 Qed.

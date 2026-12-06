@@ -90,3 +90,59 @@ test('a long fragmented reply reaches the browser and the journal within the str
   assert.ok(stored?.content.item.content[0]?.text === `${opening}\n\n${source}${end}\n\n`,
     'The committed provider item contains the exact streamed reply');
 });
+
+test('opening a long committed conversation presents its latest reply within the reading budget', { timeout: 120000 }, async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, running } = fixture;
+  const reading = page.getByRole('region', { name: 'Conversation', exact: true });
+
+  async function openHistory(size) {
+    await page.goto('about:blank');
+    const requestIndex = fixture.requests.length;
+    const { task_id: task } = await command({
+      op: 'create', profile: fixture.profile, message: 'Read the stored report.',
+    });
+    const deadline = Date.now() + 10000;
+    while (!fixture.requests[requestIndex] && Date.now() < deadline) await delay(10);
+    assert.ok(fixture.requests[requestIndex], 'The conversation reaches the provider');
+    const paragraphs = Array.from({ length: size }, (_, index) => `Stored report item ${index + 1}.`);
+    fixture.finish(requestIndex, { output: paragraphs.map((text, index) => ({
+      id: `msg_${requestIndex}_${index}`, type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text }],
+    })) });
+    await taskIdle(running.service, task, 60000);
+
+    await page.goto(running.url);
+    const entry = taskEntry(page, task);
+    await entry.evaluate((button, latest) => {
+      globalThis.historyOpened = new Promise(resolve => {
+        button.addEventListener('click', () => {
+          const started = performance.now();
+          const observer = new MutationObserver(records => {
+            const published = records.some(record =>
+              (record.type === 'characterData' && record.target.textContent === latest) ||
+              Array.from(record.addedNodes).some(node => node.textContent?.includes(latest)));
+            if (published) {
+              observer.disconnect();
+              requestAnimationFrame(() => resolve(performance.now() - started));
+            }
+          });
+          observer.observe(document.getElementById('surface'), {
+            subtree: true, childList: true, characterData: true,
+          });
+        }, { capture: true, once: true });
+      });
+    }, paragraphs.at(-1));
+    await entry.click();
+    const last = reading.getByText(paragraphs.at(-1), { exact: true });
+    await last.waitFor({ timeout: 6000 });
+    const elapsed = await page.evaluate(() => globalThis.historyOpened);
+    const visibleHistory = await reading.getByText(/^Stored report item \d+\.$/).allTextContents();
+    assert.deepEqual(visibleHistory.slice(-8), paragraphs.slice(-8));
+    return elapsed;
+  }
+
+  const small = await openHistory(64);
+  const large = await openHistory(2048);
+  assert.ok(large < 4500, `Opening history took ${small.toFixed(0)} ms for 64 messages and ${large.toFixed(0)} ms for 2048 messages`);
+});
