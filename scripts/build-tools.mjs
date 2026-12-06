@@ -16,7 +16,7 @@ export const targets = {
     'card_publication_at', 'project_publication_at',
     'assess', 'remote_reconciliation_needed'],
   global: '__selvedgeKernel' },
-  host: { module: 'Adapters.Api', model: 'HostModel', entry: ['call', 'dispatch_initial', 'dispatch_step', 'rpc_initial', 'rpc_step', 'audio_session_initial', 'audio_session_step', 'audio_transport_initial', 'audio_transport_step', 'remote_transport_initial', 'remote_transport_step', 'connector_initial', 'connector_step', 'pairing_initial', 'pairing_step', 'local_resource_initial', 'local_resource_step', 'cloud_resource_initial', 'cloud_resource_step'], global: '__selvedgeHost', exported: 'call' },
+  host: { module: 'Adapters.Api', model: 'HostModel', entry: ['call', 'dispatch_initial', 'dispatch_step', 'rpc_initial', 'rpc_step', 'audio_session_initial', 'audio_session_step', 'audio_transport_initial', 'audio_transport_step', 'remote_transport_initial', 'remote_transport_step', 'connector_initial', 'connector_step', 'pairing_initial', 'pairing_step', 'local_resource_initial', 'local_resource_step', 'cloud_resource_initial', 'cloud_resource_step', 'browser_live_stream_initial', 'browser_live_stream_step'], global: '__selvedgeHost', exported: 'call' },
   browser: { module: 'Browser.Runtime', model: 'BrowserModel', entry: ['call', 'native_document', 'materialize_native_roots'], global: '__selvedgeBrowser', exported: 'browserCall' },
   interaction: { module: 'Browser.Application', model: 'InteractionModel', entry: ['call', 'prepare', 'rebase', 'task_index_depth', 'prepared_call', 'native_document', 'native_region', 'native_stream', 'materialize_native_roots'], global: '__selvedgeInteraction', exported: 'interactionCall' }
 };

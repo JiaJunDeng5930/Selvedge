@@ -58,12 +58,21 @@ Definition history_preview (source : json) :=
     else type_error "Expected a valid history search query"
   | None => type_error "Expected a valid history search query"
   end.
-Definition stream_step (configuration : Streams.configuration) (source : json) :=
-  match Streams.decode_state (get source "state"),Streams.decode_event (get source "notice") with
-  | Some state,Some event => let '(state,publish) := Streams.step configuration event state in
-    success (JObject [("state",Streams.state_json state);("publish",JBool publish)])
-  | _,_ => err "Invalid browser stream source: expected typed stream state and notice"
-  end.
+Definition host_stream_initial : Streams.state := [].
+
+(* Each host handle retains one stream's typed cumulative state. Serialize the
+   text for a subscription snapshot. Notices return whether the stream remains. *)
+Definition host_stream_step (operation : string) (state : Streams.state) (source : json) :=
+ if String.eqb operation "snapshot" then (state, success (Streams.state_json state))
+ else if String.eqb operation "notice" then
+   match Streams.decode_event source with
+   | Some event =>
+     let '(next,_) := Streams.step Streams.host_configuration event state in
+     (next, success (JBool (match next with [] => false | _ :: _ => true end)))
+   | None => (state, err "Invalid browser stream source: expected typed stream notice")
+   end
+ else (state, err ("Unknown host stream operation: " ++ operation)).
+
 Definition public_stream_step (source : json) :=
   match Streams.decode_state (get source "state"),string_field "namespace" source with
   | Some state,Some namespace =>
@@ -81,5 +90,4 @@ Definition call (operation : string) (source : json) :=
     then success (Conversation.json_message_content (get source "message"))
   else if String.eqb operation "browser.history_preview" then history_preview source
   else if String.eqb operation "browser.stream_step" then public_stream_step source
-  else if String.eqb operation "browser.host_stream_step" then stream_step Streams.host_configuration source
   else err ("Unknown browser model operation: " ++ operation).

@@ -23,6 +23,8 @@ Definition local_resource_initial := HostResources.local_initial.
 Definition local_resource_step := HostResources.local_step.
 Definition cloud_resource_initial := HostResources.cloud_initial.
 Definition cloud_resource_step := HostResources.cloud_step.
+Definition browser_live_stream_initial := BrowserAdapters.host_stream_initial.
+Definition browser_live_stream_step := BrowserAdapters.host_stream_step.
 
 Definition call (operation : string) (source : json) : json :=
   if starts operation "control.resource" then HostResources.call operation source

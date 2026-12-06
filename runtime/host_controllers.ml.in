@@ -39,4 +39,7 @@ let () =
   Js.Unsafe.set runtime "createLocalResource" (Js.wrap_callback
     (from_source Model.selvedge_host_local_resource_initial Model.selvedge_host_local_resource_step));
   Js.Unsafe.set runtime "createCloudResource" (Js.wrap_callback
-    (from_source Model.selvedge_host_cloud_resource_initial Model.selvedge_host_cloud_resource_step))
+    (from_source Model.selvedge_host_cloud_resource_initial Model.selvedge_host_cloud_resource_step));
+  Js.Unsafe.set runtime "createHostStream" (Js.wrap_callback
+    (from_value (Model.selvedge_host_browser_live_stream_initial, Model.JNull)
+      Model.selvedge_host_browser_live_stream_step))
