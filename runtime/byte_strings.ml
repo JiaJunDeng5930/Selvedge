@@ -19,6 +19,30 @@ let translate transform =
   let replace = Js.Unsafe.fun_call compile [|Js.Unsafe.inject table|] in
   fun text -> Js.to_bytestring (Js.Unsafe.fun_call replace [|Js.Unsafe.inject (Js.bytestring text)|])
 
+let split_separators separators =
+  let compile = Js.Unsafe.pure_js_expr {|
+    (function (separators) {
+      const escaped = separators.map(byte => "\\x" + byte.toString(16).padStart(2, "0"));
+      const pattern = new RegExp("([" + escaped.join("") + "])");
+      return source => source.split(pattern);
+    })
+  |} in
+  let separators = Js.array (Array.of_list (List.map Char.code separators)) in
+  let split = Js.Unsafe.fun_call compile [|Js.Unsafe.inject separators|] in
+  fun source ->
+    let raw = Js.Unsafe.fun_call split [|Js.Unsafe.inject (Js.bytestring source)|] in
+    let spans = Js.to_array raw in
+    let last = Array.length spans - 1 in
+    let rec collect offset pieces =
+      if offset < 0 then pieces
+      else
+        let separator =
+          if offset = last then None else Some (Js.to_bytestring spans.(offset + 1)).[0]
+        in
+        collect (offset - 2) ((Js.to_bytestring spans.(offset), separator) :: pieces)
+    in
+    collect last []
+
 (* Gallina strings contain bytes. TextDecoder admits the same Unicode scalars
    and retains a leading BOM as ordinary text. ASCII needs no intermediate buffer. *)
 let decode = Js.Unsafe.pure_js_expr {|
