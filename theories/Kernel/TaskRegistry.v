@@ -7,6 +7,8 @@ Import ListNotations.
 Open Scope N_scope.
 
 Module Slots := IndexedRegistry.Slots.
+Arguments Slots.Leaf {A}.
+Arguments Slots.Node {A} _ _ _.
 Definition key := IndexedRegistry.key.
 
 Definition active_candidate (value : task) :=
@@ -127,7 +129,58 @@ Definition with_title_requests (requests : Slots.t task) (table : t) : t :=
 
 Definition extend (unissued : N -> bool) (tasks : list task) (table : t) :=
  fold_left (fun current task => append (unissued (IndexedRegistry.next (rows current))) task current) tasks table.
-Definition from_list (unissued : N -> bool) (tasks : list task) := extend unissued tasks empty.
+Local Definition compact_node {A} (left : Slots.t A) (value : option A) (right : Slots.t A) :=
+ match left, value, right with
+ | Slots.Leaf, None, Slots.Leaf => Slots.Leaf
+ | _, _, _ => Slots.Node left value right end.
+
+Local Lemma compact_node_lookup {A} address (left : Slots.t A) value right :
+ Slots.find address (compact_node left value right) = Slots.find address (Slots.Node left value right).
+Proof.
+ unfold compact_node. destruct left, value, right; try reflexivity.
+ destruct address; cbn [Slots.find]; repeat rewrite Slots.gempty; reflexivity.
+Qed.
+
+Local Fixpoint compact_rows {A} (rows : Slots.t (option A)) : Slots.t A :=
+ match rows with
+ | Slots.Leaf => Slots.Leaf
+ | Slots.Node before value after =>
+   compact_node (compact_rows before) (match value with Some item => item | None => None end) (compact_rows after)
+ end.
+
+Local Lemma compact_rows_lookup {A} address (rows : Slots.t (option A)) :
+ Slots.find address (compact_rows rows) =
+ match Slots.find address rows with Some value => value | None => None end.
+Proof.
+ revert address. induction rows; intro address; [cbn [compact_rows]; now rewrite !Slots.gempty|].
+ cbn [compact_rows]. rewrite compact_node_lookup. destruct address; cbn [Slots.find]; auto.
+Qed.
+
+Local Definition select_rows (accepts : N -> task -> bool) (rows : IndexedRegistry.t task) :=
+ compact_rows (Slots.mapi (fun address task =>
+    if accepts (N.pred (N.pos address)) task then Some task else None)
+   (IndexedRegistry.entries rows)).
+
+Lemma selected_rows_lookup accepts rows id :
+ index_at id (select_rows accepts rows) =
+ eligible (accepts id) (IndexedRegistry.lookup id rows).
+Proof.
+ unfold index_at, key, select_rows, IndexedRegistry.lookup, IndexedRegistry.key.
+ rewrite compact_rows_lookup, Slots.gmapi, N.succ_pos_spec, N.pred_succ.
+ destruct (Slots.find (N.succ_pos id) (IndexedRegistry.entries rows)); cbn [eligible]; reflexivity.
+Qed.
+
+Definition from_list (unissued : N -> bool) (values : list task) : t.
+Proof.
+ pose (rows := IndexedRegistry.from_list values).
+ refine (Registry rows
+   (select_rows (fun _ => active_candidate) rows)
+   (select_rows (fun _ => Runnable.candidate) rows)
+   (select_rows (fun _ => side_candidate) rows)
+   (select_rows (fun _ => notification_candidate) rows)
+   (select_rows (fun id task => unissued id && title_candidate task) rows)
+   (WorkspaceUses.restore_uses rows) _ _ _ _ (WorkspaceUses.restored_uses_agree rows)); intros id; apply selected_rows_lookup.
+Defined.
 
 Lemma rows_replace unissued id task table :
  rows (replace_if_present unissued id task table) = IndexedRegistry.put id task (rows table).

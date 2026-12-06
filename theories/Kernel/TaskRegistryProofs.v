@@ -51,9 +51,6 @@ Proof.
  - destruct Selected as [Same Enabled]. inversion Same; subst; congruence.
 Qed.
 
-Lemma empty_title_scope_agrees unissued : title_requests_agree unissued empty.
-Proof. intro id. apply empty_scope_agrees. Qed.
-
 Lemma append_title_scope_agrees unissued task table :
  title_requests_agree unissued table ->
  title_requests_agree unissued (append (unissued (IndexedRegistry.next (rows table))) task table).
@@ -78,16 +75,9 @@ Proof.
    apply Agrees.
 Qed.
 
-Lemma extend_title_scope_agrees unissued tasks table :
- title_requests_agree unissued table -> title_requests_agree unissued (extend unissued tasks table).
-Proof.
- revert table. induction tasks as [|task rest IH]; intros table Agrees; [exact Agrees|].
- cbn [extend fold_left]. apply IH, append_title_scope_agrees, Agrees.
-Qed.
-
 Theorem restored_title_scope_agrees unissued tasks :
  title_requests_agree unissued (from_list unissued tasks).
-Proof. apply extend_title_scope_agrees, empty_title_scope_agrees. Qed.
+Proof. intros id. apply selected_rows_lookup. Qed.
 
 Theorem title_scope_matches_the_unissued_task unissued table id task :
  title_requests_agree unissued table ->

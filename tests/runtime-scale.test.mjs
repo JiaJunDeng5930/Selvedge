@@ -313,7 +313,7 @@ test('listing projects does not scan unrelated conversations and deleted project
   t.after(() => fixture.close());
   async function request(route, input) {
     const headers = { authorization: `Bearer ${fixture.running.token}` };
-    const options = input === undefined ? { headers } : {
+    const options = input === undefined ? { headers: { ...headers, 'x-selvedge-browser-outline': 'true' } } : {
       method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(input),
     };
     const response = await fetch(`${fixture.running.address}${route}`, options);
@@ -362,8 +362,11 @@ test('listing projects does not scan unrelated conversations and deleted project
   const large = await measureList();
   assert.ok(large < small + 20, `Project listing P90 went from ${small.toFixed(1)} ms to ${large.toFixed(1)} ms`);
 
+  const reopening = performance.now();
   await fixture.restart();
   const snapshot = await request('/api/browser/state');
+  const ready = performance.now() - reopening;
   assert.deepEqual(facts(snapshot.program.projects), expected);
+  assert.ok(ready < 14000, `Reopening the populated workspace and reading its outline took ${ready.toFixed(0)} ms`);
   assert.deepEqual(facts(await command({ op: 'list_projects' })), expected);
 });

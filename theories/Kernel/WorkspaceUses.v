@@ -1,5 +1,5 @@
 From Stdlib Require Import String Ascii List NArith Bool.
-From Selvedge.Foundation Require DependencyIndex IndexedRegistry IndexedRegistryProofs KeyedScope.
+From Selvedge.Foundation Require DependencyIndex DependencyIndexBatch IndexedRegistry IndexedRegistryProofs KeyedScope.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain.
 Import ListNotations.
@@ -22,13 +22,12 @@ Fixpoint enclosing_directories (prefix path : string) :=
    then prefix :: next
    else next
  end.
+Definition directory_addresses := reuse_observation (fun space : workspace =>
+ map (directory_key (workspace_environment space))
+  (flat_map (enclosing_directories EmptyString) (workspace_roots space))).
 Definition addresses (space : workspace) resource :=
- let machine := workspace_environment space in
- let directories := flat_map (enclosing_directories EmptyString) (workspace_roots space) in
- match resource with
- | None => map (directory_key machine) directories
- | Some owner => resource_key owner :: map (directory_key machine) directories
- end.
+ let directories := directory_addresses space in
+ match resource with None => directories | Some owner => resource_key owner :: directories end.
 Definition update := KeyedScope.reselect.
 
 Definition resource_users owner (current : t) := DependencyIndex.members (resource_key owner) current.
@@ -96,7 +95,7 @@ Lemma directory_address_selected space resource root :
  existsb (fun path => String.eqb root path || String.prefix (root ++ "/") path) (workspace_roots space) = true ->
  In (directory_key (workspace_environment space) root) (addresses space resource).
 Proof.
- intro Found. unfold addresses.
+ intro Found. unfold addresses, directory_addresses, reuse_observation.
  assert (Present : In (directory_key (workspace_environment space) root)
      (map (directory_key (workspace_environment space)) (flat_map (enclosing_directories EmptyString) (workspace_roots space)))).
  { apply existsb_exists in Found. destruct Found as [path [Root Within]].
@@ -168,4 +167,50 @@ Proof.
      now rewrite !Bool.andb_false_r, Consistent.
  - exfalso. apply (IndexedRegistry.filled rows id) in Present.
    destruct Present as [value Existing]. unfold IndexedRegistry.lookup in Found. congruence.
+Qed.
+
+Definition restore_uses rows : t :=
+ DependencyIndexBatch.build_index (map (fun '(address,task) => (N.pred (N.pos address), task_addresses task))
+   (IndexedRegistry.Slots.elements (IndexedRegistry.entries rows))).
+
+Local Lemma address_of_identity address : IndexedRegistry.key (N.pred (N.pos address)) = address.
+Proof.
+ unfold IndexedRegistry.key.
+ assert (Encoded : N.pos (N.succ_pos (N.pred (N.pos address))) = N.pos address).
+ { rewrite N.succ_pos_spec, N.succ_pred; [reflexivity|discriminate]. }
+ now injection Encoded.
+Qed.
+
+Theorem restored_uses_agree rows : agrees rows (restore_uses rows).
+Proof.
+ intros key id. unfold restore_uses. rewrite DependencyIndexBatch.build_index_lookup.
+ set (records := map (fun '(address,task) => (N.pred (N.pos address), task_addresses task))
+   (IndexedRegistry.Slots.elements (IndexedRegistry.entries rows))).
+ set (matches := fun '(owner,addresses) => (N.eqb owner id && existsb (Pos.eqb key) addresses)%bool).
+ assert (Scope : existsb matches records = true <->
+   exists current, IndexedRegistry.lookup id rows = Some current /\
+   existsb (Pos.eqb key) (task_addresses current) = true).
+ { rewrite existsb_exists. split.
+   - intros [[owner addresses] [Member Within]].
+     apply in_map_iff in Member as [[address task] [Row InRows]].
+     cbn in Row. inversion Row; subst owner addresses.
+     unfold matches in Within. apply andb_true_iff in Within as [Identity Selected].
+     apply N.eqb_eq in Identity. subst id.
+     exists task. split; [|exact Selected].
+     change (IndexedRegistry.Slots.find (IndexedRegistry.key (N.pred (N.pos address))) (IndexedRegistry.entries rows) = Some task).
+     rewrite address_of_identity. now apply IndexedRegistry.Slots.elements_complete.
+   - intros [current [Found Selected]].
+     exists (id,task_addresses current). split.
+     + unfold records. apply in_map_iff. exists (IndexedRegistry.key id,current). split.
+       * change ((N.pred (N.pos (IndexedRegistry.key id)), task_addresses current) =
+          (id, task_addresses current)).
+         unfold IndexedRegistry.key. now rewrite N.succ_pos_spec, N.pred_succ.
+       * now apply IndexedRegistry.Slots.elements_correct.
+     + unfold matches. now rewrite N.eqb_refl. }
+ destruct (IndexedRegistry.lookup id rows) as [task|] eqn:Found;
+ destruct (existsb matches records) eqn:Matches; try reflexivity.
+ - destruct (proj1 Scope eq_refl) as [current [Same Selected]]. inversion Same; subst current. now rewrite Selected.
+ - destruct (existsb (Pos.eqb key) (task_addresses task)) eqn:Addresses; [|reflexivity].
+   exfalso. assert (Impossible : false = true) by (apply Scope; eauto). discriminate.
+ - destruct (proj1 Scope eq_refl) as [current [Impossible _]]. discriminate.
 Qed.

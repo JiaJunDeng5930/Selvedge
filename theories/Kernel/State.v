@@ -115,9 +115,8 @@ Lemma next_task_as_list value :
 Proof. symmetry; apply IndexedRegistryProofs.contents_length. Qed.
 Lemma world_tasks_replaced tasks value : world_tasks (with_tasks tasks value) = tasks.
 Proof.
- change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.extend
-   (title_unissued (Feature.feature_titles (world_features value))) tasks TaskRegistry.empty)) = tasks).
- rewrite TaskRegistry.rows_extend. apply IndexedRegistryProofs.contents_from_list.
+ change (IndexedRegistry.contents (IndexedRegistry.from_list tasks) = tasks).
+ apply IndexedRegistryProofs.contents_from_list.
 Qed.
 Lemma world_tasks_updated id task value :
  world_tasks (put_task id task value) = replace id task (world_tasks value).

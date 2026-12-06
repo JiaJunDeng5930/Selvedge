@@ -174,7 +174,7 @@ Proof.
      map WorkspaceUses.ancestor_key (task_lineage current))%list).
  { intros Present; apply in_app_or in Present as [Workspace|Lineage].
    - destruct (task_archived current); [contradiction|].
-     unfold WorkspaceUses.addresses in Workspace.
+     unfold WorkspaceUses.addresses, WorkspaceUses.directory_addresses, reuse_observation in Workspace.
      destruct (settings_resource (contract_settings (task_contract current))); cbn [In] in Workspace.
      + destruct Workspace as [Resource|Directory]; [discriminate|].
        apply in_map_iff in Directory as [path [Different _]]; discriminate.
