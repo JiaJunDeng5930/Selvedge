@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Stdlib Require Import String List Bool NArith.
@@ -123,7 +124,7 @@ Proof.
      rewrite find_task_as_list, world_tasks_updated;
      eapply Selvedge.Foundation.RegistryProofs.registry_replace_selected;
      rewrite <- find_task_as_list; exact Found
-   | repeat split; reflexivity ].
+   | repeat split; try reflexivity; simplify_history; reflexivity ].
 Qed.
 
 Theorem interrupt_task_is_idempotent : forall task,
@@ -136,9 +137,7 @@ Proof.
    (TaskChange.apply (Tasks.control_changes Tasks.Interrupt current) current) = current).
  { intros [contract profile settings lifecycle history queued lineage handoff consumed] Stopped.
    cbn [task_lifecycle] in Stopped; subst lifecycle.
-   change (Task contract profile settings (Stopped Idle []) (history ++ []) queued lineage handoff consumed =
-     Task contract profile settings (Stopped Idle []) history queued lineage handoff consumed).
-   now rewrite app_nil_r. }
+   reflexivity. }
  intros [contract profile settings lifecycle history queued lineage handoff consumed].
  destruct lifecycle; apply Stable; reflexivity.
 Qed.
@@ -221,7 +220,7 @@ Proof.
  intros owner parent_id parent contents settings side.
  destruct (fork_child_history_keeps_snapshot_prefix owner parent_id parent settings side)
    as [suffix Hprefix].
- unfold Tasks.fork_child. simpl. rewrite Hprefix.
+ unfold Tasks.fork_child. simplify_history. rewrite Hprefix.
  destruct contents as [contents|]; cbn [Tasks.optional_input].
  - exists (suffix ++ [UserMessage contents]). rewrite <- app_assoc. reflexivity.
  - exists suffix. rewrite app_nil_r. reflexivity.
@@ -282,6 +281,6 @@ Theorem supplied_fork_input_remains_after_its_receipt :
    [ForkReceipt owner invocation (N.succ (owner-start)%N); UserMessage contents].
 Proof.
  intros. unfold Tasks.fork_child_receipt, Tasks.fork_child.
- cbn [Tasks.optional_input task_history with_history with_activity with_lifecycle].
- unfold History.fork_receipt_history. rewrite rev_app_distr; cbn. now rewrite rev_involutive.
+ cbn [Tasks.optional_input with_activity with_lifecycle].
+ simplify_history. unfold History.fork_receipt_history. rewrite rev_app_distr; cbn. now rewrite rev_involutive.
 Qed.

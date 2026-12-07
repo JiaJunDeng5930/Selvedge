@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require OperationPublication.
@@ -136,7 +137,8 @@ Proof.
    TaskChange.PublishOperations.
  destruct lifecycle; cbn [TaskChange.task_focus Focus.split TaskChange.task_parts fst
    TaskChange.transition TaskChange.current_lifecycle task_lifecycle task_operations lifecycle_operations];
- rewrite collect_publication_preserves_order_and_association; split; reflexivity.
+ rewrite collect_publication_preserves_order_and_association; split;
+   try reflexivity; simplify_history; reflexivity.
 Qed.
 
 Theorem exhausted_schedule_requests_another_step :

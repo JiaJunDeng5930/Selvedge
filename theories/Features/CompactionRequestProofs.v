@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import String List Bool NArith Lia.
 From Selvedge.Kernel Require TaskScope.
 From Selvedge.Foundation Require Import Json Registry RegistryProofs.
@@ -126,6 +127,7 @@ Proof.
  intros before request; cbn zeta.
  unfold S.maintenance_observe. cbn [allocate_identity next_identity decision_world decision_effects accept].
  split; [|reflexivity].
+ rewrite <- task_history_count.
  let body := match goal with |- _ = Some ?current => current end in
    change (find_task (TaskScope.owner (S.maintenance_context_target request))
      (put_task (TaskScope.owner (S.maintenance_context_target request)) body

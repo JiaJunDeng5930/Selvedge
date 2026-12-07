@@ -333,7 +333,7 @@ Definition settle_path before (answers : option (N * list string)) instance_id (
          end
        end
      | [] =>
-       let added := skipn (List.length (task_history previous)) (task_history current) in
+       let added := task_history_after (task_history_length previous) current in
        if task_archived current || existsb (fun entry => match entry with FailureMessage _ => true | _ => false end) added
        then block "Task execution failed before it reached the next connection."
        else if existsb (fun entry => match entry with UserMessage _ => true | _ => false end) added

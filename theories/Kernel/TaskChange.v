@@ -1,4 +1,5 @@
 From Stdlib Require Import List NArith.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Programming Require Import Focus.
 From Selvedge.Kernel Require Import Domain State.
 From Selvedge.Kernel Require OperationPublication.
@@ -18,16 +19,16 @@ Record mutable := Mutable {
 }.
 Definition task_parts (value : task) :=
  ((Mutable (task_lifecycle value) (task_queued value) (task_model_cursor value),
-   task_history value),
+   task_messages value),
   (task_contract value, task_current_profile value, task_current_settings value,
    task_lineage value, task_side_handoff value)).
 Definition from_parts
- (parts : (mutable * list message) * (contract * profile * task_settings * list N * option side_handoff)) :=
+ (parts : (mutable * ChunkedSequence.t message) * (contract * profile * task_settings * list N * option side_handoff)) :=
  let '((current,history),(contract,profile,settings,lineage,handoff)) := parts in
  Task contract profile settings
    (current_lifecycle current) history (current_queued current) lineage handoff
    (current_model_cursor current).
-Definition task_focus : Focus.t task (mutable * list message).
+Definition task_focus : Focus.t task (mutable * ChunkedSequence.t message).
 Proof.
  refine (Focus.Focus _ _ _ task_parts from_parts _ _).
  - intros []; reflexivity.
@@ -68,10 +69,10 @@ Definition PublishOperations := BuildEdit (fun current =>
  let '(operations,notices) := OperationPublication.collect
    (lifecycle_operations (current_lifecycle current)) in
  (set current_lifecycle (change_operations (fun _ => operations)) current,Some notices)).
-Definition edit_parts (change : edit) (parts : mutable * list message) :=
+Definition edit_parts (change : edit) (parts : mutable * ChunkedSequence.t message) :=
  let '(current,appended) := transition change (fst parts) in
  (current, match appended with
-   | Some messages => snd parts ++ messages | None => snd parts end).
+   | Some messages => ChunkedSequence.extend messages (snd parts) | None => snd parts end).
 Definition apply_edit (change : edit) := Focus.modify task_focus (edit_parts change).
 Definition apply (changes : list edit) (current : task) :=
  fold_left (fun task change => apply_edit change task) changes current.

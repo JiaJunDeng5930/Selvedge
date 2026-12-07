@@ -3,7 +3,7 @@ From Selvedge.Programming Require InputRoute.
 From Selvedge.Programming Require CommitPacket.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json TextJson.
-From Selvedge.Foundation Require IndexedRegistry.
+From Selvedge.Foundation Require ChunkedSequence IndexedRegistry.
 From Selvedge.Kernel Require TaskRegistry.
 From Selvedge.Kernel Require ProjectRegistry.
 From Selvedge.Foundation Require ScopedRegistry.
@@ -46,7 +46,10 @@ Definition work_publication_at := Publication.work_publication_at.
 Definition workflow_definition_at := Publication.workflow_definition_at.
 Definition project_publication_at := Publication.project_publication_at.
 Definition task_publication := Publication.task_publication.
-Definition task_history_since cursor task := skipn cursor (task_history task).
+Definition task_history_since := task_history_after.
+Definition empty_history := @ChunkedSequence.empty message.
+Definition extend_history := @ChunkedSequence.extend message.
+Definition history_length := @ChunkedSequence.length message.
 Definition history_publication := Publication.history_json.
 Definition history_references_valid := HistoryReferences.valid.
 Definition task_publication_references := Publication.task_publication_references.

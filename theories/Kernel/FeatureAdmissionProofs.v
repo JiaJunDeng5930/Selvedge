@@ -14,7 +14,7 @@ Definition observe_cases := @OptionObservationProofs.observe_cases.
 Theorem admitted_title_resolves_without_rechecking : forall owner current before selected,
  find_task owner before = Some current -> title_entry owner before = None ->
  title_accepts current = true ->
- Selvedge.Foundation.Utf8.nonblank (Selvedge.Features.Observation.first_request (task_history current)) = true ->
+ Selvedge.Foundation.Utf8.nonblank (task_first_request current) = true ->
  selected_title_profile current before = Some selected ->
  exists request,
  resolve_title owner before = Some request /\

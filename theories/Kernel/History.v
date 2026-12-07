@@ -54,7 +54,7 @@ Definition returned_content (value : message) :=
  | _ => true end.
 
 Definition side_return_messages through (source : task) :=
- filter returned_content (skipn (N.to_nat through) (task_history source)).
+ filter returned_content (task_history_after (N.to_nat through) source).
 
 Definition side_return_status id (source : task) :=
  match task_side_handoff source with

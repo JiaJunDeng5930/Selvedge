@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskChange.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Selvedge.Kernel Require Import TaskWakeProofs.
@@ -76,9 +77,7 @@ Proof.
        (append_history [FailureMessage duplicate_model_identity] task))) as [suffix Promoted].
    exists suffix; split; [|reflexivity].
    rewrite Promoted, changing_activity_preserves_history.
-   change ((task_history task ++ [FailureMessage duplicate_model_identity]) ++ suffix =
-     task_history task ++ [FailureMessage duplicate_model_identity] ++ suffix).
-   symmetry; apply app_assoc.
+   now rewrite task_history_append, app_assoc.
 Qed.
 
 (** Acceptance fixes provenance from the pending request, before queued input is
@@ -114,10 +113,9 @@ Proof.
        (if unseen_model_input (append_history messages task) then WantsModel else Idle)
        (append_history messages task))) as [suffix Promoted].
    exists suffix; rewrite Promoted, changing_activity_preserves_history.
-   change ((task_history task ++ messages) ++ suffix = task_history task ++ messages ++ suffix).
-   symmetry; apply app_assoc.
+   now rewrite task_history_append, app_assoc.
  - cbn [TaskChange.apply TaskChange.apply_edit fold_left].
-   exists []; rewrite app_nil_r; reflexivity.
+   exists []; rewrite app_nil_r; destruct task; simplify_history; reflexivity.
 Qed.
 
 Local Lemma model_call_is_collected : forall items invocation,

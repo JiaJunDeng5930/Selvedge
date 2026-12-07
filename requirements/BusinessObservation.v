@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require DomainHistoryProofs.
 (** * Business information has one entry-independent meaning
 
     A Task, Project, ticket, workflow definition or workflow instance has the
@@ -148,7 +149,7 @@ Theorem local_publication_encodes_the_history_suffix value id task before append
  Publication.history_json value id appended.
 Proof.
  intro History. unfold Packet.task_history_since, Packet.history_publication.
- now rewrite History, skipn_app, skipn_all, Nat.sub_diag.
+ now rewrite DomainHistoryProofs.task_history_suffix, History, skipn_app, skipn_all, Nat.sub_diag.
 Qed.
 
 Lemma published_history_observes_context_and_failure history context failed :
@@ -243,7 +244,8 @@ Proof.
  - split; [apply published_task_summary_is_observable|].
    change (bind (field "result" (Queries.handle_read request None value)) (field "task") =
      Some (Publication.task_summary (Commands.read_task_id request) task (State.world_features value))).
-   unfold Queries.handle_read, Queries.read_task. rewrite Found, Page. reflexivity.
+   unfold Queries.handle_read, Queries.read_task.
+   rewrite Found, DomainHistoryProofs.task_history_count, Page. reflexivity.
 Qed.
 
 Theorem published_and_cli_project_collections_agree request value :

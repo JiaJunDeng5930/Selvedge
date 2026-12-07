@@ -64,7 +64,7 @@ Definition task_summary_with_cursor (include_cursor : bool) (id : N) (value : ta
  ("reasoning", JString (profile_reasoning (task_current_profile value)));
  ("status", JString (task_status value)); ("status_label", JString (status_label value)); ("controls", JArray (Tasks.available_controls (task_lifecycle value)));
  ("phase", JString (Domain.activity_name (task_activity value)))] ++
- (if include_cursor then [("cursor", number (N.of_nat (List.length (task_history value))))] else []) ++
+ (if include_cursor then [("cursor", number (N.of_nat (task_history_length value)))] else []) ++
  [("queued", number (N.of_nat (List.length (task_queued value))));
  ("operations", JArray (map (operation_summary (task_current_settings value)) (task_operations value)));
  ("plugins", JArray (contract_plugins (task_contract value)));

@@ -21,7 +21,7 @@ Theorem admitted_title_issues_observed_request : forall id task before selected,
  find_task id before = Some task ->
  FeatureRequestAdmission.title_entry id before = None ->
  FeatureRequestAdmission.title_accepts task = true ->
- Selvedge.Foundation.Utf8.nonblank (Observation.first_request (task_history task)) = true ->
+ Selvedge.Foundation.Utf8.nonblank (task_first_request task) = true ->
  FeatureRequestAdmission.selected_title_profile task before = Some selected ->
  exists request : FeatureRequestAdmission.resolved_title before,
  FeatureRequestAdmission.resolve_title id before = Some request /\

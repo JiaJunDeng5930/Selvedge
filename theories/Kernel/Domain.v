@@ -1,6 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
-From Selvedge.Foundation Require TextJson.
+From Selvedge.Foundation Require ChunkedSequence TextJson.
 From Selvedge.Foundation Require Comparison.
 From Selvedge.Programming Require Import Arguments JsonSchema Schema.
 From Selvedge.Foundation Require Import Utf8.
@@ -267,11 +267,12 @@ Inductive message :=
 | InheritedCall (parent : N) (id tool : string) (operation : option (N * result_route))
 | MonitoredOutput (source : output_reference).
 
-Fixpoint first_request (messages : list message) : string := match messages with
- | [] => ""
- | UserMessage parts :: rest => let text := content_text parts in
-   if Utf8.nonblank text then text else first_request rest
- | _ :: rest => first_request rest end.
+Definition request_text (entry : message) :=
+ match entry with
+ | UserMessage parts => let text := content_text parts in
+   if Utf8.nonblank text then Some text else None
+ | _ => None
+ end.
 
 Inductive operation_state :=
 | Executing (ticket : N)
@@ -330,7 +331,7 @@ Record task := Task {
   task_current_profile : profile;
   task_current_settings : task_settings;
   task_lifecycle : lifecycle;
-  task_history : list message;
+  task_messages : ChunkedSequence.t message;
   task_queued : list content;
   task_lineage : list N;
   task_side_handoff : option side_handoff;
@@ -382,20 +383,34 @@ Definition lifecycle_operations (state : lifecycle) :=
   | Running _ ops | Frozen _ ops | Stopped _ ops | Archived ops => ops end.
 Definition task_operations (value : task) := lifecycle_operations (task_lifecycle value).
 Definition with_lifecycle (state : lifecycle) (value : task) := set task_lifecycle (fun _ => state) value.
-Definition with_history (history : list message) (value : task) := set task_history (fun _ => history) value.
+Definition chronological_history : ChunkedSequence.t message -> list message :=
+ reuse_observation ChunkedSequence.contents.
+Definition task_history (value : task) := chronological_history (task_messages value).
+Definition task_history_length (value : task) := ChunkedSequence.length (task_messages value).
+Definition task_history_range (start count : nat) (value : task) :=
+ ChunkedSequence.range start count (task_messages value).
+Definition task_history_after (start : nat) (value : task) :=
+ ChunkedSequence.after start (task_messages value).
+Definition task_history_at (position : nat) (value : task) :=
+ ChunkedSequence.item_at position (task_messages value).
+Definition task_first_request (value : task) :=
+ match ChunkedSequence.find_map request_text (task_messages value) with
+ | Some text => text | None => "" end.
+Definition with_history (history : list message) (value : task) :=
+ set task_messages (fun _ => ChunkedSequence.from_list history) value.
 Definition with_model_cursor (cursor : nat) (value : task) := set task_model_cursor (fun _ => cursor) value.
 (* Only committed input not included in the latest actual model request can
    demand a later inference; model output and administrative receipts do not. *)
 Definition unseen_model_input (value : task) := existsb (fun item => match item with
  | UserMessage _ | MonitoredOutput _ | FunctionOutput _ _ _ | FunctionProgress _ _ _ _ | InheritedCall _ _ _ _
  | OperationResult _ _ _ _ | ApprovalReceipt _ _ _ _ => true | _ => false end)
- (skipn (task_model_cursor value) (task_history value)).
+ (task_history_after (task_model_cursor value) value).
 Definition waiting_input_available (value : task) :=
  unseen_model_input value || match task_queued value with [] => false | _ => true end.
 Definition with_execution (chosen : profile) (settings : task_settings) (value : task) :=
  set task_current_settings (fun _ => settings) (set task_current_profile (fun _ => chosen) value).
 Definition append_history (messages : list message) (value : task) :=
-  with_history (task_history value ++ messages) value.
+ set task_messages (ChunkedSequence.extend messages) value.
 Definition change_activity (phase : activity) (state : lifecycle) :=
   match state with
   | Running _ ops => Running phase ops

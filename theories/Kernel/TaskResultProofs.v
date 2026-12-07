@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import List Bool NArith.
 From Selvedge.Kernel Require TaskChange TaskResult.
 From Selvedge.Foundation Require Import RegistryProofs.
@@ -25,8 +26,7 @@ Proof.
  exists suffix; change (task_history (TaskChange.apply
    (TaskResult.result_changes update (append_history messages current)) (append_history messages current)) =
    task_history current ++ messages ++ suffix).
- rewrite Kept; change ((task_history current ++ messages) ++ suffix = task_history current ++ messages ++ suffix).
- now rewrite app_assoc.
+ now rewrite Kept, task_history_append, app_assoc.
 Qed.
 
 Theorem interpreted_results_keep_their_exact_task_update : forall before target update,

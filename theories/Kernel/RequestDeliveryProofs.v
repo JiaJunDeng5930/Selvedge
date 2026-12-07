@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Programming Require DecisionComposition.
@@ -27,7 +28,7 @@ Theorem a_transport_refusal_retains_the_complete_task_history : forall current,
 Proof.
  intros [contract profile settings lifecycle history queued lineage handoff consumed].
  exists RequestDelivery.failure_message.
- destruct lifecycle; repeat split; reflexivity.
+ destruct lifecycle; repeat split; try reflexivity; simplify_history; reflexivity.
 Qed.
 
 Theorem a_running_transport_refusal_retires_inference_demand : forall current phase operations,
@@ -213,7 +214,7 @@ Proof.
    cbn [task_operations task_history task_queued change_operations append_history
      with_lifecycle with_history] in Operations, History, Released |- *;
    rewrite Operations, History; repeat split; try assumption; try reflexivity;
-   cbn; rewrite <- !app_assoc; reflexivity.
+   simplify_history; now repeat rewrite <- app_assoc.
 Qed.
 
 Theorem a_stale_after_budget_refusal_cannot_change_the_current_operation :

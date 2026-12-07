@@ -5,6 +5,7 @@ From Selvedge.Programming Require InputRoute.
 From Selvedge.Kernel Require CallbackDeclarations.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import Utf8.
 From Selvedge.Programming Require Receiver Completion.
@@ -45,7 +46,9 @@ Definition resource_task (id : N) (backend : WorkspaceBackend.backend) (task : t
  let old:=task_contract task in
  let contract:=Contract (contract_profile old) (contract_tools old) (resource_settings id backend (contract_settings old))
   (contract_max_fork old) (contract_max_descendants old) (contract_plugins old) (contract_reviewers old) in
- let history:=if WorkspaceBackend.cloud backend then task_history task++[EnvironmentNotice environment_notice] else task_history task in
+ let history:=if WorkspaceBackend.cloud backend
+   then ChunkedSequence.append (EnvironmentNotice environment_notice) (task_messages task)
+   else task_messages task in
  Task contract (task_current_profile task) (resource_settings id backend (task_current_settings task))
  (match task_lifecycle task with Running activity operations=>Frozen activity operations | other=>other end)
  history (task_queued task) (task_lineage task) (task_side_handoff task) (task_model_cursor task).
@@ -501,7 +504,8 @@ Definition install_workspace (phase : lifecycle) (space:workspace) (guidance:Gui
  let chosen:=selected_settings space guidance (task_current_settings task) in
  let contract:=Contract (contract_profile old) (contract_tools old) frozen (contract_max_fork old) (contract_max_descendants old) (contract_plugins old) (contract_reviewers old) in
  TaskWake.promote (Task contract (task_current_profile task) chosen phase
- (task_history task ++ [SettingsMessage chosen (profile_key (task_current_profile task)) (profile_reasoning (task_current_profile task))])
+ (ChunkedSequence.append (SettingsMessage chosen (profile_key (task_current_profile task))
+   (profile_reasoning (task_current_profile task))) (task_messages task))
  (task_queued task) (task_lineage task) (task_side_handoff task) (task_model_cursor task)).
 Definition completed_task (space : workspace) (guidance : Guidance.t) (task : task) :=
  install_workspace (match task_lifecycle task with Frozen activity operations=>Running activity operations

@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import List String NArith.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require TaskScope.
@@ -55,6 +56,7 @@ Proof.
      * split; [reflexivity|].
        split.
        -- unfold Tasks.fork_child, Tasks.fork_child_history.
+          simplify_history.
           simpl. apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
        -- split.
           ++ exists (Codec.message_json (next_task value)
@@ -65,7 +67,7 @@ Proof.
              split.
              ** apply in_map.
                 unfold Tasks.fork_child, Tasks.fork_child_history.
-                simpl. apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
+                simplify_history. simpl. apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
              ** apply side_birth_serializes_as_provider_context.
           ++ reflexivity.
  - intros Missing successful. discriminate.
@@ -114,6 +116,7 @@ Proof.
  destruct (task_lifecycle side) eqn:Life;
    try (rewrite Computed in Successful; discriminate).
  all: rewrite Handoff in Computed; cbn zeta in Computed.
+ all: rewrite task_history_suffix, task_history_count in Computed.
  all: destruct (filter History.returned_content
    (skipn (N.to_nat (handoff_through handoff)) (task_history side)))
    as [|first rest] eqn:Content in Computed;
@@ -139,8 +142,10 @@ Proof.
  all: split; [exact Installed|].
  all: unfold CommandExecution.return_side, History.side_return_messages; rewrite Installed.
  all: destruct side; cbn in Life, Handoff |- *.
- all: rewrite Life; unfold next; cbn -[N.to_nat N.of_nat advance_side_handoff];
-   rewrite Through,Nat2N.id,skipn_all; repeat split; reflexivity.
+ all: rewrite Life; unfold next;
+   cbn -[N.to_nat N.of_nat advance_side_handoff task_history_after];
+   rewrite Through; try rewrite task_history_suffix;
+   rewrite Nat2N.id,skipn_all; repeat split; reflexivity.
 Qed.
 
 Theorem a_refused_side_return_keeps_the_world_and_effects : forall id value,
@@ -153,7 +158,7 @@ Proof.
  destruct (find_task id value) as [side|]; [|intros; split; reflexivity].
  destruct (task_lifecycle side); try (intros; split; reflexivity).
  all: destruct (task_side_handoff side) as [handoff|]; try (intros; split; reflexivity).
- all: cbn zeta; destruct (filter History.returned_content
+ all: cbn zeta; rewrite task_history_suffix; destruct (filter History.returned_content
    (skipn (N.to_nat (handoff_through handoff)) (task_history side)));
    try (intros; split; reflexivity).
  all: apply CommandResult.a_failed_commit_is_atomic.

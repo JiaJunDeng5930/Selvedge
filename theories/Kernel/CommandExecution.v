@@ -175,7 +175,7 @@ Definition return_side (id : N) (value : world) :=
    | None => reject "not_side_conversation" "The task has no side conversation parent" value
    | Some handoff =>
      let parent := handoff_parent handoff in
-     let through := N.of_nat (List.length (task_history side)) in
+     let through := N.of_nat (task_history_length side) in
      (* Side history only grows; birth initializes this cursor, and accepted
         return is the only operation that advances it. *)
      let after := handoff_through handoff in

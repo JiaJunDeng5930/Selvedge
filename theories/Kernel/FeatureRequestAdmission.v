@@ -129,7 +129,7 @@ Definition selected_title_profile (current : task) (before : world) :=
 Definition title_accepts (current : task) := negb (task_archived current).
 Definition title_prompt (current : task) (before : world) :=
  Titles.prompt_with (F.title_agent_instructions (F.feature_title_settings (world_features before)))
-   (Observation.first_request (task_history current)).
+   (task_first_request current).
 
 (** The plan keeps the observed task and profile. Eligibility proofs erase;
     issuing the request consumes these values without looking them up again. *)
@@ -138,7 +138,7 @@ Record resolved_title (before : world) := ResolvedTitle {
  title_profile : profile;
  title_absent : title_entry (TaskScope.owner title_reference) before = None;
  title_eligible : title_accepts (TaskScope.selected title_reference) &&
-   Utf8.nonblank (Observation.first_request (task_history (TaskScope.selected title_reference))) = true;
+   Utf8.nonblank (task_first_request (TaskScope.selected title_reference)) = true;
  title_chosen : selected_title_profile (TaskScope.selected title_reference) before = Some title_profile
 }.
 Arguments title_reference {before}.
@@ -149,7 +149,7 @@ Arguments title_chosen {before}.
 Definition resolve_title_at {before} (target : TaskScope.task_reference before) : option (resolved_title before) :=
  let current := TaskScope.selected target in
  observe (title_entry (TaskScope.owner target) before) (fun _ _ => None) (fun Absent =>
- match Bool.bool_dec (title_accepts current && Utf8.nonblank (Observation.first_request (task_history current))) true with
+ match Bool.bool_dec (title_accepts current && Utf8.nonblank (task_first_request current)) true with
  | left Eligible => observe (selected_title_profile current before)
    (fun selected Chosen => Some (ResolvedTitle before target selected Absent Eligible Chosen)) (fun _ => None)
  | right _ => None end).

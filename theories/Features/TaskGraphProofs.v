@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Programming Require DecisionComposition.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require TaskBirth.
@@ -293,7 +294,7 @@ Proof.
  all: exists (TaskChange.apply (Tasks.receive_changes [TextPart (delivery_text item)] task) task); split.
  all: try solve [now apply find_put_task with task].
  all: destruct task as [contract profile settings lifecycle history queued lineage handoff consumed];
-   cbn [task_lifecycle] in idle; subst lifecycle; split; reflexivity.
+   cbn [task_lifecycle] in idle; subst lifecycle; split; try reflexivity; simplify_history; reflexivity.
 Qed.
 
 (** Preparation is different from failure: a live binding can accept its next

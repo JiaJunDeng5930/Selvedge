@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import List Bool NArith.
 From Selvedge.Programming Require RequestTypes.
 From Selvedge.Kernel Require Import Domain State Dispatch.
@@ -208,7 +209,8 @@ Proof.
  - unfold Reasoning.capture; rewrite Phase.
    split; [reflexivity|].
    destruct current as [contract chosen settings lifecycle history queued lineage handoff consumed].
-   destruct lifecycle; cbn in Phase; try discriminate; split; reflexivity.
+   destruct lifecycle; cbn in Phase; try discriminate; split; try reflexivity.
+   all: rewrite task_history_count; reflexivity.
 Qed.
 
 Theorem a_retained_model_request_has_an_unarchived_owner :

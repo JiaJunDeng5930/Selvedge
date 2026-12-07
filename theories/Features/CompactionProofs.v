@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require StateProofs TaskRegistry.
 From Selvedge.Kernel Require TaskWake.
@@ -153,9 +154,7 @@ Proof.
  intros. unfold A.supplied_change,A.commit_change.
  cbn -[A.store K.put_task ContextSelection.adopt]. rewrite storing_maintenance_preserves_tasks.
  eexists. split; [eapply find_put_task;exact H|].
- change (ContextSelection.adopt (task_history task) (ContextSelection.portable (Selvedge.Kernel.Compaction.summary_text summary)) (task_history task) =
- (task_history task ++ [ContextSelection.record (task_history task) (ContextSelection.portable (Selvedge.Kernel.Compaction.summary_text summary))])%list).
- apply a_current_snapshot_can_be_adopted.
+ apply task_history_append.
 Qed.
 (** This positive contract constrains the actual typed command entry, excluding
     implementations that reject every checkpoint or discard its source history. *)
@@ -781,7 +780,7 @@ Qed.
 
 Definition compaction_failure_task (current : task) (message : string) :=
  with_activity (match task_activity current with ReadyForModel => Idle | phase => phase end)
-   (set task_history (fun history => (history ++ [FailureMessage message])%list) current).
+   (append_history [FailureMessage message] current).
 
 Theorem validated_compaction_extends_the_committed_history :
  forall id task input purpose candidate preview scope tokens budget entry value,
@@ -805,7 +804,7 @@ Proof.
  split.
  - unfold A.commit, A.acknowledged. cbn -[A.store K.put_task].
    rewrite storing_maintenance_preserves_tasks. eapply find_put_task; exact Found.
- - destruct task; exact History.
+ - now rewrite task_history_with_history.
 Qed.
 
 Theorem compaction_failure_preserves_history_and_retires_its_receivers :
@@ -838,7 +837,9 @@ Proof.
  - rewrite Saved. repeat split; try reflexivity.
    + unfold stopped, compaction_failure_task.
      destruct current as [contract profile settings lifecycle history queued lineage handoff consumed];
-       destruct lifecycle; reflexivity.
+       destruct lifecycle; simplify_history; reflexivity.
+   + unfold stopped, compaction_failure_task.
+     destruct current; destruct task_lifecycle; reflexivity.
 Qed.
 
 Lemma a_failed_capture_is_fresh_for_its_unchanged_input : forall current value,

@@ -5,6 +5,7 @@ From Selvedge.Features Require Import WorkspaceBinding State.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Utf8 FreshNames.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Programming Require Import Refinement.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context ContextUpdates State History ModelCapabilities TaskConstraints.
 From Selvedge.Kernel Require TaskMonitoring TaskRegistry WorkspaceUses.
@@ -91,7 +92,8 @@ Definition make_task (chosen : profile) (settings : task_settings) (contents : c
    (environment_max_fork environment) (environment_max_descendants environment)
    (environment_plugins environment) (environment_profiles environment) in
  Task contract chosen settings (Running (if idle then Idle else WantsModel) [])
-  (initial_history environment chosen settings ++ if idle then [] else [UserMessage contents])
+  (ChunkedSequence.from_list
+    (initial_history environment chosen settings ++ if idle then [] else [UserMessage contents]))
   [] [] None 0.
 (* A start is resolved against one observation of the environment. Feature
    installation may append other tasks before interpreting this immutable plan. *)
@@ -419,7 +421,7 @@ Definition fork_child (owner parent_id : N) (parent : task) (contents : option c
  let history := fork_child_history owner parent_id parent settings side in
  Task contract chosen settings
  (Running (match contents with Some _ => WantsModel | None => Idle end) [])
- (history ++ optional_input contents) []
+ (ChunkedSequence.from_list (history ++ optional_input contents)) []
  (parent_id :: task_lineage parent)
  (if side then Some (SideHandoff parent_id (N.of_nat (List.length history))) else None) 0.
 Definition fork_child_receipt (entry : fork_entry) (start owner : N) (invocation : call) (child : task) :=

@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require TaskChangeProofs TaskResult.
@@ -144,7 +145,7 @@ Theorem a_result_after_the_model_snapshot_is_unconsumed : forall task prefix suf
  unseen_model_input task = true.
 Proof.
  intros task prefix suffix operation invocation result error Cursor History.
- unfold unseen_model_input; rewrite Cursor, History, skipn_app, skipn_all, Nat.sub_diag; reflexivity.
+ unfold unseen_model_input; rewrite task_history_suffix, Cursor, History, skipn_app, skipn_all, Nat.sub_diag; reflexivity.
 Qed.
 
 (* A completion can arrive while the accepted model request is in flight. Its
@@ -163,7 +164,7 @@ Proof.
  eexists; split; [reflexivity|].
  unfold Callbacks.model_result_changes; cbn [Callbacks.permitted_items Callbacks.item_messages Callbacks.item_calls].
  assert (NoOutput : append_history [] task = task).
- { unfold append_history; rewrite app_nil_r; destruct task; reflexivity. }
+ { destruct task; reflexivity. }
  change (task_lifecycle (TaskChange.apply (Callbacks.settle_model_changes (append_history [] task)) (append_history [] task)) = Running WantsModel operations).
  rewrite NoOutput. rewrite CallbackChangesProofs.settle_model_expression; rewrite Unseen.
  destruct task as [contract chosen settings lifecycle history queued lineage handoff consumed].

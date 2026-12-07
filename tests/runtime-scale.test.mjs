@@ -186,6 +186,23 @@ test('a large reply becomes durable and reaches the next model request within bu
   assert.ok(large.elapsed < small.elapsed + 3500,
     `Receiving and reading the last record took ${small.elapsed.toFixed(0)} ms with 64 records and ${large.elapsed.toFixed(0)} ms with 8,192`);
 
+  async function readReportPage(report, position) {
+    const firstRecord = report.cursor - report.size;
+    const after = firstRecord + position;
+    const page = await command({ op: 'read', task_id: report.task_id, after, limit: 16 });
+    assert.equal(page.after, after);
+    assert.equal(page.has_more, position + 16 < report.size || report.cursor < page.cursor);
+    assert.deepEqual(page.messages.map(message => message.content.item.id),
+      Array.from({ length: 16 }, (_, offset) => `${report.prefix}${position + offset}`));
+  }
+
+  const pagesStarted = performance.now();
+  for (let page = 0; page < 64; page++) {
+    await readReportPage(large, Math.floor(page * (large.size - 16) / 63));
+  }
+  const pagesElapsed = performance.now() - pagesStarted;
+  assert.ok(pagesElapsed < 1250, `Reading 64 pages from the long report took ${pagesElapsed.toFixed(0)} ms`);
+
   async function timeNextRequest({ task_id, size, prefix }) {
     const samples = [];
     let cursor;
@@ -212,6 +229,7 @@ test('a large reply becomes durable and reaches the next model request within bu
     `The model received the continuation in ${smallContinuation.latency.toFixed(0)} ms with 64 records and ${largeContinuation.latency.toFixed(0)} ms with 8,192`);
 
   await fixture.restart();
+  await readReportPage(large, large.size - 17);
   const page = await command({ op: 'read', task_id: large.task_id, after: large.cursor - 1, limit: 1 });
   assert.equal(page.cursor, largeContinuation.cursor);
   assert.equal(page.messages[0].content.item.content[0].text, large.last);

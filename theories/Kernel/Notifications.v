@@ -62,14 +62,13 @@ Definition history_event (id : N) (value : task) (index : N) (message : message)
  | _ => (None,[]) end.
 
 Definition history_events (id : N) (value : task) (start : N) :=
- let history := task_history value in
- match skipn (N.to_nat start) history with
+ match task_history_after (N.to_nat start) value with
  | [] => []
  | new_entries =>
    let needs_call entry := match entry with FunctionOutput _ _ _ | OperationResult _ _ _ _ => true | _ => false end in
    let empty := Calls.empty call_details in
    let previous := if existsb needs_call new_entries
-     then fold_left observe_call (firstn (N.to_nat start) history) empty else empty in
+     then fold_left observe_call (task_history_range 0 (N.to_nat start) value) empty else empty in
    let records := Selvedge.Foundation.Registry.indexed (fun index entry => (index,entry)) start new_entries in
    let '(_,reverse_notices) := fold_left (fun '(calls,notices) '(index,entry) =>
      (observe_call calls entry, history_event id value index entry calls :: notices)) records (previous,[]) in
@@ -94,7 +93,7 @@ Definition task_events (before : world) (id : N) (value : task) (after : world) 
  | Some previous => if Json.equal (Publication.task_summary id previous (world_features before)) summary
    then [] else task_event id value "task_changed" None summary end in
  let start := match previous with
- | Some previous => N.of_nat (List.length (task_history previous))
+ | Some previous => N.of_nat (task_history_length previous)
  | None => match fork_birth_index id (task_history value) with
    | Some index => N.of_nat index | None => task_side_cursor value end
  end in

@@ -78,7 +78,7 @@ Definition with_measurement (measurement : measurement) (value : entry) := set e
 Definition with_job (job : job) (value : entry) := set entry_job (fun _ => job) value.
 Definition failed (id : N) (task : task) (entry : entry) (reason : string) (value : Selvedge.Kernel.State.world) :=
  let task := with_activity (match task_activity task with ReadyForModel => Idle | phase => phase end)
-  (set task_history (fun history => (history ++ [FailureMessage ("Context compaction: " ++ reason)])%list) task) in
+  (append_history [FailureMessage ("Context compaction: " ++ reason)] task) in
  let entry := set entry_attempted (fun _ => useful (task_history task))
   (set entry_cache (fun _ => None) (with_job NoJob (with_measurement (MeasurementFailed (capture_task task value)) entry))) in
  commit id entry (Selvedge.Kernel.State.put_task id task value) [].
@@ -308,7 +308,7 @@ Definition activity_result (id source now : N) (task : task) (entry : entry) (va
  match target, entry_cache entry with
  | None, None => None
  | _, _ =>
-   if source <=? N.of_nat (List.length (task_history task)) then
+   if source <=? N.of_nat (task_history_length task) then
     let cache := match target with
     | Some target => if N.eqb (target_cache_ttl target) 0 then None
       else Some (CacheObservation (now + target_cache_ttl target)
@@ -608,7 +608,8 @@ Definition supplied_change (id : N) (task : task) (summary : Compaction.summary)
  let history := task_history task in
  let previous := current_entry id (registry value) in
  let entry := checkpoint_entry history previous in
- let task := set task_history (fun _ => ContextSelection.adopt history (ContextSelection.portable (Compaction.summary_text summary)) history) task in
+ let task := append_history [ContextSelection.record history
+   (ContextSelection.portable (Compaction.summary_text summary))] task in
  commit_change id entry (Selvedge.Kernel.State.put_task id task value) (cancellations id previous).
 Definition manual_change {value} (target : TaskScope.task_reference value) :=
  let id := TaskScope.owner target in

@@ -15,16 +15,18 @@ let restore_state sequence shared tasks titles entities contracts =
   let number row key = Js.float_of_number (Js.Unsafe.get row key) in
   let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
   let decode_task contracts row =
-    let length, reversed =
-      Array.fold_left (fun (cursor, reversed) chunk ->
+    let history =
+      Array.fold_left (fun history chunk ->
         let messages = Stored_state.decode_history_exn (bytes chunk) in
         (* DEFENSE: Stored history must be contiguous and each chunk must add messages. *)
-        if number chunk "start" <> float_of_int cursor || messages = [] then raise State_wire.Invalid_state;
-        cursor + List.length messages, List.rev_append messages reversed)
-      (0, []) (Js.to_array (Js.Unsafe.get row "history")) in
+        if number chunk "start" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
+          || messages = [] then raise State_wire.Invalid_state;
+        Model.selvedge_kernel_extend_history messages history)
+      Model.selvedge_kernel_empty_history (Js.to_array (Js.Unsafe.get row "history")) in
     (* DEFENSE: The task record retains its expected length even if its last chunk is missing. *)
-    if number row "length" <> float_of_int length then raise State_wire.Invalid_state;
-    Stored_state.decode_task_exn (bytes row) contracts.(int_of_float (number row "contract")) (List.rev reversed) in
+    if number row "length" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
+      then raise State_wire.Invalid_state;
+    Stored_state.decode_task_exn (bytes row) contracts.(int_of_float (number row "contract")) history in
   try
     let contracts = Array.map (fun contract -> Stored_state.decode_task_contract_exn (Js.to_bytestring contract))
       (Js.to_array contracts) in
@@ -63,19 +65,21 @@ type ('task, 'message) task_change = {
 }
 
 let changed_task id previous task =
-  let history = Stored_state.task_history task in
+  let history = Stored_state.task_messages task in
   let appended = match previous with
-    | Some old when Stored_state.task_history old == history -> None
+    | Some old when Stored_state.task_messages old == history -> None
     | _ ->
         (* A committed task only extends its history. Born tasks record their initial prefix. *)
-        let start = match previous with None -> 0 | Some old -> List.length (Stored_state.task_history old) in
-        let messages = Model.selvedge_kernel_task_history_since (Big_int_Z.big_int_of_int start) task in
+        let start = match previous with None -> Big_int_Z.zero_big_int
+          | Some old -> Model.selvedge_kernel_history_length (Stored_state.task_messages old) in
+        let messages = Model.selvedge_kernel_task_history_since start task in
         match messages with
         | [] ->
             (* DEFENSE: A shortened committed history cannot be written as an append. *)
-            if List.length history <> start then invalid_arg "The committed task history cannot shrink";
+            if not (Big_int_Z.eq_big_int (Model.selvedge_kernel_history_length history) start)
+              then invalid_arg "The committed task history cannot shrink";
             None
-        | _ -> Some (start, messages) in
+        | _ -> Some (Big_int_Z.int_of_big_int start, messages) in
   {id; previous; task; history = appended}
 
 let changed_tasks impact =

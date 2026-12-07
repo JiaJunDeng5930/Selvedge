@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require TaskChange TaskResult TaskScope TaskScopeProofs.
@@ -37,7 +38,7 @@ Proof.
  cbn in Policy, RunningTask. subst lifecycle.
  unfold Reasoning.complete_changes. cbn [task_current_profile]. rewrite Policy, Effort, Duration.
  unfold TaskWake.promote, TaskWake.promote_changes, TaskChange.apply, TaskChange.apply_edit, with_activity, append_history, with_history, task_activity.
- split; reflexivity.
+ split; [reflexivity|]. simplify_history. reflexivity.
 Qed.
 
 Theorem failed_reasoning_with_no_queued_input_is_idle : forall owner reason task policy,
@@ -75,7 +76,7 @@ Theorem actual_stale_evaluator_completion_retains_its_evidence : forall id ticke
  task_activity updated = ReadyForModel /\ task_history updated = task_history task.
 Proof.
  intros id ticket length outcome value task Found Phase Changed.
- rewrite !reasoning_completed_expression. rewrite Found, Phase, N.eqb_refl, Changed.
+ rewrite !reasoning_completed_expression. rewrite Found, Phase, N.eqb_refl, task_history_count, Changed.
  split; [reflexivity|]. eexists; split; [eapply find_put_task; exact Found|].
  destruct task as [contract profile settings lifecycle history queued lineage handoff consumed].
  destruct lifecycle; cbn in Phase; try discriminate; split; reflexivity.
@@ -164,8 +165,8 @@ Proof.
  destruct task as [contract profile settings lifecycle history queued lineage handoff consumed];
  cbn [app Domain.append_history Domain.with_history task_history].
  - exists [ReasoningConfigurationMessage (profile_reasoning model)].
-   split; [reflexivity|now right].
- - exists []; split; [reflexivity|now left].
+   split; [simplify_history; reflexivity|now right].
+ - exists []; split; [simplify_history; reflexivity|now left].
 Qed.
 
 Theorem a_generation_after_compaction_restates_its_effort :
@@ -183,10 +184,9 @@ Proof.
  change (profile_policy (task_current_profile resumed)) with (profile_policy (task_current_profile task)).
  rewrite Policy, Transport.
  assert (Fresh : ModelRequest.Plans.last_configuration (task_history resumed) = None).
- { change (ModelRequest.Plans.last_configuration (task_history task ++ [ContextReplacement replacement;
-     ReasoningRecord owner (profile_reasoning model) remaining]) = None).
+ { unfold resumed; rewrite task_history_append.
    unfold ModelRequest.Plans.last_configuration; rewrite fold_left_app; reflexivity. }
- rewrite Fresh; destruct task; reflexivity.
+ rewrite Fresh; apply task_history_append.
 Qed.
 
 Theorem a_generation_after_settings_restates_its_effort :
@@ -204,10 +204,9 @@ Proof.
  change (profile_policy (task_current_profile resumed)) with (profile_policy (task_current_profile task)).
  rewrite Policy, Transport.
  assert (Fresh : ModelRequest.Plans.last_configuration (task_history resumed) = None).
- { change (ModelRequest.Plans.last_configuration (task_history task ++ [SettingsMessage settings profile effort;
-     ReasoningRecord owner (profile_reasoning model) remaining]) = None).
+ { unfold resumed; rewrite task_history_append.
    unfold ModelRequest.Plans.last_configuration; rewrite fold_left_app; reflexivity. }
- rewrite Fresh; destruct task; reflexivity.
+ rewrite Fresh; apply task_history_append.
 Qed.
 
 Theorem context_requests_capture_the_current_history_revision : forall id task value phase operations,
@@ -231,6 +230,7 @@ Proof.
  - rewrite <- Owner,issued_task.
    eexists; split; [reflexivity|].
    unfold TicketedRequest.Scoped.build; rewrite Intent,Current; cbn [fst app].
+   rewrite task_history_count.
    change (task_activity (with_activity (ObservingContext (world_next_ticket value)
      (List.length (task_history task)) (context_follow_up (task_activity task))) task) = ObservingContext (world_next_ticket value)
      (List.length (task_history task)) (context_follow_up (task_activity task)) /\

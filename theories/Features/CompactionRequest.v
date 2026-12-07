@@ -169,7 +169,7 @@ Definition maintenance_observe {before} (request : maintenance_context_plan befo
     (set C.entry_job (fun _ => C.NoJob) (maintenance_context_entry request))) in
  accept JNull
   (put_compaction (owner target) entry
-    (put_task (owner target) (with_activity (ObservingContext ticket (List.length (task_history current))
+    (put_task (owner target) (with_activity (ObservingContext ticket (task_history_length current)
       (ForMaintenance (maintenance_context_purpose request) resume_model)) current) allocated))
   [ObserveContext (owner target) ticket (ModelRequest.Source.read current)].
 Definition purpose_data purpose : Type := match purpose with

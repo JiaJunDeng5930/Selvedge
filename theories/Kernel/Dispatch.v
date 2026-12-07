@@ -63,14 +63,14 @@ Definition capture_request (request : effect) (value : world) : world * effect :
    match side_task id value with
    | Some current => match RequestReceiver.pending_phase RequestReceiver.ModelReceiver ticket current with
      | Some _ =>
-       (put_task id (with_model_cursor (List.length (task_history current)) current) value,
+       (put_task id (with_model_cursor (task_history_length current) current) value,
         RequestModel (ModelRequest.capture_history current snapshot))
      | None => (value,request) end
    | None => (value,request) end
  | RequestReasoning id ticket original => match side_task id value with
    | Some current => match RequestReceiver.pending_phase RequestReceiver.ReasoningReceiver ticket current with
      | Some _ =>
-       (put_task id (with_activity (EvaluatingReasoning ticket (List.length (task_history current))) current) value,
+       (put_task id (with_activity (EvaluatingReasoning ticket (task_history_length current)) current) value,
         RequestReasoning id ticket (ModelRequest.Source.refresh original current))
      | None => (value,request) end
    | None => (value,request) end

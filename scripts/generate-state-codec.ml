@@ -229,15 +229,17 @@ let () =
   let root, nodes = derive env (lookup env (Sys.argv.(3) ^ ".selvedge_kernel_initial")) in
   let owner, fields = world_fields root nodes in
   let task = match Array.to_list (Array.mapi (fun index node -> match node with
-    | Record (_, fields) when List.mem_assoc "task_history" fields -> Some (Ref index)
+    | Record (_, fields) when List.mem_assoc "task_messages" fields -> Some (Ref index)
     | _ -> None) nodes) |> List.filter_map Fun.id with
     | [task] -> task
     | _ -> fail "kernel state must contain one task record declaration" in
   let task_owner, task_fields = world_fields task nodes in
-  let history = List.assoc "task_history" task_fields in
+  let history_field = "task_messages" in
+  let _, history_fields = world_fields (List.assoc history_field task_fields) nodes in
+  let history = List.assoc "pending" history_fields in
   let contract = List.assoc "task_contract" task_fields in
   let contract_field = qualified task_owner "task_contract" in
-  let metadata = List.filter (fun (field, _) -> not (List.mem field ["task_history"; "task_contract"])) task_fields in
+  let metadata = List.filter (fun (field, _) -> not (List.mem field [history_field; "task_contract"])) task_fields in
   let feature_owner, feature_fields = world_fields (List.assoc "world_features" fields) nodes in
   let _, project_fields = world_fields (List.assoc "world_project_registry" fields) nodes in
   let board_owner, board_fields = world_fields (List.assoc "feature_board" feature_fields) nodes in
@@ -289,7 +291,7 @@ let () =
     emit "read" "reader" read_body;
     emit "same" "left right" same_body;
     Printf.fprintf output "let same_world = %s\nlet same_task = %s\n" (comparison root) (comparison task);
-    Printf.fprintf output "let task_history value = value.%s\n" (qualified task_owner "task_history");
+    Printf.fprintf output "let task_messages value = value.%s\n" (qualified task_owner history_field);
     Printf.fprintf output "let encode write value = let output = Buffer.create 4_096 in write output value; Buffer.contents output\n";
     Printf.fprintf output "let decode_exn read bytes =\n  let reader = Wire.start bytes in\n  let value = read reader in\n  (* DEFENSE: Trailing bytes cannot belong to the stored record. *)\n  if Wire.remaining reader = 0 then value else raise Wire.Invalid_state\n";
     Printf.fprintf output "let encode_task_metadata = encode (fun output value -> %s)\n"
@@ -310,7 +312,7 @@ let () =
     let items = variables (List.map snd metadata) in
     let assignments = List.map2 (fun (field, _) (name, _) -> qualified task_owner field ^ " = " ^ name)
       metadata items in
-    let assignments = (qualified task_owner "task_history" ^ " = history") ::
+    let assignments = (qualified task_owner history_field ^ " = history") ::
       (contract_field ^ " = contract") :: assignments in
     Printf.fprintf output "let decode_task_exn bytes contract history =\n  decode_exn (fun reader -> %s) bytes\n"
       (read_values items ("{ " ^ String.concat "; " assignments ^ " }"));

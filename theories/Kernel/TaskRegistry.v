@@ -21,7 +21,7 @@ Definition notification_candidate (value : task) :=
  match contract_plugins (task_contract value) with [] => false | _ => true end.
 
 Definition title_candidate (value : task) :=
- negb (task_archived value) && Utf8.nonblank (first_request (task_history value)).
+ negb (task_archived value) && Utf8.nonblank (task_first_request value).
 
 Definition index_at (id : N) (source : Slots.t task) := Slots.find (key id) source.
 Definition eligible (accepts : task -> bool) (value : option task) :=

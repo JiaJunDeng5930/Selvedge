@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Stdlib Require Import String List Bool NArith.
@@ -28,8 +29,7 @@ Theorem a_new_transcript_changes_only_the_task_history :
  task_archived task = false ->
  let result := CommandExecution.speech_transcript id session_value item_value speaker completion text_value value in
  decision_world result = put_task id
-   (set task_history (fun _ => task_history task ++
-     [SpeechTranscript id session item speaker completion text]) task) value /\
+   (append_history [SpeechTranscript id session item speaker completion text] task) value /\
  decision_effects result = [] /\
  bool_default "ok" (decision_reply result) false = true.
 Proof.
@@ -135,13 +135,10 @@ Proof.
    rewrite (find_put_task id task (TaskChange.apply (Tasks.receive_changes [TextPart text] task) task) value Found).
    eexists; split; [apply find_put_task with (TaskChange.apply (Tasks.receive_changes [TextPart text] task) task); apply find_put_task with task; exact Found|].
    unfold Tasks.receive_changes; rewrite IdleTask,NoQueued.
-   repeat split; try reflexivity.
-   change ((task_history task ++ [UserMessage [TextPart text]]) ++
-     [SpeechDelegation id session identity "send" text] =
-     task_history task ++ [UserMessage [TextPart text]; SpeechDelegation id session identity "send" text]).
-   rewrite <- app_assoc; reflexivity.
-   destruct task as [contract profile settings lifecycle history queued lineage handoff consumed].
-   cbn in IdleTask; subst lifecycle; reflexivity.
+   repeat split; try reflexivity;
+   destruct task as [contract profile settings lifecycle history queued lineage handoff consumed];
+   cbn in IdleTask; subst lifecycle; try reflexivity.
+   simplify_history. now rewrite <- app_assoc.
  - assert (Steered : Tasks.steer_result id [TextPart text] value =
      CommandResult.Accepted (CommandResult.Change JNull
        (put_task id (with_lifecycle (Running WantsModel [])
@@ -167,10 +164,6 @@ Proof.
    + apply find_put_task with
        (with_lifecycle (Running WantsModel []) (append_history [UserMessage [TextPart text]] task)).
      apply find_put_task with task. exact Found.
-   + unfold append_history.
-     repeat split; try reflexivity.
-     change ((task_history task ++ [UserMessage [TextPart text]]) ++
-       [SpeechDelegation id session identity "steer" text] =
-       task_history task ++ [UserMessage [TextPart text]; SpeechDelegation id session identity "steer" text]).
-     rewrite <- app_assoc; reflexivity.
+   + repeat split; try reflexivity.
+     destruct task; simplify_history. now rewrite <- app_assoc.
 Qed.
