@@ -60,6 +60,16 @@ let remote bytes =
       "receipts", Js.Unsafe.inject (Js.array (Array.of_list receipts)) |])
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
 
+let graphs bytes =
+  try
+    let slots = decode_section (State_wire.read_option Stored_state.read_graph) bytes in
+    let rec collect id entries = function
+      | [] -> Js.bytestring (Stored_state.encode_graphs (Big_int_Z.big_int_of_int id) (List.rev entries))
+      | None :: rest -> collect (id + 1) entries rest
+      | Some graph :: rest -> collect (id + 1) ((Big_int_Z.big_int_of_int id,graph) :: entries) rest in
+    Js.Unsafe.inject (collect 0 [] slots)
+  with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
+
 let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeStateConversion" (Js.Unsafe.obj [|
   "workDefinitions", Js.Unsafe.inject (Js.wrap_callback
     (dense_section Stored_state.read_work Stored_state.encode_work));
@@ -67,5 +77,6 @@ let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeStateConversion" (Js.Unsafe.o
     (dense_section Stored_state.read_workflow_definition Stored_state.encode_workflow_definition));
   "workOwners", Js.Unsafe.inject (Js.wrap_callback work_owners);
   "compaction", Js.Unsafe.inject (Js.wrap_callback compaction);
-  "remote", Js.Unsafe.inject (Js.wrap_callback remote)
+  "remote", Js.Unsafe.inject (Js.wrap_callback remote);
+  "graphs", Js.Unsafe.inject (Js.wrap_callback graphs)
 |])

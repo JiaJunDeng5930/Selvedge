@@ -422,7 +422,7 @@ export async function build(options = {}) {
         const conversionBundle = `${await readFile(conversionRuntime, 'utf8')}
 `
           + 'const conversion = globalThis.__selvedgeStateConversion;\ndelete globalThis.__selvedgeStateConversion;\n'
-          + 'export const { workDefinitions, workflowDefinitions, workOwners, compaction, remote } = conversion;\n';
+          + 'export const { workDefinitions, workflowDefinitions, workOwners, compaction, remote, graphs } = conversion;\n';
         publications.set(conversionOutput, conversionBundle);
         artifacts.push(digest(conversionBundle));
       }

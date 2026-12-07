@@ -4,7 +4,6 @@ From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import Utf8.
-From Selvedge.Programming Require Receiver.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Kernel Require Import Numbers Domain State Codec Conversation Tasks CommandExecution.
 From Selvedge.Generated Require Import Commands.
@@ -13,12 +12,24 @@ Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
 Definition registry (value:world) := Selvedge.Features.Domain.feature_graphs (world_features value).
-Definition slot (id : N) := Receiver.field world_features
- (Receiver.field Selvedge.Features.Domain.feature_graphs (Receiver.indexed id)).
-Definition receiver (id : N) := Receiver.inject (@Some Selvedge.Features.Domain.task_graph) (slot id).
-Definition lookup (id : N) (value : world) := Receiver.read_at (receiver id) id value.
-Definition store (id : N) := Receiver.install (receiver id).
-Definition remove (id : N) := Receiver.install (slot id) None.
+Definition entries value := graph_entries (registry value).
+Definition lookup (id : N) (value : world) :=
+ option_map snd (find (fun entry => N.eqb id (fst entry)) (entries value)).
+Fixpoint put_graph id graph (rows : list (N * task_graph)) :=
+ match rows with
+ | [] => [(id,graph)]
+ | (key,previous) :: rest =>
+   if N.eqb id key then (key,graph) :: rest
+   else (key,previous) :: put_graph id graph rest
+ end.
+Definition with_registry change (value : world) :=
+ with_features (set Selvedge.Features.Domain.feature_graphs change (world_features value)) value.
+Definition store (id : N) graph (value : world) :=
+ with_registry (fun current => GraphRegistry (N.max (graph_next current) (N.succ id))
+   (put_graph id graph (graph_entries current))) value.
+Definition remove (id : N) :=
+ with_registry (fun current => GraphRegistry (graph_next current)
+   (filter (fun entry => negb (N.eqb id (fst entry))) (graph_entries current))).
 Definition resolve (key:string) (nodes:list Selvedge.Features.Domain.resolved_node) := option_map Selvedge.Features.Domain.node_task (find (fun node=>String.eqb key (Selvedge.Features.Domain.node_key node)) nodes).
 Definition maximum_message_depth := TaskGraphDeclarations.maximum_message_depth.
 Definition maximum_message_nodes := TaskGraphDeclarations.maximum_message_nodes.
@@ -219,7 +230,7 @@ Definition install_cached_result (id : N) {caller original} (owner : option (Wor
  install_resolution id owner checked
    (prepare_nodes (scope_identity owner) caller original (cached_nodes (checked_cache checked))) eq_refl.
 Definition graph_capacity (value:world) :=
- Nat.ltb (List.length (filter (fun graph=>match graph with Some _=>true | None=>false end) (registry value))) 32.
+ Nat.ltb (List.length (entries value)) 32.
 Definition declare_result (creating:bool) (id:N) (owner:option N)
  (source : declaration true) (caller:option N) (value:world) :=
  let cached:=cache_declaration caller value source in
@@ -246,11 +257,11 @@ Definition update_declaration (payload : Selvedge.Generated.Commands.update_task
    (Selvedge.Generated.Commands.update_task_graph_nodes_admitted payload)
    (Selvedge.Generated.Commands.update_task_graph_rules_admitted payload).
 Definition handle_list_task_graphs (payload:Selvedge.Generated.Commands.list_task_graphs_payload) (caller:option N) (value:world) :json :=
- Selvedge.Kernel.State.success (JObject [("graphs",JArray (Observation.present_values Observation.graph_json (registry value)))]).
+ Selvedge.Kernel.State.success (JObject [("graphs",JArray (map (fun '(id,graph) => Observation.graph_json id graph) (entries value)))]).
 Definition handle_read_task_graph (payload:Selvedge.Generated.Commands.read_task_graph_payload) (caller:option N) (value:world) :json :=
  match lookup (Selvedge.Generated.Commands.read_task_graph_graph_id payload) value with Some graph=>Selvedge.Kernel.State.success (Observation.graph_json (Selvedge.Generated.Commands.read_task_graph_graph_id payload) graph) | None=>Selvedge.Kernel.State.failure "task_graph_not_found" "The Task graph does not exist" end.
 Definition handle_create_task_graph (payload:Selvedge.Generated.Commands.create_task_graph_payload) (caller:option N) (value:world) :decision :=
- declare true (N.of_nat (List.length (registry value))) (Selvedge.Generated.Commands.create_task_graph_work_id payload) (create_declaration payload) caller value.
+ declare true (graph_next (registry value)) (Selvedge.Generated.Commands.create_task_graph_work_id payload) (create_declaration payload) caller value.
 Definition handle_update_task_graph (payload:Selvedge.Generated.Commands.update_task_graph_payload) (caller:option N) (value:world) :decision :=
  let id:=Selvedge.Generated.Commands.update_task_graph_graph_id payload in
  match lookup id value with
@@ -281,20 +292,10 @@ Definition prepare_deliveries output (routes : list (string -> delivery)) :=
 Definition pending_rule source graph nodes rule output :=
  prepare_deliveries output (plan_rule source graph nodes rule).
 Definition has_delivery_rules graph :=
- match graph with
- | Some value => match Selvedge.Features.Domain.graph_rules value with [] => false | _ => true end
- | None => false end.
-Definition routing_graphs : list (option Selvedge.Features.Domain.task_graph) ->
- list (N * option Selvedge.Features.Domain.task_graph) :=
- Json.reuse_observation (fun entries =>
-   filter (fun entry => has_delivery_rules (snd entry))
-     (indexed (fun id graph => (id,graph)) 0 entries)).
+ match Selvedge.Features.Domain.graph_rules graph with [] => false | _ => true end.
 Definition plan_deliveries source value :=
- flat_map (fun '(id, entry) => match entry with
-  | None => []
-  | Some graph => flat_map (plan_rule source id (Selvedge.Features.Domain.graph_nodes graph))
-      (Selvedge.Features.Domain.graph_rules graph)
-  end) (routing_graphs (registry value)).
+ flat_map (fun '(id,graph) => flat_map (plan_rule source id (Selvedge.Features.Domain.graph_nodes graph))
+      (Selvedge.Features.Domain.graph_rules graph)) (entries value).
 Definition pending_deliveries source output value :=
  prepare_deliveries output (plan_deliveries source value).
 Definition record_receipt (graph:N) (receipt:Selvedge.Features.Domain.graph_receipt) (value:world) := match lookup graph value with None=>value | Some graph_value=>
@@ -313,15 +314,16 @@ Definition after_model_output (id:N) (outputs : list string) : DecisionCompositi
     (fun output => DecisionComposition.each (prepare_deliveries output routes) (send_delivery id)) value effects
  end.
 Theorem after_model_output_without_rules id outputs value effects :
- existsb has_delivery_rules (registry value) = false ->
+ existsb (fun entry => has_delivery_rules (snd entry)) (entries value) = false ->
  after_model_output id outputs value effects = DecisionComposition.unchanged value.
 Proof.
- intro Empty. unfold after_model_output,plan_deliveries,routing_graphs,Json.reuse_observation.
- assert (NoRoutes : forall entries start, existsb has_delivery_rules entries = false ->
-   filter (fun entry => has_delivery_rules (snd entry)) (indexed (fun id graph => (id,graph)) start entries) = []).
- { induction entries as [|entry rest IH]; intros start Missing; [reflexivity|].
+ intro Empty. unfold after_model_output,plan_deliveries.
+ assert (NoRoutes : forall rows, existsb (fun entry : N * task_graph => has_delivery_rules (snd entry)) rows = false ->
+   flat_map (fun '(graph_id,graph) =>
+     flat_map (plan_rule id graph_id (graph_nodes graph)) (graph_rules graph)) rows = []).
+ { induction rows as [|[graph_id graph] rest IH]; intros Missing; [reflexivity|].
    cbn [existsb] in Missing. apply Bool.orb_false_iff in Missing as [NoEntry NoRest].
-   cbn [indexed Selvedge.Foundation.Registry.indexed filter snd].
-   now rewrite NoEntry, IH. }
+   unfold has_delivery_rules in NoEntry. cbn [snd] in NoEntry.
+   cbn [flat_map]. destruct (graph_rules graph); [now apply IH|discriminate]. }
  now rewrite NoRoutes.
 Qed.

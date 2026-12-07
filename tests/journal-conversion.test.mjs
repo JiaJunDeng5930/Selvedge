@@ -18,7 +18,7 @@ async function sourceJournal(t) {
   return { directory, filename };
 }
 
-test('converting a stopped journal retains Work, Workflow, compaction and remote records', async t => {
+test('converting a stopped journal retains Work, Workflow, Task Graph, compaction and remote records', async t => {
   const { directory, filename } = await sourceJournal(t);
   const source = new DatabaseSync(filename, { readOnly: true });
   const metadata = source.prepare('SELECT namespace, sequence FROM state').get();
@@ -55,6 +55,10 @@ test('converting a stopped journal retains Work, Workflow, compaction and remote
   const second = await command({ op: 'read_work', work_id: 1 });
   assert.deepEqual([first.name, first.task_ids, first.graph_ids], ['Plan migration', [1, 3], [0]]);
   assert.deepEqual([second.name, second.task_ids, second.graph_ids], ['Verify migration', [2], []]);
+  const graph = await command({ op: 'create_task_graph', name: 'A new migration graph', work_id: 0,
+    nodes: [{ key: 'start', task_id: 1 }, { key: 'finish', task_id: 3 }], rules: [] });
+  assert.equal(graph.graph_id, 3);
+  assert.deepEqual((await command({ op: 'read_work', work_id: 0 })).graph_ids, [0, 3]);
   assert.deepEqual(program.workflows.map(({ workflow_id, name, archived, work_id }) =>
     [workflow_id, name, archived, work_id]), [
     [0, 'Release migration', false, 0],

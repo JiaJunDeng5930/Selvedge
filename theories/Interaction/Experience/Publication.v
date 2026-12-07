@@ -313,7 +313,8 @@ Definition live_publication_projections : list publication_field := [
  feature_field "title_settings" F.feature_title_settings Selvedge.Features.Observation.title_settings_json;
  shared_field "works" (fun value => JArray (indexed Features.work_json 0
    (IndexedRegistry.contents (Work.work_registry value)))) (fun _ => false);
- feature_field "graphs" F.feature_graphs (fun graphs => JArray (Features.present_values graph_snapshot graphs));
+ feature_field "graphs" (fun features => F.graph_entries (F.feature_graphs features))
+   (fun graphs => JArray (map (fun '(id,graph) => graph_snapshot id graph) graphs));
  PublicationField "board" Selvedge.Features.Observation.board_json_in_world
    (fun value => JObject (Selvedge.Features.Observation.board_properties value)) board_metadata_changed;
  PublicationField "card_save_facts" card_save_facts (fun value => JObject (card_save_properties value))

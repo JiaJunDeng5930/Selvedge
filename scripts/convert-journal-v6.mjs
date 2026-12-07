@@ -4,10 +4,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { Kernel } from '../host/kernel.mjs';
 import { readState, remoteReceiptsSchema, stateEntitiesSchema, stateSchemaVersion, withJournalOwnership } from '../host/journal.mjs';
 import { persistenceSchema } from '../.build/kernel-model.mjs';
-import { workDefinitions, workflowDefinitions, workOwners, compaction, remote } from '../.build/state-conversion.mjs';
+import { workDefinitions, workflowDefinitions, workOwners, compaction, remote, graphs } from '../.build/state-conversion.mjs';
 
 const sourceSchema = '0fbe071cc9113fd119d2577078ec215e9acd5d1a12cc314a08f474d079d58a9a';
 const compactionSection = 2;
+const graphSection = 3;
 const remoteSection = 4;
 const ownerSection = 7;
 const workflowSection = 11;
@@ -32,10 +33,12 @@ function recordsFromSections(sections) {
   const owners = workOwners(sections[ownerSection]);
   const maintenance = compaction(sections[compactionSection]);
   const remoteState = remote(sections[remoteSection]);
+  const graphState = graphs(sections[graphSection]);
   // DEFENSE: A claimed source format can still contain an invalid stored row.
-  if (works === null || workflows === null || owners === null || maintenance === null || remoteState === null)
-    throw new Error('Invalid v6 Work, Workflow, compaction or Remote records');
-  return { works, workflows, owners, maintenance, remoteState };
+  if (works === null || workflows === null || owners === null || maintenance === null ||
+      remoteState === null || graphState === null)
+    throw new Error('Invalid v6 Work, Workflow, compaction, Remote or Task Graph records');
+  return { works, workflows, owners, maintenance, remoteState, graphState };
 }
 
 export async function convertJournal(filename) {
@@ -45,7 +48,8 @@ export async function convertJournal(filename) {
     try {
       database.exec('PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
       const sections = sourceSections(database);
-      const { works, workflows, owners, maintenance, remoteState } = recordsFromSections(sections);
+      const { works, workflows, owners, maintenance, remoteState, graphState } = recordsFromSections(sections);
+      sections[graphSection] = graphState;
       database.exec('ALTER TABLE state_entities RENAME TO state_entities_v6');
       database.exec(stateEntitiesSchema);
       database.exec('INSERT INTO state_entities SELECT kind, id, data FROM state_entities_v6');

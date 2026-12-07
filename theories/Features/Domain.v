@@ -48,6 +48,10 @@ Record graph_receipt := GraphReceipt { receipt_source : N; receipt_rule : string
  receipt_target : N; receipt_reply : json }.
 Record task_graph := TaskGraph { graph_work : option N; graph_name : string; graph_nodes : list resolved_node;
  graph_rules : list graph_rule; graph_receipts : list graph_receipt }.
+Record graph_registry := GraphRegistry {
+ graph_next : N;
+ graph_entries : list (N * task_graph)
+}.
 Inductive worktree_status := Creating | CreatingArchived | Ready | CreationFailed | Archiving | ArchiveFailed | WorktreeArchived.
 Inductive tree_phase := TreeCreating (request : RequestEnvelope.owned bool)
  | TreeReady (root primary : string)
@@ -116,7 +120,7 @@ Record state := State {
  feature_board : board;
  feature_works : IndexedRegistry.t work;
  feature_task_owners : WorkOwnership.t;
- feature_graphs : list (option task_graph);
+ feature_graphs : graph_registry;
  feature_worktrees : list worktree;
  feature_remote : remote;
  feature_sharing : connection_state;
@@ -129,7 +133,7 @@ Record state := State {
  feature_ticket_instances : list (N * N);
  feature_task_monitoring : TaskMonitoringTypes.registry
 }.
-Definition initial := State (Board IndexedRegistry.empty [] false ""%string []) IndexedRegistry.empty WorkOwnership.empty [] []
+Definition initial := State (Board IndexedRegistry.empty [] false ""%string []) IndexedRegistry.empty WorkOwnership.empty (GraphRegistry 0 []) []
  (Remote false [] 1 []) (ConnectionState ConnectionGrants.Grants.empty (KeyedScope.empty job_addresses) 0) (IndexedRegistry.Slots.empty title_state)
  (TitleSettings 0 Titles.default_board_instructions Titles.default_instructions None) CompactionTypes.initial IndexedRegistry.empty
  (ScopedRegistry.empty (@WorkflowTypes.instance_in_progress graph_message)) [] []

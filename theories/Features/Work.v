@@ -34,13 +34,11 @@ Definition task_ids work value :=
    | None => rest
    end) [] (task_candidates work value).
 Definition graph_ids (id:N) (value:world) :=
- fold_right (fun entry rest=>let '(key,graph):=entry in
- match graph with
- | Some graph => match Selvedge.Features.Domain.graph_work graph with
+ fold_right (fun '(key,graph) rest =>
+ match Selvedge.Features.Domain.graph_work graph with
    | Some owner => if N.eqb id owner then number key::rest else rest
-   | None => rest end
- | None => rest end) []
- (indexed (fun key graph=>(key,graph)) 0 (Selvedge.Features.Domain.feature_graphs (world_features value))).
+   | None => rest end) []
+ (graph_entries (Selvedge.Features.Domain.feature_graphs (world_features value))).
 Definition observe (id:N) (work:Selvedge.Features.Domain.work) (value:world) := JObject [("work_id",number id);("name",JString (Selvedge.Features.Domain.work_name work));
  ("ui_source",JString (Selvedge.Features.Domain.work_ui_source work));("ui_revision",number (Selvedge.Features.Domain.work_ui_revision work));
  ("archived",JBool (Selvedge.Features.Domain.work_archived work));

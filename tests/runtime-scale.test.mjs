@@ -410,7 +410,7 @@ test('a multi-item model stream settles finalized output within the reading budg
     `Finalized output took ${small.toFixed(0)} ms for 128 items and ${large.toFixed(0)} ms for 4,096`);
 });
 
-test('a reply unrelated to Task Graphs stays responsive after many graphs are deleted', { timeout: 120000 }, async t => {
+test('Work listing and unrelated replies stay responsive after many Task Graphs are deleted', { timeout: 120000 }, async t => {
   const fixture = await interactiveMarkdownFixture();
   t.after(() => fixture.close());
   const headers = { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' };
@@ -425,12 +425,24 @@ test('a reply unrelated to Task Graphs stays responsive after many graphs are de
   }
   const { task_id: source } = await command({ op: 'create_idle', profile: 'interactive' });
   const { task_id: target } = await command({ op: 'create_idle', profile: 'demo' });
+  for (let index = 0; index < 256; index++) await command({ op: 'create_work', name: `Plan ${index + 1}` });
   const declaration = {
     op: 'create_task_graph', name: 'Report forwarding',
     nodes: [{ key: 'source', task_id: source }, { key: 'target', task_id: target }],
     rules: [{ key: 'forward', source: 'source', actions: [{ target: 'target', message: { kind: 'output' } }] }],
   };
   const { graph_id } = await command(declaration);
+  async function workListingTime() {
+    const samples = [];
+    for (let trial = 0; trial < 7; trial++) {
+      const started = performance.now();
+      const { works } = await command({ op: 'list_works' });
+      samples.push(performance.now() - started);
+      assert.equal(works.length, 256);
+      assert.ok(works.every(work => work.graph_ids.length === 0));
+    }
+    return samples.sort((left, right) => left - right)[3];
+  }
   async function providerRequest(request) {
     const deadline = performance.now() + 15000;
     while (!fixture.requests[request] && performance.now() < deadline) await delay(5);
@@ -459,17 +471,27 @@ test('a reply unrelated to Task Graphs stays responsive after many graphs are de
     }
     return samples.sort((left, right) => left - right)[1];
   }
+  const smallListing = await workListingTime();
   const small = await completeUnrelatedReports();
   const removed = 8192;
   for (let index = 0; index < removed; index++) {
     const graph = await command(declaration);
     await command({ op: 'delete_task_graph', graph_id: graph.graph_id });
   }
+  const largeListing = await workListingTime();
+  assert.ok(largeListing < smallListing * 3 + 12,
+    `The Work list took ${smallListing.toFixed(1)} ms initially and ${largeListing.toFixed(1)} ms after deleting ${removed} graphs`);
   const large = await completeUnrelatedReports();
   const current = await command({ op: 'read_task_graph', graph_id });
   assert.deepEqual(current.receipts, []);
   assert.ok(large < Math.max(small + 120, small * 2 + 35),
     `An unrelated report settled in ${small.toFixed(0)} ms initially and ${large.toFixed(0)} ms after deleting ${removed} graphs`);
+  const { graph_id: appended } = await command({ ...declaration, name: 'Another report forwarding graph', rules: [] });
+  assert.equal(appended, graph_id + removed + 1);
+  await command({ ...declaration, op: 'update_task_graph', graph_id, name: 'Reviewed report forwarding' });
+  const { graphs } = await command({ op: 'list_task_graphs' });
+  assert.deepEqual(graphs.map(graph => [graph.graph_id, graph.name]),
+    [[graph_id, 'Reviewed report forwarding'], [appended, 'Another report forwarding graph']]);
 
   const request = fixture.requests.length;
   await command({ op: 'send', task_id: source, message: 'Forward this report.' });

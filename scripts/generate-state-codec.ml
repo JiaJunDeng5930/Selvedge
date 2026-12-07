@@ -252,6 +252,11 @@ let () =
   let receipt_owner, receipt_fields = world_fields receipt nodes in
   let receipt_key, receipt_payload = List.partition (fun (name, _) ->
     List.mem name ["remote_controller"; "remote_epoch"; "remote_request"]) receipt_fields in
+  let graphs = List.assoc "feature_graphs" feature_fields in
+  let graphs_owner, graphs_fields = world_fields graphs nodes in
+  let graph = match List.assoc "graph_entries" graphs_fields with
+    | List (Tuple [_; row]) -> row
+    | _ -> fail "kernel graphs must have identified rows" in
   let _, project_fields = world_fields (List.assoc "world_project_registry" fields) nodes in
   let board_owner, board_fields = world_fields (List.assoc "feature_board" feature_fields) nodes in
   let _, workflow_fields = world_fields (List.assoc "feature_instances" feature_fields) nodes in
@@ -333,6 +338,9 @@ let () =
     let policy = List.assoc "maintenance_policy" compaction_controls in
     Printf.fprintf output "let read_compaction_policy = %s\nlet encode_compaction_policy = encode %s\n"
       (codec_name "read" policy) (codec_name "write" policy);
+    Printf.fprintf output "let read_graph = %s\nlet encode_graphs next entries = encode %s { %s = next; %s = entries }\n"
+      (codec_name "read" graph) (codec_name "write" graphs) (qualified graphs_owner "graph_next")
+      (qualified graphs_owner "graph_entries");
     Printf.fprintf output "let read_remote = %s\n" (codec_name "read" remote);
     Printf.fprintf output "let remote_receipts state = state.%s\nlet world_receipts value = remote_receipts value.%s\n"
       (qualified remote_owner "remote_receipts") remote_path;
