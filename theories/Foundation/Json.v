@@ -86,8 +86,12 @@ Definition reuse_projection {A B : Type} (observe : A -> B)
 Definition reuse_transition {A B C : Type} (observe : A -> B)
  (before _ : A) (advance : B -> B * C) : C := snd (advance (observe before)).
 
+Definition reuse_by_reference {A B : Type} (observe : A -> B) : A -> B :=
+ let reuse := @reuse_transition A B B observe in
+ fun source => reuse source source (fun observed => (observed,observed)).
+
 Fixpoint equal (lhs rhs : json) : bool :=
-  match lhs, rhs with
+  if same_reference lhs rhs then true else match lhs, rhs with
   | JNull, JNull => true
   | JBool lhs, JBool rhs => Bool.eqb lhs rhs
   | JNumber lhs, JNumber rhs | JString lhs, JString rhs => String.eqb lhs rhs

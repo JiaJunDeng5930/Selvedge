@@ -18,20 +18,28 @@ Record document_lifetime := DocumentLifetime {
  document_epoch:N; document_source:string; document_ending:Selvedge.Interaction.Interactive.Types.ending;
  document_archived:bool; document_revealed:bool; document_observed_prefix:nat; document_observations:list document_fence }.
 Definition document_fences stamp := map fence_ordinal(document_observations stamp).
-Definition document_identity stamp:=Origin.content_key(document_namespace stamp)(document_viewer stamp)(document_origin stamp).
+Definition document_identity : document_lifetime -> string := Json.reuse_by_reference (fun stamp=>
+ Origin.content_key(document_namespace stamp)(document_viewer stamp)(document_origin stamp)).
 Module DocumentMap := FMapAVL.Make OrderedTypeEx.String_as_OT.
 Definition document_index : list document_lifetime -> DocumentMap.t document_lifetime :=
  Json.reuse_observation (fold_right (fun stamp => DocumentMap.add (document_identity stamp) stamp)
    (DocumentMap.empty document_lifetime)).
+Module DocumentEpochs := FMapAVL.Make OrderedTypeEx.N_as_OT.
+Definition document_epochs : list document_lifetime -> DocumentEpochs.t (list document_lifetime) :=
+ Json.reuse_observation (fold_right (fun stamp index =>
+   let epoch := document_epoch stamp in
+   let bucket := match DocumentEpochs.find epoch index with Some stamps => stamps | None => [] end in
+   DocumentEpochs.add epoch (stamp :: bucket) index)
+   (DocumentEpochs.empty (list document_lifetime))).
 Record retention := Retention { retention_namespace:string; retention_next_epoch:N; retention_documents:list document_lifetime; retention_discarded:list(N*N) }.
 
 Definition initial_retention := Retention "" 1 [] [].
 
-Definition encode_document_lifetime d:=JObject[
+Definition encode_document_lifetime : document_lifetime -> json := Json.reuse_by_reference (fun d=>JObject[
  ("key",JString(document_identity d));("viewer",number(document_viewer d));("origin",Origin.encode_origin(document_origin d));
  ("epoch",number(document_epoch d));("source",JString(document_source d));("ending",JString(Selvedge.Interaction.Interactive.Types.ending_name(document_ending d)));
  ("archived",JBool(document_archived d));("revealed",JBool(document_revealed d));("observed_prefix",number(N.of_nat(document_observed_prefix d)));
- ("fences",JArray(map(fun f=>JObject[("ordinal",number(fence_ordinal f));("code",JString(fence_code f));("closed",JBool(fence_closed f))])(document_observations d)))].
+ ("fences",JArray(map(fun f=>JObject[("ordinal",number(fence_ordinal f));("code",JString(fence_code f));("closed",JBool(fence_closed f))])(document_observations d)))]).
 
 Definition decode_document_lifetime namespace j:=key<-string_field "key" j;;viewer<-natural_field "viewer" j;;origin<-bind(field "origin" j)Origin.decode_origin;;
  epoch<-natural_field "epoch" j;;source<-string_field "source" j;;ending<-bind(string_field "ending" j)Selvedge.Interaction.Interactive.Types.decode_ending;;

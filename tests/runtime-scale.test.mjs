@@ -558,28 +558,38 @@ test('sending a reply stays responsive after opening many other conversations', 
   const fixture = await browserFixture(t);
   const { page, command, running } = fixture;
   await page.goto('about:blank');
+  const counter = ['```selvedge-ui', '<ui id="stored-report">',
+    '<state id="count" type="integer" initial={0} min={0} max={9} />',
+    '<stack id="body"><text id="value" label={"Stored count: " + text(count)} />',
+    '<button id="increase" label="Increment stored count" action="set" target="count" value={count + 1} />',
+    '</stack></ui>', '```'].join('\n');
   async function providerRequest(index) {
     const deadline = performance.now() + 15000;
     while (!fixture.requests[index] && performance.now() < deadline) await delay(5);
     assert.ok(fixture.requests[index], `The model receives request ${index}`);
   }
-  async function recordedConversation(name, count) {
+  async function recordedConversation(name, count, authoredRecords = 0) {
     const index = fixture.requests.length;
     const { task_id: task } = await command({ op: 'create', profile: fixture.profile, message: name });
     await providerRequest(index);
     fixture.finish(index, { output: Array.from({ length: count }, (_, item) => ({
       id: `msg_${index}_${item}`, role: 'assistant', type: 'message',
-      content: [{ type: 'output_text', text: `${name} entry ${item + 1}.` }],
+      content: [{ type: 'output_text', text: `${name} entry ${item + 1}.` + (item < authoredRecords ? `\n\n${counter}` : '') }],
     })) });
     const settled = await taskIdle(running.service, task, 45000);
     assert.ok(settled.cursor >= count, `${name} retained ${settled.cursor} records for ${count} replies`);
-    return { task, ending: `${name} entry ${count}.` };
+    return { task, ending: `${name} entry ${count}.`, authoredRecords };
   }
   const first = await recordedConversation('Selected report A', 16);
   const second = await recordedConversation('Selected report B', 16);
+  const third = await recordedConversation('Selected report C', 16);
   const previous = [];
   for (let index = 0; index < 128; index++) {
     previous.push(await recordedConversation(`Prior report ${index + 1}`, 64));
+  }
+  const authored = [];
+  for (let index = 0; index < 48; index++) {
+    authored.push(await recordedConversation(`Interactive report ${index + 1}`, 32, 8));
   }
   await page.goto(running.url);
   const main = page.getByRole('main');
@@ -587,9 +597,12 @@ test('sending a reply stays responsive after opening many other conversations', 
   const composer = main.getByRole('combobox', { name: 'Message', exact: true });
   const send = main.getByRole('button', { name: '发送', exact: true });
   const fork = reader.locator('[data-semantic-key="fork-current-history"]');
+  const increment = reader.getByRole('button', { name: 'Increment stored count', exact: true });
   async function open(conversation) {
     await taskEntry(page, conversation.task).click();
     await reader.getByText(conversation.ending, { exact: true }).waitFor();
+    if (conversation.authoredRecords)
+      await increment.nth(conversation.authoredRecords - 1).waitFor({ state: 'attached' });
   }
   async function completeTurns(conversation) {
     await open(conversation);
@@ -615,6 +628,16 @@ test('sending a reply stays responsive after opening many other conversations', 
   const large = await completeTurns(second);
   assert.ok(large < small + 125,
     `A completed turn took ${small.toFixed(0)} ms initially and ${large.toFixed(0)} ms after opening ${previous.length} other conversations`);
+
+  await open(authored[0]);
+  await increment.first().click();
+  await reader.getByText('Stored count: 1', { exact: true }).waitFor();
+  for (const conversation of authored.slice(1)) await open(conversation);
+  const afterAuthored = await completeTurns(third);
+  await open(authored[0]);
+  await reader.getByText('Stored count: 1', { exact: true }).waitFor();
+  assert.ok(afterAuthored < small + 275,
+    `A completed turn took ${small.toFixed(0)} ms initially and ${afterAuthored.toFixed(0)} ms after opening ${authored.length} interactive reports`);
 });
 
 test('reading and searching a Work stays responsive as other Works accumulate tasks', { timeout: 240000 }, async t => {

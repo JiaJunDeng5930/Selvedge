@@ -189,6 +189,7 @@ Definition rebase request context :=
  Some(carry_publication context (context_for_state snapshot (prepared_state context) (prepared_encoding context) (environment request))).
 Definition task_index_depth := World.task_levels.
 Definition with_state context current :=
+ if Json.shared_value (prepared_state context) current then context else
  let encoded:=SC.encode_state current in
  if Json.equal(prepared_encoding context)encoded then context else
  let snapshot:=prepared_world context in let env:=prepared_environment context in
@@ -969,7 +970,8 @@ Definition finish_input context input raw project stepped :=
    |None=>match input with Input.Snapshot|Input.EnvironmentObserved=>refresh updated stepped
      |_=>if changed then refresh updated stepped else (stepped,None) end end in
  let decision:=restore_rejected_field input raw observed in
- let final:=prepare(SA.result_state decision) in
+ let final:=if Json.shared_value (SA.result_state stepped) (SA.result_state decision) then updated
+   else prepare(SA.result_state decision) in
  let region:=if Json.equal (prepared_encoding updated) (prepared_encoding final) then region
     else bind project (fun choose=>choose context final) in
  let published:=Prepared (prepared_world final) (prepared_state final) (prepared_encoding final)
@@ -993,8 +995,8 @@ Definition stable_stream_context before after source :=
  Json.equal(JArray(map strip(contents before)))(JArray(map strip(contents after))).
 
 Inductive stream_change :=
- |HiddenStream (document:option string)
- |VisibleStream (document:option string) (updates:list LiveUpdate.part_update).
+ |HiddenStream
+ |VisibleStream (updates:list LiveUpdate.part_update).
 
 Definition stream_projection namespace source context next :=
  event<-Streams.decode_event_in_namespace(Origin.valid_namespace namespace)namespace source;;
@@ -1008,9 +1010,9 @@ Definition stream_projection namespace source context next :=
    match snd edit with
    |[]=>None
    |updates=>if stable_stream_context context next (fst edit)
-     then Some(VisibleStream(fst edit)updates)else None end
+     then Some(VisibleStream updates)else None end
  else let document:=bind projection fst in
-   if stable_stream_context context next document then Some(HiddenStream document)else None.
+   if stable_stream_context context next document then Some HiddenStream else None.
 
 Definition run_stream_with_synchronization request context namespace source :=
  let input:=Input.Stream source in
@@ -1019,26 +1021,18 @@ Definition run_stream_with_synchronization request context namespace source :=
  let next:=with_state context(SA.result_state stepped)in
  let finish decision final :=
   (decision,input_publication input(prepared_encoding context)(prepared_encoding final),final)in
- let prepare_current current:=with_input (with_state context current) input in
  match stream_projection namespace source context next with
- |None=>let observed:=prepare_current(SA.result_state stepped)in
+ |None=>let observed:=with_input next input in
    let '(decision,plan):=refresh observed stepped in
-   finish decision (retain_region_plan observed plan (prepare_current(SA.result_state decision)))
+   let final:=if Json.shared_value (SA.result_state stepped) (SA.result_state decision) then observed
+     else with_input (with_state context (SA.result_state decision)) input in
+   finish decision (retain_region_plan observed plan final)
  |Some change=>
-   let decision:=stepped in
-   let final:=next in
-   let present document patch :=
-    if stable_stream_context context final document then
-     Some(Prepared snapshot (prepared_state final)(prepared_encoding final)
-       (prepared_environment final)(prepared_previous context) patch(prepared_controls context) None None (Some input))
-    else None in
+   let present patch := Prepared snapshot (prepared_state next)(prepared_encoding next)
+     (prepared_environment next)(prepared_previous context) patch(prepared_controls context) None None (Some input) in
    match change with
-   |HiddenStream document=>match present document None with
-     |Some retained=>(decision,"keep",retained)
-     |None=>finish decision(prepare_current(SA.result_state decision))end
-   |VisibleStream document patch=>match present document (Some patch)with
-     |Some updated=>finish decision updated
-     |None=>finish decision(prepare_current(SA.result_state decision))end end
+   |HiddenStream=>(stepped,"keep",present None)
+   |VisibleStream patch=>finish stepped (present (Some patch)) end
  end.
 
 (* A delta to a mounted preview changes only that source prefix. Its fence

@@ -67,12 +67,12 @@ Definition decode_parser source value:=
  let parser:=Syntax.Syntax parsed.(roots_reversed)parsed.(frames)(String.substring cursor(String.length processed-cursor)processed)error false parsed.(accepted)count in
  if sealed then let finished:=Syntax.finish parser in if finished.(Syntax.sealed)then Some finished else None else Some parser
  else None else None.
-Definition encode_block b:=JObject[("owner",encode_owner b.(block_owner));("source",JString b.(source));("parser",encode_parser b);
+Definition encode_block : block -> json := Json.reuse_by_reference (fun b=>JObject[("owner",encode_owner b.(block_owner));("source",JString b.(source));("parser",encode_parser b);
  ("ending",JString(ending_name b.(block_ending)));("closed",JBool b.(fence_closed));("external",JBool b.(external));
  ("locals",JArray(map Local.local_json b.(locals)));("sources",JObject b.(State.sources));("views",encode_views b.(views));
  ("mounts",JArray(map(fun kv=>JObject[("path",JString(fst kv));("occurrence",Codec.number(snd kv))])b.(mounts)));
  ("feedbacks",JArray(map encode_feedback b.(feedbacks)));("revision",Codec.number b.(revision));("next_ticket",Codec.number b.(next_ticket));("next_occurrence",Codec.number b.(next_occurrence));
- ("edited",JBool b.(edited));("restoration",encode_restoration b.(restore_state));("notice",optional_text b.(storage_notice))].
+ ("edited",JBool b.(edited));("restoration",encode_restoration b.(restore_state));("notice",optional_text b.(storage_notice))]).
 Definition restore_local declared value:=
  id <- string_field "id"value;;schema <- field "schema"value;;canonical <- field "value"value;;raw <- string_field "raw"value;;validation <- field "validation"value;;validation <- decode_optional_text validation;;
  if String.eqb id declared.(local_id)&&Json.equal schema(Local.schema_json declared)&&within_scalars Bounds.raw_scalars raw then

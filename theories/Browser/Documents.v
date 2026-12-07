@@ -234,9 +234,10 @@ Definition synchronize_documents observation lagged r :=
  let namespace:=context_namespace observation in
  let r:=scoped_retention namespace (context_world observation) r in
  let previews:=current_previews observation in
- let viewers:=nodup N.eq_dec (visible_tasks observation ++ map document_viewer (document_lifetimes r) ++
+ let unfinished:=filter (fun stamp => unfinished_stamp observation stamp) (document_lifetimes r) in
+ let viewers:=nodup N.eq_dec (visible_tasks observation ++ map document_viewer unfinished ++
    map Streams.output_task previews) in
- let open := filter (fun stamp => same_ending (document_ending stamp) Types.Open) (document_lifetimes r) in
+ let open := filter (fun stamp => same_ending (document_ending stamp) Types.Open) unfinished in
  let relevant doc := if may_host_interactive_fence (markdown doc) then true else needs_completion open doc in
  let docs:=if valid_namespace namespace then
    flat_map (fun viewing=>selected_history_documents viewing (context_world observation) relevant ++
@@ -289,11 +290,9 @@ Definition owner_ordinal namespace doc owner:=retained_owner_ordinal(key namespa
 Definition document_key_matches namespace doc owner:=match owner_ordinal namespace doc owner with Some _=>true|None=>false end.
 
 Definition document_owner_ordinal namespace owner s doc:=
- match owner_ordinal namespace doc owner,document_stamp namespace doc s with
- |Some ordinal,Some stamp=>
+ ordinal<-owner_ordinal namespace doc owner;;stamp<-document_stamp namespace doc s;;
    if negb(document_archived stamp)&&N.eqb(Types.epoch owner)(document_epoch stamp)&&existsb(N.eqb ordinal)(document_fences stamp)
-   then Some ordinal else None
- |_,_=>None end.
+   then Some ordinal else None.
 Definition document_owns namespace owner s doc:=
  match document_owner_ordinal namespace owner s doc with Some _=>true|None=>false end.
 
@@ -306,18 +305,24 @@ Definition find_document observation owner r :=
  find_document_in observation owner r (visible_documents observation r).
 Definition shared_key namespace work:=(show_nat(String.length namespace)++":"++namespace++"/work/"++show_natural work)%string.
 
-Definition known_owner observation owner r:=
+Definition owner_candidates r :=
+ let index := document_epochs (document_lifetimes r) in
+ fun owner => value_or [] (DocumentEpochs.find (Types.epoch owner) index).
+Definition stamp_has_owner namespace owner stamp :=
+ String.eqb namespace(document_namespace stamp)&&Origin.interactive_origin(document_origin stamp)&&
+ match retained_owner_ordinal(document_identity stamp)owner with
+ |Some ordinal=>existsb(N.eqb ordinal)(document_fences stamp)|None=>false end.
+Definition known_owner observation r:=
  let namespace:=context_namespace observation in
- let shared_prefix:=(show_nat(String.length namespace)++":"++namespace++"/work/")%string in
- let shared:=if String.prefix shared_prefix(Types.owner_key owner)then
-   let suffix:=substring(String.length shared_prefix)(String.length(Types.owner_key owner))(Types.owner_key owner)in
-   match parse_natural suffix with Some work=>String.eqb suffix(show_natural work)|None=>false end else false in
- valid_namespace namespace&&String.eqb namespace(retention_namespace r)&&
- (shared||existsb(fun stamp=>
-   String.eqb namespace(document_namespace stamp)&&Origin.interactive_origin(document_origin stamp)&&
-   N.eqb(Types.epoch owner)(document_epoch stamp)&&
-   match retained_owner_ordinal(document_identity stamp)owner with
-   |Some ordinal=>existsb(N.eqb ordinal)(document_fences stamp)|None=>false end)(document_lifetimes r)).
+ if valid_namespace namespace&&String.eqb namespace(retention_namespace r) then
+   let shared_prefix:=(show_nat(String.length namespace)++":"++namespace++"/work/")%string in
+   let candidates:=owner_candidates r in
+   fun owner=>
+     let shared:=if String.prefix shared_prefix(Types.owner_key owner)then
+       let suffix:=substring(String.length shared_prefix)(String.length(Types.owner_key owner))(Types.owner_key owner)in
+       match parse_natural suffix with Some work=>String.eqb suffix(show_natural work)|None=>false end else false in
+     shared||existsb (stamp_has_owner namespace owner) (candidates owner)
+ else fun _=>false.
 
 Definition shared_work observation owner := match context_shared observation with
  |None=>None
@@ -379,10 +384,16 @@ Definition portal_targets_in observation owner r documents :=
  |None=>match shared_work observation owner with Some work=>[(EmptyString,work_ui_target work)]|None=>[] end end.
 Definition portal_targets observation owner r :=
  portal_targets_in observation owner r (visible_documents observation r).
-Definition visible_owner_in observation owner r documents :=
- match portal_targets_in observation owner r documents with []=>false|_=>true end.
+Definition visible_owner_lookup observation r documents :=
+ let viewers := visible_tasks observation in
+ let candidates := owner_candidates r in
+ fun owner =>
+ if existsb (fun stamp => negb (document_archived stamp) &&
+   existsb (N.eqb (document_viewer stamp)) viewers) (candidates owner)
+ then match portal_targets_in observation owner r documents with []=>false|_=>true end
+ else match shared_work observation owner with Some _=>true|None=>false end.
 Definition visible_owner observation owner r :=
- visible_owner_in observation owner r (visible_documents observation r).
+ visible_owner_lookup observation r (visible_documents observation r) owner.
 Record fence_observation:=FenceObservation {
  observation_key:string;observation_origin:output_origin;observation_viewer:N;observation_namespace:string;
  observation_prefix:string;observation_code:string;observation_ordinal:N;observation_epoch:N;observation_revision:N;observation_closed:bool }.
