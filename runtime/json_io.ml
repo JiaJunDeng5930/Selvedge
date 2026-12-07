@@ -100,6 +100,12 @@ module Make (M : Model) = struct
     let bytes = Js_of_ocaml.Typed_array.Bytes.to_uint8Array (Bytes.unsafe_of_string value) in
     Js.Unsafe.meth_call utf8_decoder "decode" [| Js.Unsafe.inject bytes |]
 
+  let js_array_map transform values =
+    let result = Js_of_ocaml.Js.array [||] in
+    List.iteri (fun index value ->
+      Js_of_ocaml.Js.array_set result index (transform value)) values;
+    result
+
   let rec to_js number value =
     let module Js = Js_of_ocaml.Js in
     match value with
@@ -108,12 +114,12 @@ module Make (M : Model) = struct
     | M.JNumber token -> Js.Unsafe.fun_call number [| Js.Unsafe.inject (Js.string token) |]
     | M.JString value -> utf8_to_js value
     | M.JArray values ->
-      Js.Unsafe.inject (Js.array (Array.of_list (List.map (to_js number) values)))
+      Js.Unsafe.inject (js_array_map (to_js number) values)
     | M.JObject fields ->
       (* fromEntries creates own data properties, including "__proto__". *)
       let entry (key, value) = Js.array [| utf8_to_js key; to_js number value |] in
       Js.Unsafe.fun_call (Js.Unsafe.pure_js_expr "Object.fromEntries")
-        [| Js.Unsafe.inject (Js.array (Array.of_list (List.map entry fields))) |]
+        [| Js.Unsafe.inject (js_array_map entry fields) |]
 
   (* An immutable JSON object can retain its decoded form at the same depth.
      Bind the cache to one input family and one numeric interpretation. *)

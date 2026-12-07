@@ -34,14 +34,16 @@ Definition parse_output (profile item : json) (observations : OutputObservations
   else if existsb (String.eqb (str item "type")) ["reasoning";"compaction"] then
     Accepted (ContextItem (object_fields item) [])
   else reject ("Unsupported provider output type: " ++ display_field item "type").
-Fixpoint output_items profile scope values coordinates index : outcome (list json) :=
-  match values with
-  | [] => Accepted []
-  | (value,markdown_fences) :: rest =>
+Fixpoint output_items profile scope values observations coordinates index reversed : outcome (list json) :=
+  match values,observations with
+  | value :: rest,markdown_fences :: remaining =>
     let coordinate := match coordinates with [] => index | first :: _ => nat_value first end in
-    bind (parse_output profile value markdown_fences) (fun parsed =>
-      bind (output_items profile scope rest (tl coordinates) (index + 1))
-        (fun tail => Accepted (encode_output scope coordinate parsed :: tail)))
+    match parse_output profile value markdown_fences with
+    | Accepted parsed => output_items profile scope rest remaining (tl coordinates) (index + 1)
+        (encode_output scope coordinate parsed :: reversed)
+    | Rejected code message => Rejected code message
+    end
+  | _,_ => Accepted (rev reversed)
   end.
 Definition output source :=
   match array_field "output" source,
@@ -50,7 +52,7 @@ Definition output source :=
   (* Provider output and its host observations share the same map order. *)
   | Some values,Some observations => render_outcome JArray
       (output_items (get source "profile") (field "receipt_scope" source)
-        (combine values observations) (items (get source "output_indices")) 0)
+        values observations (items (get source "output_indices")) 0 [])
   | _,_ => err "Completed response requires output and Markdown fence observations" end.
 
 Record completed_item := CompletedItem { completed_index : N; completed_value : json }.

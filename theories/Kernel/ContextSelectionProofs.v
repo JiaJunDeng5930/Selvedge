@@ -1,6 +1,6 @@
 From Stdlib Require Import String List Bool NArith PeanoNat.
 From Selvedge.Foundation Require Import Json JsonObjectsProofs NumbersProofs.
-From Selvedge.Foundation Require OptionList.
+From Selvedge.Foundation Require OptionListProofs.
 From Selvedge.Kernel Require Import Domain Numbers Codec ContextSelection ContextTypes ContextUpdates.
 Import ListNotations.
 Open Scope string_scope.
@@ -100,11 +100,10 @@ Qed.
 Local Lemma encoded_portable_messages_decode : forall messages,
  decode_portable_messages (map portable_message_json messages) = Some messages.
 Proof.
- induction messages as [|[speaker text] rest IH]; [reflexivity|].
- assert (First : decode_portable_message (portable_message_json (PortableMessage speaker text)) =
-   Some (PortableMessage speaker text)) by (destruct speaker; reflexivity).
- unfold decode_portable_messages in *.
- cbn [map OptionList.traverse]. now rewrite First, IH.
+ intro messages. apply OptionListProofs.traverse_accepts_in_order.
+ induction messages as [|[speaker text] rest IH]; cbn [map]; constructor.
+ - destruct speaker; reflexivity.
+ - exact IH.
 Qed.
 
 Local Lemma eligible_record_selects_its_captured_context :

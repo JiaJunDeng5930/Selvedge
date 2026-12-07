@@ -1,5 +1,5 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Foundation Require Import Json OptionList.
+From Selvedge.Foundation Require Import Json OptionListProofs.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Interaction Require Import Codec CommandAssessment.
 From Selvedge.Browser Require Import Application.
@@ -145,12 +145,11 @@ Local Lemma matching_delta_texts namespace key index notices texts :
     then Some text else None
   |_=>None end) notices = Some texts.
 Proof.
- cbn zeta. intro Matching; induction Matching as [|notice text notices texts [Decoded Nonempty] Matching IH]; [reflexivity|].
- cbn [Streams.traverse OptionList.traverse]. unfold Streams.traverse in IH.
- rewrite Decoded, Nonempty, N.eqb_refl.
- assert (Same : Streams.key_equal key key = true).
- { destruct key; unfold Streams.key_equal; cbn. now rewrite !N.eqb_refl. }
- rewrite Same. cbn [andb negb]. now rewrite IH.
+ cbn zeta. intro Matching. apply OptionListProofs.traverse_accepts_in_order.
+ induction Matching as [|notice text notices texts [Decoded Nonempty] Matching IH]; constructor.
+ - rewrite Decoded, Nonempty, N.eqb_refl.
+   destruct key; unfold Streams.key_equal; cbn. now rewrite !N.eqb_refl.
+ - exact IH.
 Qed.
 
 Theorem stream_delta_batch_preserves_every_notice_in_order namespace key index first second rest texts :
