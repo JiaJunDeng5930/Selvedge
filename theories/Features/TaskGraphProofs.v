@@ -18,7 +18,7 @@ Theorem empty_model_batch_dispatches_no_graph_output : forall value id effects,
  TaskGraph.after_model_output id [] value effects = DecisionComposition.unchanged value.
 Proof.
  intros. unfold TaskGraph.after_model_output.
- destruct (existsb TaskGraph.has_delivery_rules (TaskGraph.registry value)); reflexivity.
+ destruct (TaskGraph.plan_deliveries id value); reflexivity.
 Qed.
 
 (** A rule only reacts to the Task identified by its declared source. *)
@@ -27,7 +27,7 @@ Theorem different_source_never_dispatches : forall source graph nodes rule outpu
  TaskGraph.pending_rule source graph nodes rule output=[].
 Proof.
  intros source graph nodes rule output expected resolved other.
- unfold TaskGraph.pending_rule. rewrite resolved.
+ unfold TaskGraph.pending_rule,TaskGraph.plan_rule. rewrite resolved.
  apply N.eqb_neq in other. now rewrite other.
 Qed.
 
@@ -125,7 +125,8 @@ Theorem pending_rule_obeys_declaration : forall source graph nodes rule output,
  rule_meaning source graph nodes rule output
    (TaskGraph.pending_rule source graph nodes rule output).
 Proof.
- intros source graph nodes rule output. unfold TaskGraph.pending_rule.
+ intros source graph nodes rule output.
+ unfold TaskGraph.pending_rule,TaskGraph.prepare_deliveries,TaskGraph.plan_rule.
  destruct (TaskGraph.resolve (F.rule_source rule) nodes) as [expected|] eqn:resolved.
  - destruct (N.eqb source expected) eqn:selected.
    + apply N.eqb_eq in selected. subst expected. apply matching_source;
@@ -148,7 +149,8 @@ Proof.
  cbn in *. subst actual_graph actual_rule.
  apply declared_binding_is_resolved in source_bound.
  apply declared_binding_is_resolved in target_bound.
- unfold TaskGraph.pending_rule. rewrite source_bound, N.eqb_refl.
+ unfold TaskGraph.pending_rule,TaskGraph.prepare_deliveries,TaskGraph.plan_rule.
+ rewrite source_bound, N.eqb_refl.
  induction (F.rule_actions rule) as [|head tail IH]; cbn in *; [contradiction|].
  destruct member as [<-|member].
  - rewrite target_bound. left. f_equal. now apply declared_meaning_is_the_expansion.
@@ -163,10 +165,17 @@ Theorem registered_handoff_is_pending : forall source graph value declaration ru
  In item (TaskGraph.pending_deliveries source output value).
 Proof.
  intros source graph value declaration rule output item registered member handoff.
- unfold TaskGraph.pending_deliveries. apply in_flat_map.
- exists (graph,Some declaration). split; [exact registered|]. cbn.
- apply in_flat_map. exists rule. split; [exact member|].
- now apply every_declared_handoff_is_delivered.
+ apply every_declared_handoff_is_delivered in handoff.
+ unfold TaskGraph.pending_rule,TaskGraph.prepare_deliveries in handoff.
+ apply in_map_iff in handoff as [route [actual planned]].
+ unfold TaskGraph.pending_deliveries,TaskGraph.prepare_deliveries.
+ apply in_map_iff. exists route. split; [exact actual|].
+ unfold TaskGraph.plan_deliveries. apply in_flat_map.
+ exists (graph,Some declaration); split.
+ - unfold TaskGraph.routing_graphs,Json.reuse_observation.
+   apply filter_In; split; [exact registered|].
+   cbn. destruct (F.graph_rules declaration); [contradiction|reflexivity].
+ - cbn. apply in_flat_map. now exists rule.
 Qed.
 
 (** A newly appended nonempty assistant reply is observable by the real reaction
@@ -423,23 +432,29 @@ Theorem pending_deliveries_obey_registry_order : forall source output value,
    (indexed (fun id entry => (id,entry)) 0 (TaskGraph.registry value))
    (TaskGraph.pending_deliveries source output value).
 Proof.
- intros source output value. unfold TaskGraph.pending_deliveries.
+ intros source output value.
+ unfold TaskGraph.pending_deliveries,TaskGraph.plan_deliveries,TaskGraph.routing_graphs,Json.reuse_observation.
  generalize (indexed (fun id entry => (id,entry)) 0 (TaskGraph.registry value)).
- intro entries; induction entries as [|[id [graph|]] entries IH]; cbn.
+ intro entries; induction entries as [|[id [graph|]] entries IH].
  - constructor.
- - assert (Rules : exists fragments,
-     Forall2 (fun rule parts => rule_meaning source id (F.graph_nodes graph) rule output parts)
-       (F.graph_rules graph) fragments /\
-     flat_map (fun rule => TaskGraph.pending_rule source id (F.graph_nodes graph) rule output)
-       (F.graph_rules graph) = List.concat fragments).
-   { induction (F.graph_rules graph) as [|rule rules [fragments [Meanings Expanded]]].
-     - exists []; split; [constructor|reflexivity].
-     - exists (TaskGraph.pending_rule source id (F.graph_nodes graph) rule output :: fragments).
-       split; [constructor; [apply pending_rule_obeys_declaration|exact Meanings]|].
-       cbn. now rewrite Expanded. }
-   destruct Rules as [fragments [Meanings Expanded]]. rewrite Expanded.
-   econstructor; eauto.
- - now constructor.
+ - cbn [filter snd TaskGraph.has_delivery_rules].
+   destruct (F.graph_rules graph) as [|first remaining] eqn:graph_rules.
+   + eapply present_registered_graph with (fragments:=[]); [rewrite graph_rules; constructor|exact IH].
+   + cbn [flat_map]. unfold TaskGraph.prepare_deliveries in *.
+     rewrite map_app. assert (Rules : forall rules, exists fragments,
+       Forall2 (fun rule parts => rule_meaning source id (F.graph_nodes graph) rule output parts)
+         rules fragments /\
+       map (fun route => route output)
+         (flat_map (TaskGraph.plan_rule source id (F.graph_nodes graph)) rules) = List.concat fragments).
+     { intro rules. induction rules as [|rule rules [fragments [Meanings Expanded]]].
+       - exists []; split; [constructor|reflexivity].
+       - exists (TaskGraph.pending_rule source id (F.graph_nodes graph) rule output :: fragments).
+         split; [constructor; [apply pending_rule_obeys_declaration|exact Meanings]|].
+         cbn. rewrite map_app, Expanded. reflexivity. }
+     destruct (Rules (F.graph_rules graph)) as [fragments [Meanings Expanded]].
+     rewrite Expanded.
+     econstructor; [exact Meanings|exact IH].
+ - cbn [filter snd TaskGraph.has_delivery_rules]. now constructor.
 Qed.
 
 

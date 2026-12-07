@@ -410,6 +410,81 @@ test('a multi-item model stream settles finalized output within the reading budg
     `Finalized output took ${small.toFixed(0)} ms for 128 items and ${large.toFixed(0)} ms for 4,096`);
 });
 
+test('a reply unrelated to Task Graphs stays responsive after many graphs are deleted', { timeout: 120000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  const headers = { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' };
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers, body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  const { task_id: source } = await command({ op: 'create_idle', profile: 'interactive' });
+  const { task_id: target } = await command({ op: 'create_idle', profile: 'demo' });
+  const declaration = {
+    op: 'create_task_graph', name: 'Report forwarding',
+    nodes: [{ key: 'source', task_id: source }, { key: 'target', task_id: target }],
+    rules: [{ key: 'forward', source: 'source', actions: [{ target: 'target', message: { kind: 'output' } }] }],
+  };
+  const { graph_id } = await command(declaration);
+  async function providerRequest(request) {
+    const deadline = performance.now() + 15000;
+    while (!fixture.requests[request] && performance.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[request], 'The model receives its report request');
+  }
+  async function completeUnrelatedReports() {
+    const samples = [];
+    for (let trial = 0; trial < 3; trial++) {
+      const request = fixture.requests.length;
+      const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Generate a standalone report.' });
+      await providerRequest(request);
+      const size = 1024;
+      const id = item => `msg_${request}_${item}`;
+      const output = Array.from({ length: size }, (_, item) => ({
+        id: id(item), role: 'assistant', type: 'message',
+        content: [{ type: 'output_text', text: `Report passage ${item + 1}.` }],
+      }));
+
+      const started = performance.now();
+      fixture.finish(request, { output });
+      const { cursor } = await taskIdle(fixture.running.service, task_id, 30000);
+      const tail = await command({ op: 'read', task_id, after: cursor - 1, limit: 1 });
+      samples.push(performance.now() - started);
+      assert.ok(cursor >= size);
+      assert.equal(tail.messages[0].content.item.id, id(size - 1));
+    }
+    return samples.sort((left, right) => left - right)[1];
+  }
+  const small = await completeUnrelatedReports();
+  const removed = 8192;
+  for (let index = 0; index < removed; index++) {
+    const graph = await command(declaration);
+    await command({ op: 'delete_task_graph', graph_id: graph.graph_id });
+  }
+  const large = await completeUnrelatedReports();
+  const current = await command({ op: 'read_task_graph', graph_id });
+  assert.deepEqual(current.receipts, []);
+  assert.ok(large < Math.max(small + 120, small * 2 + 35),
+    `An unrelated report settled in ${small.toFixed(0)} ms initially and ${large.toFixed(0)} ms after deleting ${removed} graphs`);
+
+  const request = fixture.requests.length;
+  await command({ op: 'send', task_id: source, message: 'Forward this report.' });
+  await providerRequest(request);
+  const text = 'The named graph still receives its own report.';
+  fixture.finish(request, { text });
+  await taskIdle(fixture.running.service, source);
+  const delivered = await command({ op: 'read', task_id: target });
+  assert.ok(delivered.messages.some(message => message.role === 'user' &&
+    message.content.some(part => part.type === 'text' && part.text === text)));
+  const receipt = await command({ op: 'read_task_graph', graph_id });
+  assert.equal(receipt.receipts.length, 1);
+  assert.equal(receipt.receipts[0].target, target);
+});
+
 test('opening and continuing a long committed conversation stays within the reading budget', { timeout: 120000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, running } = fixture;

@@ -266,11 +266,37 @@ Definition handle_delete_task_graph (payload:Selvedge.Generated.Commands.delete_
 Fixpoint expand (message:Selvedge.Features.Domain.graph_message) (output:string) :string := match message with
  | Selvedge.Features.Domain.GraphOutput=>output | Selvedge.Features.Domain.GraphLiteral text=>text | Selvedge.Features.Domain.GraphConcat parts=>fold_right (fun part rest=>String.append (expand part output) rest) "" parts end.
 Record delivery := Delivery { delivery_graph:N;delivery_rule:string;delivery_target:N;delivery_text:string }.
-Definition pending_rule (source graph:N) (nodes:list Selvedge.Features.Domain.resolved_node) (rule:Selvedge.Features.Domain.graph_rule) (output:string) :=
- match resolve (Selvedge.Features.Domain.rule_source rule) nodes with Some expected=>if N.eqb source expected then fold_right
- (fun action rest=>match resolve (Selvedge.Features.Domain.action_target action) nodes with Some target=>Delivery graph (Selvedge.Features.Domain.rule_key rule) target (expand (Selvedge.Features.Domain.action_message action) output)::rest | None=>rest end) [] (Selvedge.Features.Domain.rule_actions rule) else [] | None=>[] end.
-Definition pending_deliveries (source:N) (output:string) (value:world) := flat_map (fun pair=>match snd pair with None=>[] | Some graph=>
- flat_map (fun rule=>pending_rule source (fst pair) (Selvedge.Features.Domain.graph_nodes graph) rule output) (Selvedge.Features.Domain.graph_rules graph) end) (indexed (fun id graph=>(id,graph)) 0 (registry value)).
+Definition plan_rule (source graph:N) (nodes:list Selvedge.Features.Domain.resolved_node)
+ (rule:Selvedge.Features.Domain.graph_rule) : list (string -> delivery) :=
+ match resolve (Selvedge.Features.Domain.rule_source rule) nodes with
+ | Some expected => if N.eqb source expected then fold_right
+     (fun action rest => match resolve (Selvedge.Features.Domain.action_target action) nodes with
+      | Some target => (fun output => Delivery graph (Selvedge.Features.Domain.rule_key rule)
+          target (expand (Selvedge.Features.Domain.action_message action) output)) :: rest
+      | None => rest end) [] (Selvedge.Features.Domain.rule_actions rule)
+   else []
+ | None => [] end.
+Definition prepare_deliveries output (routes : list (string -> delivery)) :=
+ map (fun route => route output) routes.
+Definition pending_rule source graph nodes rule output :=
+ prepare_deliveries output (plan_rule source graph nodes rule).
+Definition has_delivery_rules graph :=
+ match graph with
+ | Some value => match Selvedge.Features.Domain.graph_rules value with [] => false | _ => true end
+ | None => false end.
+Definition routing_graphs : list (option Selvedge.Features.Domain.task_graph) ->
+ list (N * option Selvedge.Features.Domain.task_graph) :=
+ Json.reuse_observation (fun entries =>
+   filter (fun entry => has_delivery_rules (snd entry))
+     (indexed (fun id graph => (id,graph)) 0 entries)).
+Definition plan_deliveries source value :=
+ flat_map (fun '(id, entry) => match entry with
+  | None => []
+  | Some graph => flat_map (plan_rule source id (Selvedge.Features.Domain.graph_nodes graph))
+      (Selvedge.Features.Domain.graph_rules graph)
+  end) (routing_graphs (registry value)).
+Definition pending_deliveries source output value :=
+ prepare_deliveries output (plan_deliveries source value).
 Definition record_receipt (graph:N) (receipt:Selvedge.Features.Domain.graph_receipt) (value:world) := match lookup graph value with None=>value | Some graph_value=>
  let combined:=Selvedge.Features.Domain.graph_receipts graph_value++[receipt] in
  store graph (set Selvedge.Features.Domain.graph_receipts
@@ -280,18 +306,22 @@ Definition send_delivery (source:N) (item:delivery) : DecisionComposition.step :
  DecisionComposition.Update
  (record_receipt (delivery_graph item) (Selvedge.Features.Domain.GraphReceipt source (delivery_rule item) (delivery_target item) (decision_reply sent)) (decision_world sent))
  (decision_effects sent).
-Definition react_output (source:N) (output:string) : DecisionComposition.step := fun value effects =>
- DecisionComposition.each (pending_deliveries source output value) (send_delivery source) value effects.
-Definition has_delivery_rules graph :=
- match graph with
- | Some value => match Selvedge.Features.Domain.graph_rules value with [] => false | _ => true end
- | None => false
- end.
 Definition after_model_output (id:N) (outputs : list string) : DecisionComposition.step := fun value effects =>
- if existsb has_delivery_rules (registry value) then
-   DecisionComposition.each outputs (react_output id) value effects
- else DecisionComposition.unchanged value.
+ match plan_deliveries id value with
+ | [] => DecisionComposition.unchanged value
+ | routes => DecisionComposition.each outputs
+    (fun output => DecisionComposition.each (prepare_deliveries output routes) (send_delivery id)) value effects
+ end.
 Theorem after_model_output_without_rules id outputs value effects :
  existsb has_delivery_rules (registry value) = false ->
  after_model_output id outputs value effects = DecisionComposition.unchanged value.
-Proof. intro Empty. unfold after_model_output. now rewrite Empty. Qed.
+Proof.
+ intro Empty. unfold after_model_output,plan_deliveries,routing_graphs,Json.reuse_observation.
+ assert (NoRoutes : forall entries start, existsb has_delivery_rules entries = false ->
+   filter (fun entry => has_delivery_rules (snd entry)) (indexed (fun id graph => (id,graph)) start entries) = []).
+ { induction entries as [|entry rest IH]; intros start Missing; [reflexivity|].
+   cbn [existsb] in Missing. apply Bool.orb_false_iff in Missing as [NoEntry NoRest].
+   cbn [indexed Selvedge.Foundation.Registry.indexed filter snd].
+   now rewrite NoEntry, IH. }
+ now rewrite NoRoutes.
+Qed.

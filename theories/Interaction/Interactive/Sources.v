@@ -26,9 +26,9 @@ Definition task_projection task : outcome json:=
  label <-? required_text "statusLabel"task;;messages <-? required "pendingMessages"task;;raw_operations <-? required_array "operations"task;;operations <-? traverse operation_projection raw_operations;;
  Good(JObject[("id",JString id);("title",JString title);("control",JString control);("phase",JString phase);
  ("working",JBool working);("awaitingHuman",JBool awaiting);("pendingMessages",messages);("operations",JArray operations);("statusLabel",JString label)]).
-Definition node_projection graph tasks node : outcome json:=
+Definition node_projection graph (lookup : N -> option json) node : outcome json:=
  key <-? required_text "key"node;;taskid <-? required "task_id"node;;taskid <-? from_option "Invalid graph task id"(number_id taskid);;
- task <-? match find_id "id"taskid tasks with Some task=>task_projection task|None=>Good JNull end;;
+ task <-? match lookup taskid with Some task=>task_projection task|None=>Good JNull end;;
  let identity:=render_json(JArray[JString(show_natural graph);JString key;JString(show_natural taskid)])in
  Good(JObject[("identity",JString identity);("key",JString key);("taskId",JString(show_natural taskid));("task",task)]).
 Definition node_identity key nodes :=
@@ -48,10 +48,16 @@ Fixpoint action_edges graph nodes source rule ordinal actions:=
  edges <-? action_edges graph nodes source rule(S ordinal)rest;;Good(edge::edges)end.
 Definition rule_edges graph nodes rule:=
  source <-? required_text "source"rule;;key <-? required_text "key"rule;;actions <-? required_array "actions"rule;;action_edges graph nodes source key 0 actions.
+Definition task_lookup world : outcome (N -> option json) :=
+ match World.task_slots world with
+ | Some slots => Good (fun id => World.task_at_slot World.task_levels id slots)
+ | None => rows <-? required_array "tasks" world;;
+   Good (fun id => find_id "id" id rows)
+ end.
 Definition graph_projection graph_id graph world : outcome json:=
  name <-? required_text "name"graph;;raw_nodes <-? required_array "nodes"graph;;
- tasks <-? from_option "Missing resource list: tasks" (World.task_rows world);;
- nodes <-? traverse(node_projection graph_id tasks)raw_nodes;;rules <-? required_array "rules"graph;;
+ lookup <-? task_lookup world;;
+ nodes <-? traverse(node_projection graph_id lookup)raw_nodes;;rules <-? required_array "rules"graph;;
  edges <-? traverse(rule_edges graph_id nodes)rules;;
  Good(JObject[("id",JString(show_natural graph_id));("name",JString name);("nodes",JArray nodes);("edges",JArray(List.concat edges))]).
 Definition handle status fresh sequence value:=JObject[("status",JString status);("fresh",JBool fresh);("sequence",JString sequence);("value",value)].
