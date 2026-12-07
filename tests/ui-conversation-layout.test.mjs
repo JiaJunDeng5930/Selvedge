@@ -467,6 +467,37 @@ test('expanding recent tool output keeps the reader at the end and scrolls indep
   assert.equal(await atBottom(), true);
 });
 
+test('opening a tool stack keeps its arrow at the same right inset', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile, running } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: 'Review the task twice.' });
+  await modelRequest(fixture, 0);
+  fixture.finish(0, { output: ['first-review', 'second-review'].map(call_id => ({
+    type: 'function_call', call_id, name: 'read_task', arguments: JSON.stringify({ task_id }),
+  })) });
+  await modelRequest(fixture, 1);
+  fixture.finish(1, { text: 'Review complete.' });
+  await taskIdle(running.service, task_id);
+  await (await conversationEntry(fixture, task_id)).click();
+
+  const reading = page.locator('[data-reading-root]');
+  await reading.locator('[data-task-process-toggle]').click();
+  const stack = reading.locator('[data-tool-group-toggle]');
+  const currentFace = stack.locator('[data-task-history-face]:not([data-task-history-departure])');
+  const arrowInset = () => currentFace.locator('[data-task-history-chevron]').evaluate(arrow => {
+    const bounds = arrow.getBoundingClientRect();
+    return arrow.closest('button').getBoundingClientRect().right - bounds.left - bounds.width / 2;
+  });
+  const before = await arrowInset();
+  await stack.click();
+  await stack.getByText('2 次工具调用', { exact: true }).waitFor();
+  const after = await arrowInset();
+  assert.ok(Math.abs(after - before) < 1, `The arrow's right inset changed from ${before} to ${after}px`);
+  await stack.click();
+  await stack.and(reading.locator('[aria-expanded="false"]')).waitFor();
+  assert.ok(Math.abs(await arrowInset() - before) < 1);
+});
+
 test('conversation rows keep one resting dot and identify execution that needs attention', async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile, running } = fixture;
