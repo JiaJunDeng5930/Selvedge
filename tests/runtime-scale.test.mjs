@@ -142,6 +142,56 @@ test('a long fragmented reply reaches the browser and the journal within the str
     'The committed provider item contains the exact streamed reply');
 });
 
+test('a large model reply becomes readable within the reply budget and survives restart', { timeout: 120000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+
+  const command = async input => {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers: { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  };
+
+  async function completeReply(size) {
+    const index = fixture.requests.length;
+    const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Collect the report.' });
+    const deadline = Date.now() + 10000;
+    while (!fixture.requests[index] && Date.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[index]);
+
+    const last = `Report record ${size - 1}.`;
+    const output = Array.from({ length: size }, (_, item) => ({
+      id: `msg_${index}_${item}`, type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text: `Report record ${item}.` }],
+    }));
+    const started = performance.now();
+    fixture.finish(index, { output });
+    const { cursor } = await taskIdle(fixture.running.service, task_id, 30000);
+    const page = await command({ op: 'read', task_id, after: cursor - 1, limit: 1 });
+    const elapsed = performance.now() - started;
+    assert.ok(cursor >= size);
+    assert.equal(page.has_more, false);
+    assert.equal(page.messages.length, 1);
+    assert.equal(page.messages[0].content.item.content[0].text, last);
+    return { task_id, cursor, elapsed, last };
+  }
+
+  const small = await completeReply(64);
+  const large = await completeReply(8192);
+  assert.ok(large.elapsed < small.elapsed + 3500,
+    `Receiving and reading the last record took ${small.elapsed.toFixed(0)} ms with 64 records and ${large.elapsed.toFixed(0)} ms with 8,192`);
+
+  await fixture.restart();
+  const page = await command({ op: 'read', task_id: large.task_id, after: large.cursor - 1, limit: 1 });
+  assert.equal(page.cursor, large.cursor);
+  assert.equal(page.messages[0].content.item.content[0].text, large.last);
+});
+
 test('opening and continuing a long committed conversation stays within the reading budget', { timeout: 120000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, running } = fixture;
