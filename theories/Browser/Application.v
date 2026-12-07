@@ -990,13 +990,16 @@ Definition requested_region namespace input := match input with
 
 Definition finish_input context input raw project stepped :=
  let prepare current:=with_input (with_state context current) input in
+ let publish current region := Prepared (prepared_world current) (prepared_state current) (prepared_encoding current)
+   (prepared_environment current) (prepared_previous current) None (prepared_controls current) region None (Some input) in
  let updated:=prepare(SA.result_state stepped) in
  let changed:=negb (Json.equal (prepared_encoding context) (prepared_encoding updated)) in
  let region:=bind project (fun choose=>choose context updated) in
  let '(observed,plan):=match region with
    |Some patch=>
-     let '(decision,plan):=if region_with_workspace patch then refresh updated stepped else (stepped,None) in
-     (refresh_roots updated (region_roots patch) decision,plan)
+     let '(decision,plan):=if region_with_workspace patch then refresh (publish updated region) stepped else (stepped,None) in
+     match plan with Some _=>(decision,plan)
+     |None=>(refresh_roots updated (region_roots patch) decision,None) end
    |None=>match input with Input.Snapshot|Input.EnvironmentObserved=>refresh updated stepped
      |_=>if changed then refresh updated stepped else (stepped,None) end end in
  let decision:=restore_rejected_field input raw observed in
@@ -1004,8 +1007,7 @@ Definition finish_input context input raw project stepped :=
    else prepare(SA.result_state decision) in
  let region:=if Json.equal (prepared_encoding updated) (prepared_encoding final) then region
     else bind project (fun choose=>choose context final) in
- let published:=Prepared (prepared_world final) (prepared_state final) (prepared_encoding final)
-   (prepared_environment final) (prepared_previous final) None (prepared_controls final) region None (Some input) in
+ let published:=publish final region in
  (decision,input_publication input (prepared_encoding context) (prepared_encoding final),
    retain_region_plan updated plan published).
 Definition run_input request context namespace input raw:=
