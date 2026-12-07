@@ -470,7 +470,7 @@ test('workflows identify an unconnected task before launch and in the completed 
   const launch = page.getByRole('dialog', { name: '启动工作流', exact: true });
   await launch.getByRole('combobox', { name: '入口', exact: true }).selectOption('start');
   await launch.getByText('从入口「start」启动会跳过：确认灯光。如要运行这些任务，请先补全连线。', { exact: true }).waitFor();
-  await launch.getByRole('textbox', { name: '消息', exact: true }).fill('走完当前已连接的路径。');
+  await launch.getByRole('textbox', { name: '发给入口的消息', exact: true }).fill('走完当前已连接的路径。');
   await launch.getByRole('button', { name: '启动工作流', exact: true }).click();
   const result = page.getByRole('dialog', { name: /^实例 #\d+$/ });
   await result.getByText('已完成 · 有任务未执行', { exact: true }).waitFor();
@@ -726,7 +726,7 @@ test('workflows can be authored and started in place from the browser', { timeou
       await main.getByRole('button', { name: '启动工作流', exact: true }).click();
       const launchPanel = page.getByRole('dialog', { name: '启动工作流', exact: true });
       await launchPanel.getByRole('combobox', { name: '入口', exact: true }).selectOption({ label: 'entry' });
-      const message = launchPanel.getByRole('textbox', { name: '消息', exact: true });
+      const message = launchPanel.getByRole('textbox', { name: '发给入口的消息', exact: true });
       assert.ok(await message.evaluate(input => {
         const port = input.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();
         const field = input.getBoundingClientRect();
@@ -852,7 +852,7 @@ test('workflows can be authored and started in place from the browser', { timeou
     const dialog = page.getByRole('dialog', { name: '启动工作流', exact: true });
     await dialog.getByText(name, { exact: true }).waitFor();
     await dialog.getByRole('combobox', { name: '入口', exact: true }).selectOption({ label: 'start' });
-    await dialog.getByRole('textbox', { name: '消息', exact: true }).fill(message);
+    await dialog.getByRole('textbox', { name: '发给入口的消息', exact: true }).fill(message);
     await dialog.getByRole('button', { name: '启动工作流', exact: true }).click();
     if (awaitingStart) await awaitingStart(dialog);
     await dialog.waitFor({ state: 'hidden' });
@@ -969,7 +969,7 @@ test('workflows can be authored and started in place from the browser', { timeou
   await editor.getByRole('button', { name: '添加任务', exact: true }).click();
   const node = editor.getByRole('region', { name: '任务 3', exact: true });
   const model = node.getByRole('combobox', { name: '模型', exact: true });
-  await node.getByText('请选择用于创建对话的模型。', { exact: true }).waitFor();
+  await model.getByRole('option', { name: '请选择模型', exact: true }).waitFor({ state: 'attached' });
   await model.and(page.locator(':focus')).waitFor();
   assert.ok(await model.evaluate(select => {
     const port = select.closest('[data-surface-role="dialog-body"]').getBoundingClientRect();

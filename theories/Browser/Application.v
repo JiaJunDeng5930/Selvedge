@@ -483,7 +483,7 @@ Definition composer_input before incoming := match incoming with
  |None=>None end.
 Definition main_local context incoming := match incoming with
  |Some (Input.WriteHistoryQuery _)|Some (Input.ChooseHistoryScope _ _)
- |Some (Input.SubmitHistorySearch _)|Some Input.ReturnToHistorySearch
+ |Some (Input.SubmitHistorySearch _)|Some Input.ClearHistoryFilters|Some Input.ReturnToHistorySearch
  |Some (Input.BoardQuery _)|Some (Input.BoardTab _)|Some (Input.BoardToggle _ _)
  |Some Input.BoardClear|Some (Input.BoardProfile _)|Some (Input.CardPlaced _ _ _ _ _)
  |Some (Input.CardField _ _ _ _)=>true
@@ -534,7 +534,7 @@ Definition task_composer_projection_changed task before after :=
  task_workspace_changed task before after ||
  world_fields_changed ["profiles";"defaults";"projects"] before after.
 Definition task_actions_projection_changed task before after :=
- task_field_changed ["status";"status_label";"working";"side_parent";"side_children";"side_return_status";
+ task_field_changed ["status";"status_label";"working";"awaitingHuman";"side_parent";"side_children";"side_return_status";
                      "work_id";"archive_restore"] task before after ||
  task_relation_title_changed "side_parent" task before after.
 Definition reply_projection_changed task before after :=

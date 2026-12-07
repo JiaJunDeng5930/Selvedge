@@ -82,9 +82,6 @@ Definition task_node_fields snapshot work parent (entry : json) save :=
    let prompt := if String.eqb selected "" then "请选择模型" else "不可用的模型 · " ++ selected in
    [select_field parent "profile" "模型" selected (select_prompt prompt selected profiles)
       (fun raw => save (replace "profile" (JString raw) entry))] ++
-   (if Workflow.node_model_missing entry then
-     [information parent "workflow-node-model-required" Information.Description "请选择用于创建对话的模型。"]
-     else []) ++
    [
     select_field parent "creation" "对话创建方式" (value_or "once" (string_field "creation" entry))
       [Fields.ChoiceValue "once" "每个实例复用一条对话"; Fields.ChoiceValue "each" "每次收到消息时创建"]
@@ -246,7 +243,7 @@ Definition start snapshot (s : Session.state) parent e id :=
      (match disconnected with []=>[]|tasks=>
        [information parent "workflow-tasks-skipped-at-start" Information.Status
         ("从入口「" ++ selected ++ "」启动会跳过：" ++ String.concat "、" tasks ++ "。如要运行这些任务，请先补全连线。")%string]
-      end) ++ [text_field parent "message" "消息" true value save])%list
+      end) ++ [text_field parent "message" "发给入口的消息" true value save])%list
    | None => []
    end
  | _, _, _ => []

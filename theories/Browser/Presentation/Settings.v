@@ -107,14 +107,14 @@ Definition section_for path :=
 Definition copy path : string * string :=
  match path with
  | ["instructions"] => ("对话指引", "适用于新建对话。")
- | ["profiles"] => ("模型配置", "选择对话可用的模型及其提供方。")
+ | ["profiles"] => ("模型配置", "")
  | ["chatgpt"] => ("ChatGPT 模型", "允许对话使用 ChatGPT 账号中的模型。")
  | ["reasoning_evaluators"] => ("推理评估器", "用于评估自适应推理结果的服务。")
- | ["mcp"] => ("MCP 服务器", "通过 MCP 连接工具和资源。")
- | ["plugins"] => ("插件", "扩展对话可用的功能。")
+ | ["mcp"] => ("MCP 服务器", "")
+ | ["plugins"] => ("插件", "")
  | ["skills"] => ("技能来源", "自动查找服务和项目目录中的技能。可添加 SKILL.md 文件路径。")
  | ["chatgpt_plugin"] => ("ChatGPT 应用连接", "允许 ChatGPT 应用访问选定项目。")
- | ["max_fork"] => ("直接分支上限", "每个对话能创建的直接分支数。")
+ | ["max_fork"] => ("直接分支上限", "")
  | ["max_descendants"] => ("分支总数上限", "从同一根对话派生的全部分支数。")
  | ["cloud"] => ("云端工作区", "通过腾讯云为对话创建工作区。")
  | ["execution_environments"] => ("远程执行连接", "连接变更在本机服务重启后生效。")
@@ -124,10 +124,10 @@ Definition copy path : string * string :=
  | ["compaction"; "background_percent"] => ("后台压缩阈值（%）", "达到阈值后在后台压缩，对话可继续运行。")
  | ["compaction"; "blocking_percent"] => ("等待压缩阈值（%）", "达到阈值后，等压缩完成再发送下一次请求。")
  | ["compaction"; "idle_lead_ms"] => ("空闲提前量（秒）", "在缓存过期前提前多久开始压缩，可精确到 0.001 秒。")
- | ["compaction"; "targets"] => ("模型上下文限制", "按模型配置设置上下文窗口和压缩方式。")
+ | ["compaction"; "targets"] => ("模型上下文限制", "")
  | ["host"] => ("监听地址", "服务启动时绑定的回环地址。")
  | ["port"] => ("监听端口", "服务启动时使用的端口。填 0 自动选择可用端口。")
- | ["remote"] => ("远程控制中继", "设置配对远程控制设备所用的中继。")
+ | ["remote"] => ("远程控制中继", "")
  | _ => (String.concat " / " path, "")
  end.
 Definition open_label path :=
@@ -545,7 +545,7 @@ Definition overview root parent section services speech groups :=
      | AppearanceSettings => [appearance id (Services.theme services)]
      | ConversationSettings instructions =>
        [guidance_setting id services instructions;
-        row id "title-prompts" conversation_titles_label "选择生成标题的模型和提示词。"
+        row id "title-prompts" conversation_titles_label ""
            [declared root Roles.Button (secondary "title-prompts" "编辑标题设置"
               (Input.OpenEditor (TitlePrompts ConversationTitles) (part root "title-prompts")))] []]
      | LocalService => [local_connection id services]

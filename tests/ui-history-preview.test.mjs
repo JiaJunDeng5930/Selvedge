@@ -56,8 +56,24 @@ test('conversation search excerpts show rendered text around a match and label s
   await search('no-matching-release-note');
   const empty = page.getByRole('status').filter({ hasText: '没有匹配结果' });
   await empty.waitFor();
-  await page.getByText('试试其他关键词。', { exact: true }).waitFor();
+  const clearFilters = page.getByRole('button', { name: '清除筛选', exact: true });
+  assert.equal(await clearFilters.count(), 0);
   assert.equal(await query.inputValue(), 'no-matching-release-note');
+
+  const project = 'Unrelated documentation';
+  const work = 'Unrelated work';
+  await command({ op: 'create_project', name: project, workspace: { roots: [] } });
+  await command({ op: 'create_work', name: work });
+  const projectScope = page.getByRole('combobox', { name: '项目', exact: true });
+  const workScope = page.getByRole('combobox', { name: '工作组', exact: true });
+  await projectScope.selectOption({ label: project });
+  await workScope.selectOption({ label: work });
+  await search('review-only marker');
+  await clearFilters.click();
+  await assistantHit.waitFor();
+  assert.equal(await query.inputValue(), 'review-only marker');
+  assert.equal(await projectScope.inputValue(), '');
+  assert.equal(await workScope.inputValue(), '');
 
   await search('hidden-source-token');
   await result.getByText('在消息原文中找到匹配', { exact: true }).waitFor();

@@ -29,8 +29,7 @@ Definition projects_page snapshot s parent :=
  let create:=declared parent Roles.PrimaryButton(primary "project/new" "新建项目"(Input.OpenEditor(Identity.Project None)(part parent "project/new")))in
  [browse_heading parent
    (page_region parent Composition.CollectionTitle Composition.HeadingPosition
-     [title parent "项目";
-      information parent "project-purpose" Information.Description "项目归类对话，并提供默认工作目录和指引。"])
+     [title parent "项目"])
    (match project_list with Some []=>[]|_=>[page_region parent Composition.CollectionActions Composition.HeadingPosition [create]]end);
   page_region parent Composition.ProjectEntries Composition.BodyPosition
    (match project_list,tasks snapshot with
@@ -384,9 +383,7 @@ Definition graph_node snapshot s parent value :=
      more key(GraphActions id)]] ++
    (match graph_nodes value with
     | [] => [read_only key "nodes" "" "此任务图还没有对话。"]
-    | _ => [information key "task-graph/direction" Information.Description
-              "来源对话的回复沿箭头传给接收对话。";
-            graph_canvas snapshot key value]
+    | _ => [graph_canvas snapshot key value]
     end) ++
    [region key "task-graph/rules" "发送规则" Roles.Section
       (group_title (part key "task-graph/rules") "发送规则" :: graph_rule_nodes key value);
@@ -670,7 +667,6 @@ Definition relay_contents snapshot s parent :=
  match scoped_graphs work snapshot with
  |Some []=>[region parent "task-graph/empty" "" Roles.Section
     [group_title (part parent "empty-relay-heading") "暂无对话转发";
-     information parent "task-graph/empty-description" Information.Description "把来源对话的新回复发送到接收对话。";
      region parent "task-graph/empty-route" "转发方向" Roles.Section
      [Node (part parent "graph/empty-source") "task-graph/empty-endpoint" "" Roles.Content (ReadOnly GraphAuthoring.source_endpoint_label) [];
       Node (part parent "graph/empty-direction") "task-graph/empty-direction" "" Roles.Decorative (Fact "→") [];

@@ -259,17 +259,16 @@ Definition targets_form parent source enabled : list (node Input.input) :=
  let targets := Common.items source in
  ((match targets with
    | [] => [description parent "context-limits-default" "当前使用默认限制。添加配置项可为指定模型设置限制。"]
-   | _ => [description parent "target-requirements" "模型配置名称和上下文窗口为必填项。";
-           description parent "target-defaults" "输出预留默认为窗口的八分之一，上限 8192 token。缓存时长留空时不启用缓存空闲触发。"] end) ++ map (fun '(index, target) =>
+   | _ => [description parent "target-defaults" "输出预留默认为窗口的八分之一，上限 8192 token。缓存时长留空时不启用缓存空闲触发。"] end) ++ map (fun '(index, target) =>
    let key := ("target-" ++ index_label index)%string in
    let panel := part parent key in
    let fields := part panel "form-fields" in
    let commit value := assign path (JArray (replace_at index value targets)) in
    group "settings-form-record" parent key ("配置项 " ++ index_label index)
      [region panel "form-fields" "" Roles.Section
-       [text_field fields "profile" "模型配置名称" target enabled commit;
+       [text_field fields "profile" "模型配置名称（必填）" target enabled commit;
         field_row fields "token-budget" (fun row =>
-          [optional_field row "window_tokens" "上下文窗口（token）" target enabled optional_number commit;
+          [optional_field row "window_tokens" "上下文窗口（token，必填）" target enabled optional_number commit;
            optional_field row "output_reserve_tokens" "输出预留（token）" target enabled optional_number commit]);
         field_row fields "compaction-policy" (fun row =>
           [optional_field row "cache_ttl_ms" "缓存时长（ms）" target enabled optional_number commit;
@@ -294,8 +293,7 @@ Definition receiver_form parent source enabled :=
    optional_field parent "receipt_home" "回执目录（可选）" source enabled empty_text commit;
    list_member parent "mcp_servers" "导出的 MCP 服务器" "服务器名称" (JString "") source enabled JString commit;
    button parent "disable-receiver" "关闭接收器" enabled (commit (JBool false))]
- else [description parent "receiver-disabled" "接收器已关闭。启用时需填写本机的监听地址、端口和身份验证文件。";
-       button parent "enable-receiver" "配置接收器" enabled (commit (JObject [("mcp_servers",JArray [])]))].
+ else [button parent "enable-receiver" "启用接收器" enabled (commit (JObject [("mcp_servers",JArray [])]))].
 
 Definition shared_mcp_form parent source enabled :=
  let entries:=Common.items source in

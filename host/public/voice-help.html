@@ -12,13 +12,12 @@
   <main>
     <h1>打开 Selvedge 语音入口</h1>
     <p>当前地址无法访问麦克风。请用部署方提供的 HTTPS 地址打开 Selvedge，或按下面的步骤在本机打开。</p>
-    <p>未发送的草稿留在原标签页。切换后可以回到原标签页复制文字，再粘贴到新入口。</p>
     <section>
       <h2>使用本机转发</h2>
-      <p>如果已经在这台设备上建立了转发，可以直接打开本机地址。</p>
+      <h3>已设置本机转发</h3>
       <p><a href="http://127.0.0.1:LOCAL_FORWARD_PORT/VOICE_ENTRY_FRAGMENT" target="_blank" rel="noopener noreferrer">打开本机语音入口</a>（新标签页）</p>
-      <p>如果新标签页提示无法连接，请回到此页，按下方步骤建立转发后再试。</p>
-      <p>如果还未转发，并且拥有 VPS 的 SSH 访问权限，请在电脑终端运行下面的命令。把最后一项替换成你连接这台 VPS 时使用的 SSH 地址或主机别名。</p>
+      <h3>建立本机转发</h3>
+      <p>有 VPS 的 SSH 访问权限时，在电脑终端运行以下命令。把最后一项替换成你的 SSH 地址或主机别名。</p>
       <pre><code>ssh -N -L <span>127.0.0.1:LOCAL_FORWARD_PORT:</span><wbr><span>SSH_FORWARD_DESTINATION:LOCAL_FORWARD_PORT</span> <span>&lt;SSH 地址或主机别名&gt;</span></code></pre>
       <button type="button" id="copy-command" hidden>复制转发命令</button>
       <p id="copy-result" role="status"></p>

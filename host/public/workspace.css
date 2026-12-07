@@ -305,7 +305,6 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
   color: var(--selvedge-text) !important;
   font-weight: 600 !important;
 }
-[data-semantic-key="history-empty-next"] { color: var(--selvedge-muted) !important; }
 
 [data-page-region="history-results"]
   [data-semantic-key="result"] {

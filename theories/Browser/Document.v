@@ -1270,8 +1270,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    ("min-inline-size","32px");("min-block-size","32px");("flex","none");
    ("opacity",if enabled then "1"else"0.4");("cursor",if enabled then "pointer"else"default")]) [] empty
  ((artwork "paperclip" ++
-    (if icon_only then [DOM.Element (key++"/formats")%string "span" [("data-image-picker-formats","")] [] [] empty
-       [DOM.Text "PNG/JPEG/GIF/WebP"]] else [DOM.Text label])) ++
+    (if icon_only then [] else [DOM.Text label])) ++
  [DOM.Element key "input" (attrs++[("type","file");("multiple","")]++
    (if images_only then [("accept",String.concat "," Images.mime_types)] else [])++
    (if enabled then [("aria-description",advice)] else [("aria-description","附件暂不可用")])++disabled enabled)

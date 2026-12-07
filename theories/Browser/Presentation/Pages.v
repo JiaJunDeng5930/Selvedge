@@ -192,7 +192,8 @@ Definition task_run_controls snapshot s (task:Read.task) parent :=
  ((if submitting then [information parent "run-status" Information.Status
    (Editors.message_submission_status (Authoring.received_draft_submission owner s))]
   else match status with
-   |"active"=>[]
+   |"active"=>if working && negb (Read.task_awaiting_human task)
+      then [information parent "run-status" Information.Status "执行中"] else []
    |"frozen"=>[information parent "run-status" Information.Status "已暂停"]
    |"stopped"=>[information parent "run-status" Information.Status "已停止"]
    |"archived"=>[information parent "run-status" Information.Status "已归档"]
@@ -325,25 +326,8 @@ Definition timeline_tail snapshot s view parent task has_history :=
    (State.document_retention s) (State.interactive_state s) view in
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
- let contents:=(reply ++ voice_reading s parent (task_id task) ++ fork)%list in
- let status:=if String.eqb (Read.task_status task) "frozen" then
-   [information parent "reply-paused" Information.Status "对话已暂停。恢复后可继续处理。"]
- else let id:=task_id task in
- match AuditReading.task_reply context id with
- |AuditReading.AwaitingReply=>
-   if Read.task_working task && negb(Read.task_awaiting_human task) &&
-      (Observe.delivery_responding (Observe.delivery_task snapshot (Message id)) ||
-       (negb(AuditReading.waiting_for_input id snapshot) &&
-        String.eqb (text "role" (List.last (AuditReading.task_messages context id) JNull)) "user")) then
-     [information parent "reply-waiting" Information.Status "消息已发送，正在等待回复…";
-      information parent "reply-waiting-help" Information.Description
-        "模型还未返回内容。若等待较久，可以停止当前执行，已发送的消息会保留。"]
-   else []
- |_=>[]end in
- let contents:=match has_history || same_id (active_voice_task s) (Some (task_id task)),contents with false,[]=>
-   [information parent "conversation-empty" Information.Description "消息和任务进展会显示在这里。"]
-  |_,_=>List.app contents status end in
- Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region contents.
+ Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region
+   (reply ++ voice_reading s parent (task_id task) ++ fork)%list.
 Definition task_timeline_tail snapshot s view parent task :=
  timeline_tail snapshot s view parent task
    (AuditReading.has_history (document_context snapshot s) (task_id task)).
@@ -491,9 +475,9 @@ Definition history_page snapshot s parent :=
      let filtered:=match State.project_filter search,State.work_filter search with None,None=>false|_,_=>true end in
      ((match HistoryObservation.hits result with
        |[]=>[region parent "history-empty" "" Roles.Content
-         [information parent "history-empty-status" Information.Status "没有匹配结果";
-          information parent "history-empty-next" Information.Description
-            (if filtered then "试试其他关键词，或将筛选改为「全部」。" else "试试其他关键词。")]]
+         ([information parent "history-empty-status" Information.Status "没有匹配结果"] ++
+          if filtered then [declared parent Roles.Button
+            (secondary "history/clear-filters" "清除筛选"(Input.ClearHistoryFilters))] else [])%list]
        |hits=>map (history_conversation_result results_parent query width) (history_result_groups hits) end)++
       (if N.eqb after 0 then[]else
         [declared parent Roles.Button(observe_control availability
@@ -510,8 +494,8 @@ Definition shared_page snapshot s work parent :=
    (page_region parent Composition.SharedTitle Composition.HeadingPosition [title parent "共享 UI"])
    [information parent "work-name" Information.Description (work_name work)];
    page_region parent Composition.SharedContent Composition.BodyPosition
-    (let contents:=AuditReading.shared_ui Input.Interactive(document_context snapshot s)(State.document_retention s)(State.interactive_state s)in
-     match contents with []=>[information parent "shared-empty" Information.Description "可让智能体创建共享 UI。"]|_=>contents end)]end.
+    (AuditReading.shared_ui Input.Interactive (document_context snapshot s)
+      (State.document_retention s) (State.interactive_state s))]end.
 Definition page_contents snapshot s pending parent hide_details compact_graphs :=match pending with
 |Some (message,received)=>creating_conversation_page parent message received
 |None=>match State.location(State.navigation_state s)with

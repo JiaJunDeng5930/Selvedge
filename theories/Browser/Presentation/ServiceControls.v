@@ -142,8 +142,7 @@ Definition upload_node (connected:bool) parent (upload:resource Services.upload_
  let name:=file_name(Services.upload_file request) in
  Some(region parent("upload/"++show_natural ticket)"正在上传"Roles.Activity
   [read_only parent("upload/"++show_natural ticket++"/name")"正在上传"name;
-   declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传并移除附件"(Input.ServiceInput(Services.CancelUpload ticket)));
-   information parent ("upload-wait/"++show_natural ticket) Information.Status "附件上传完成后即可发送。移除附件后可以先发送文字。"])
+   declared parent Roles.Button(secondary("cancel-upload/"++show_natural ticket)"取消上传并移除附件"(Input.ServiceInput(Services.CancelUpload ticket)))])
 |Resource.Failed ticket request reason=>
  let retryable:=Services.upload_can_retry reason in
  let caption:=file_name(Services.upload_file request) in

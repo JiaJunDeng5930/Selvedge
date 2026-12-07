@@ -55,7 +55,7 @@ Inductive input :=
 | RejectDuplicateWorkflowNodeName(owner:editor)(index:N)(name:string)
 | NavigationExpanded(value:bool) | TaskListVisible(value:bool)
 | WriteHistoryQuery(query:string) | ChooseHistoryScope(project:bool)(scope:option N)
-| SubmitHistorySearch(after:N) | OpenHistoryResult(task:N)(index:option N)(trigger:string)
+| SubmitHistorySearch(after:N) | ClearHistoryFilters | OpenHistoryResult(task:N)(index:option N)(trigger:string)
 | ReturnToHistorySearch | FocusHistoryQuery(target:string)
 | OpenCollectionConversation(task:N)(trigger:string)
 | ReturnToCollection

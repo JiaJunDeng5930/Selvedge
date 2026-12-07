@@ -34,7 +34,9 @@ test('the voice help opens the same conversation and leaves the guidance availab
   await tools.getByRole('link', { name: '查看如何打开语音入口', exact: true }).click();
   const help = await popup;
   await help.getByRole('heading', { name: '打开 Selvedge 语音入口', exact: true }).waitFor();
-  await help.getByText(/未发送的草稿留在原标签页/).waitFor();
+  await help.getByRole('heading', { name: '已设置本机转发', exact: true }).waitFor();
+  await help.getByRole('heading', { name: '建立本机转发', exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), text);
   const forward = help.getByRole('link', { name: '打开本机语音入口', exact: true });
   const { port } = new URL(running.address);
   assert.equal(await forward.getAttribute('href'), `http://127.0.0.1:${port}/?restore-draft=1#conversation=${task_id}`);
@@ -226,7 +228,6 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   const live = reading.locator('[data-semantic-key="voice-live"]');
   await page.evaluate(text => window.fixtureVoiceEvent({ type: 'transcript', role: 'user', text }), transcript);
   await live.getByText(transcript, { exact: true }).waitFor();
-  assert.equal(await main.getByText('消息和任务进展会显示在这里。', { exact: true }).count(), 0);
   await call.getByRole('button', { name: '麦克风静音', exact: true }).click();
   await call.getByRole('status').filter({ hasText: '麦克风已静音' }).waitFor();
   assert.equal(await live.getByText(transcript, { exact: true }).isVisible(), true);
@@ -265,7 +266,6 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   assert.equal(await archive.isDisabled(), true);
   await menu.getByLabel('转写正在写入，完成后即可归档。', { exact: true }).waitFor();
   await page.waitForFunction(() => window.fixtureTrackStopped);
-  assert.equal(await main.getByText('消息和任务进展会显示在这里。', { exact: true }).count(), 0);
   const committed = await running.service.journal.execute({ kind: 'command', command: {
     op: 'record_speech_transcript', task_id, session_id: session, item_id: 'utterance', speaker: 'user',
     completion: 'interrupted', text: transcript,

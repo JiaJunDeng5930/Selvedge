@@ -423,10 +423,8 @@ Definition handoff_fields snapshot e parent work (handoff:GraphAuthoring.handoff
     let choices:=handoff_choices available in
     [region parent "handoff-route" "转发方向" Roles.Section
       [graph_endpoint parent "handoff-source" GraphAuthoring.source_endpoint_label choices source target (fun id=>assign name id target);
-       Node(part parent "handoff-direction")"handoff-direction" "" Roles.Decorative(Fact "→")[];
-       graph_endpoint parent "handoff-target" GraphAuthoring.target_endpoint_label choices target source (fun id=>assign name source id)];
-     information parent "handoff-purpose" Information.Description
-      "来源对话的新回复会作为消息发送给接收对话。"]
+       Node(part parent "handoff-direction")"handoff-direction" "" Roles.Content(Fact "新回复 →")[];
+       graph_endpoint parent "handoff-target" GraphAuthoring.target_endpoint_label choices target source (fun id=>assign name source id)]]
   |Some(inl shortage)=>
     information parent "handoff-needs-conversations" Information.Description shortage::
     match e with
@@ -580,7 +578,13 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) occurrence
     end in
  let reason : list (node Input.input) :=match e,Draft.draft_feedback draft with
  |WorkflowStart _,_|_,Draft.DuplicateWorkflowNodeName _ _=>[]
- |_,_=>commit_reason parent assessment [] end in
+ |_,_=>commit_reason parent assessment
+    (match e with WorkflowDefinition _ _=>
+      match visible_cause with
+      |Some cause=>if String.eqb (UX.obstruction_code cause) Observe.workflow_node_model_required_code
+                  then [Fields.TaskGraphDeclaration] else []
+      |None=>[]end
+    |_=>[]end) end in
  let consequence : list (node Input.input) :=if UX.action_pending unit || support then [] else match e with
  |Card card=>match Observe.card_save_consequence snapshot s card draft with
   |Some BoardFacts.SaveLinked|None=>[]
@@ -597,8 +601,10 @@ Definition editor_view snapshot (s:Session.state) (e:Identity.editor) occurrence
  |_=>[]end in
  let assessment_feedback : list (node Input.input) :=match e with
  |WorkflowStart _=>
-   let message:=if busy then "" else value_or "" (option_map (@UX.obstruction_message e) visible_cause) in
-   [information parent "workflow-start-feedback" Information.Description message]
+   match busy,visible_cause with
+   |false,Some cause=>if String.eqb (UX.obstruction_code cause) Observe.empty_message_code then [] else
+     [information parent "workflow-start-feedback" Information.Description (UX.obstruction_message cause)]
+   |_,_=>[] end
  |_=>[assessment_nodes parent assessment] end in
  let feedback:=match e,Draft.draft_feedback draft with
  |WorkflowStart _,Draft.Rejected _ diagnostic=>

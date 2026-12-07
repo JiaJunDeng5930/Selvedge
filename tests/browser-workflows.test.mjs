@@ -468,8 +468,14 @@ test('task graph setup creates its conversations in scope and routes replies', {
     && landscapeJson.y + landscapeJson.height < landscapeSubmit.y,
     'Landscape shows the route beside the JSON editor with the action below both');
   await advanced.click();
-  for (const width of [desktop.width, 390, 320]) {
+  for (const { width, textScale } of [
+    { width: desktop.width, textScale: 100 },
+    { width: 390, textScale: 100 },
+    { width: 320, textScale: 100 },
+    { width: 420, textScale: 200 },
+  ]) {
     await page.setViewportSize({ width, height: desktop.height });
+    await page.evaluate(scale => document.documentElement.style.setProperty('font-size', `${scale}%`, 'important'), textScale);
     await compactHeader.waitFor({ state: width === desktop.width ? 'hidden' : 'visible' });
     await page.evaluate(() => new Promise(resolve => {
       requestAnimationFrame(() => requestAnimationFrame(resolve));
@@ -481,9 +487,14 @@ test('task graph setup creates its conversations in scope and routes replies', {
     ]);
     assert.ok(left && arrow && right && sourceLabel && receiverLabel,
       `Both choices, their labels and the direction must be visible at ${width}px`);
-    assert.equal(await direction.innerText(), '→');
+    assert.equal(await direction.innerText(), '新回复 →');
     assert.ok(Math.abs(sourceLabel.y - receiverLabel.y) <= 2, `Both labels share one row at ${width}px`);
     assert.ok(Math.abs(left.y - right.y) <= 2, `The endpoint controls share one row at ${width}px`);
+    assert.ok(left.x + left.width <= right.x + 1, `The endpoint controls do not overlap at ${width}px`);
+    if (textScale === 200) {
+      assert.ok(arrow.y + arrow.height <= sourceLabel.y + 1, 'The direction leaves room for both endpoint labels in large type');
+      continue;
+    }
     const arrowCenter = await direction.evaluate(element => {
       const text = document.createRange();
       text.selectNodeContents(element);
@@ -498,6 +509,7 @@ test('task graph setup creates its conversations in scope and routes replies', {
       `Source, arrow and destination are ordered without overlap at ${width}px`);
   }
   await page.setViewportSize(desktop);
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
   await name.fill('');
   const nameReason = dialog.getByText('请输入转发名称。', { exact: true })
     .and(dialog.locator(':visible'));
