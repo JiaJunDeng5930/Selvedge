@@ -87,8 +87,9 @@ Definition shape_json s:=match s with
  | Enumeration first rest=>JObject[("type",JString "enum");("options",JArray(map JString(first::rest)))]end.
 Definition schema_json(l:local):json:=
  match shape_json l.(local_shape)with JObject fs=>JObject(("initial",value_json l.(initial))::fs)|_=>JNull end.
-Definition local_json(l:local):json:=JObject[("id",JString l.(local_id));("schema",schema_json l);
- ("value",canonical l);("raw",JString l.(raw));("validation",match l.(validation)with Some e=>JString e|None=>JNull end)].
+Definition local_json : local -> json := Json.reuse_by_reference (fun l =>
+ JObject[("id",JString l.(local_id));("schema",schema_json l);
+ ("value",canonical l);("raw",JString l.(raw));("validation",match l.(validation)with Some e=>JString e|None=>JNull end)]).
 Definition find_local id locals:=find(fun l=>String.eqb id l.(local_id))locals.
 Definition reuse(previous:list local)(next:local):local:=match find_local next.(local_id)previous with
  | Some old=>if Json.equal(schema_json old)(schema_json next)then old else next|None=>next end.

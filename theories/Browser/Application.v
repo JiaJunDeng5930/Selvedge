@@ -597,6 +597,49 @@ Definition overlay_projection_dirty before after incoming snapshot layer :=
     |V.SettingsOverlay|V.ConfigurationOverlay=>section_changed "services" ["settings_return"] before after
     |_=>false end) ||
    match incoming with Some (Input.ServiceInput _) |Some (Input.SpeechInput _) => true|_=>false end end.
+Definition published_fence namespace context owner : list region_root :=
+ let snapshot:=prepared_world context in let state:=prepared_state context in
+ let retained:=Session.document_retention state in let authority:=SR.context namespace snapshot state in
+ match Documents.publication_identity authority owner retained,
+   State.find_block owner (State.blocks (Session.interactive_state state)) with
+ |Some identity,Some block=>match CodeSource.document_source identity with
+   |CodeSource.Generated _ viewing _ _=>
+     let source:=Render.fence_for identity block (Documents.environment authority false) in
+     let modal:=match prepared_controls context with Some controls=>active_scope (published_modals controls)|None=>None end in
+     flat_map (fun view=>if N.eqb viewing (task_view_task view) then
+       let '(scope,area):=match view with
+        |PrimaryTask _=>(None,Document.PageArea)
+        |SideTask task=>let key:=Construction.part (Navigation.panel_key (Session.SideConversationPanel task)) "layer" in
+          (if same_scope modal (Some key) then Some key else None,Document.DialogArea) end in
+       [RegionRoot (scope,AuditReading.in_view view (S.map_node Input.Interactive source)) area
+       (S.ReadingTimeline view (Session.reader_generation (Navigation.reader_for state viewing))) (Some view) None]
+       else []) (Navigation.visible_task_views state)
+   |_=>[] end
+ |_,_=>[] end.
+
+Definition changed_source_fences before after views :=
+ let prior := State.blocks (Session.interactive_state (prepared_state before)) in
+ let current := State.blocks (Session.interactive_state (prepared_state after)) in
+ let namespace := retention_namespace (Session.document_retention (prepared_state after)) in
+ let in_view root := match region_view root with
+ | Some view => existsb (fun mounted => String.eqb (task_view_scope view) (task_view_scope mounted)) views
+ | None => false end in
+ let patches := flat_map (fun block =>
+   match State.mounts block, State.sources block with
+   | _ :: _, _ :: _ =>
+     let owner := State.block_owner block in
+     match State.find_block owner prior with
+     | Some old => if Json.equal (JObject (State.sources old)) (JObject (State.sources block)) then [] else
+       match filter in_view (published_fence namespace before owner) with
+       | [] => []
+       | roots => [(filter in_view (published_fence namespace after owner),map (fun root => snd (region_node root)) roots)]
+       end
+     | None => [] end
+   | _,_ => [] end) current in
+ match patches with
+ | [] => []
+ | _ => [broad_change "fence" (flat_map fst patches) (flat_map snd patches)] end.
+
 Definition planned_regions (context : prepared) : option region_plan :=
  controls<-prepared_controls context;; env<-prepared_environment context;; size<-capacity (current_route context) env;;
  let previous:=previous_context context in
@@ -778,6 +821,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
         (side_origin context)) (side_origin before)] else []
     |PrimaryTask _=>[] end)%list in
  let task_changes:=flat_map per_task visible in
+ let source_fences := if snapshot || section_changed "services" ["connection"] before context then
+   let stable_timeline view := negb (existsb (fun change => String.eqb (changed_identity change)
+     ("timeline/" ++ V.task_parent view)) task_changes) in
+   match filter stable_timeline visible with
+   | [] => []
+   | views => changed_source_fences before context views end
+  else [] in
  let own_actions view :=
    let parent:=V.task_parent view in
    let relevant:=detail_actions_changed before context view size ||
@@ -830,7 +880,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
    (new_composer++new_approvals++new_source++new_latest)%list in
  let changes := ((if nav then [base "header" headers; base "navigation" sidebar] else []) ++
    (if main then [base "main" main_nodes] else []) ++ (if notices then [base "notices" notice_nodes]else[]) ++
-   layer_changes ++ removed_layers ++ row_changes ++ composer_changes ++ task_changes ++ actions ++ fence)%list in
+   layer_changes ++ removed_layers ++ row_changes ++ composer_changes ++ task_changes ++ actions ++ fence ++ source_fences)%list in
  let places:=((if nav then [placement V.workspace_key (Some "workspace-body") headers;
   placement "workspace-body" (Some "main-layout") sidebar] else []) ++
   (if main then [placement "main-layout" (Some (String.append V.workspace_key "/beside"))
@@ -925,26 +975,6 @@ Definition language_owner input := match input with
  |Types.SourceChanged owner _ _ _ _|Types.SourceDisclosure owner|Types.CopyDefinition owner=>Some owner
  |Types.ValueChanged identity _|Types.ActionClicked identity|Types.ViewChanged identity _=>Some (Types.event_owner identity)
  |_=>SR.callback_owner input end.
-
-Definition published_fence namespace context owner : list region_root :=
- let snapshot:=prepared_world context in let state:=prepared_state context in
- let retained:=Session.document_retention state in let authority:=SR.context namespace snapshot state in
- match Documents.publication_identity authority owner retained,
-   State.find_block owner (State.blocks (Session.interactive_state state)) with
- |Some identity,Some block=>match CodeSource.document_source identity with
-   |CodeSource.Generated _ viewing _ _=>
-     let source:=Render.fence_for identity block (Documents.environment authority false) in
-     let modal:=match prepared_controls context with Some controls=>active_scope (published_modals controls)|None=>None end in
-     flat_map (fun view=>if N.eqb viewing (task_view_task view) then
-       let '(scope,area):=match view with
-        |PrimaryTask _=>(None,Document.PageArea)
-        |SideTask task=>let key:=Construction.part (Navigation.panel_key (Session.SideConversationPanel task)) "layer" in
-          (if same_scope modal (Some key) then Some key else None,Document.DialogArea) end in
-       [RegionRoot (scope,AuditReading.in_view view (S.map_node Input.Interactive source)) area
-       (S.ReadingTimeline view (Session.reader_generation (Navigation.reader_for state viewing))) (Some view) None]
-       else []) (Navigation.visible_task_views state)
-   |_=>[] end
- |_,_=>[] end.
 
 Definition fence_region namespace owner before after : option region_update :=
  controls<-prepared_controls before;;

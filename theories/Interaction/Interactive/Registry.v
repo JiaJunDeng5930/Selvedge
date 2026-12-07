@@ -93,6 +93,9 @@ Definition dataset_row attrs p:outcome prepared:=
  Good(Prepared p.(prepared_locals)(binding_set id(Good(JArray next.(rows)))p.(bindings))p.(requests)p.(sources)
  (map(fun ds=>if String.eqb id ds.(dataset_id)then next else ds)p.(datasets))p.(visual)p.(diagnostics)remaining p.(layout_started)p.(fatal)p.(declared)p.(component_names))
  else Error "Invalid or duplicate dataset row".
+Definition refresh_source req previous environment :=
+ let retained := match lookup req.(source_name) previous with Some value => value | None => JNull end in
+ Sources.refresh req environment retained.
 Definition declare_one previous old_sources environment tag attrs p:=
  let path:=match lexical_id attrs with Some id=>id|None=>tag end in
  if String.eqb tag "row"then
@@ -118,8 +121,7 @@ Definition declare_one previous old_sources environment tag attrs p:=
      let p:=declare_binding id value(with_budget remaining_budget p)in
      match value with Good _=>p|Error e=>with_diagnostic_at id e false p end end end
  else if String.eqb tag "source"then match parse_source id attrs with
-   | Good req=>let previous:=match lookup id old_sources with Some v=>v|None=>JNull end in
-      add_source req(Sources.refresh req environment previous)p
+   | Good req=>add_source req (refresh_source req old_sources environment) p
    | Error e=>with_diagnostic_at path e true p end
  else if String.eqb tag "dataset"then match parse_dataset id attrs with Good ds=>add_dataset ds p|Error e=>with_diagnostic_at path e true p end
  else with_diagnostic_at path "Unknown declaration"true p end.
@@ -148,3 +150,5 @@ Definition prepare syntax previous old_sources environment:=
      else with_diagnostic "Unknown ui attribute"true(start previous)end
  | []=>if syntax.(sealed)then with_diagnostic "The document ended without a ui root"true(start previous)else start previous
  | _=>with_diagnostic "Exactly one ui root is required"true(start previous)end.
+Definition declared_sources : Syntax.syntax -> list request :=
+ Json.reuse_by_reference (fun syntax => requests (prepare syntax [] [] JNull)).

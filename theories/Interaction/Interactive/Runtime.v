@@ -203,17 +203,21 @@ Definition reduce (visible:owner->bool) input b environment :=
    | _=>None end in
    match transition with None=>(b,[])|Some(next,output,persist)=>finish visible next environment persist output end
  end.
-Definition has_environment_source syntax :=
- match Syntax.roots syntax with
- | Element "ui" _ children _ :: _ =>
-   existsb (fun element => match element with Element tag _ _ _ => String.eqb tag "source" end) children
- | _ => false end.
 Definition refresh_environment (visible:owner->bool) b environment :=
  if visible b.(block_owner) then finish (fun _=>true) b environment false [] else
  match b.(mounts) with
- | [] => if b.(syntax).(sealed) && negb (has_environment_source b.(syntax)) &&
-           forallb (current_feedback []) b.(feedbacks)
-         then (b,[]) else finish (fun _=>false) b environment false []
+ | [] => if b.(syntax).(sealed) && forallb (current_feedback []) b.(feedbacks) then
+     (* A sealed, unmounted block only needs its last observed source values.
+        Its visual tree is prepared again when it is visible. *)
+     match Registry.declared_sources b.(syntax) with
+     | [] => (b,[])
+     | requests =>
+       let refreshed := fold_left (fun values req =>
+         (req.(Sources.source_name), Registry.refresh_source req b.(sources) environment) :: values) requests [] in
+       if Json.equal (JObject b.(sources)) (JObject refreshed) then (b,[])
+       else (State.with_sources refreshed b,[])
+     end
+   else finish (fun _=>false) b environment false []
  | _ => finish (fun _=>false) b environment false []
  end.
 Definition step_visible (visible:owner->bool) input state environment :=

@@ -66,28 +66,39 @@ Definition graph_limit value:=match array_field "nodes"value,array_field "edges"
    if Nat.leb(List.length edges)Bounds.graph_edges then None else Some "Graph source exceeds 512 edges"
    else Some "Graph source exceeds 128 nodes"
  |_,_=>Some "Graph source has no node or edge list"end.
+Definition loading := handle "loading" false "" JNull.
+Definition observe_graph identity world :=
+ match array_field "graphs" world, field "sequence" world with
+ | Some graphs, Some sequence => match id_text sequence with
+   | Some sequence => match find_id "graph_id" identity graphs with
+     | None => handle "missing" true sequence JNull
+     | Some graph => match graph_projection identity graph world with
+       | Good value => match graph_limit value with
+         | None => handle "ready" true sequence value
+         | Some reason => JObject[("status",JString "error");("fresh",JBool false);("sequence",JString sequence);
+             ("value",value);("error",JString reason)] end
+       | Error reason => JObject[("status",JString "error");("fresh",JBool false);("sequence",JString sequence);
+           ("value",JNull);("error",JString reason)] end end
+   | None => loading end
+ | _,_ => loading end.
+Definition connected_graph :=
+ let reuse := @Json.reuse_transition json (World.IdMap.t json) json (fun _ => World.IdMap.empty _) in
+ fun identity world => match world with
+ | JObject _ => reuse world world (fun graphs =>
+   match World.IdMap.find identity graphs with
+   | Some observed => (graphs,observed)
+   | None => let observed := observe_graph identity world in
+     (World.IdMap.add identity observed graphs,observed) end)
+ | _ => loading end.
 Definition refresh(req:request)(environment previous:json):json:=
  match bool_field "revoked"environment with
  | Some true=>handle "forbidden"false ""JNull
  | _=>match bool_field "connected"environment with
    | Some false=>match string_field "status"previous,field "value"previous,string_field "sequence"previous with
      | Some "ready",Some value,Some sequence=>handle "ready"false sequence value
-     | _,_,_=>handle "loading"false ""JNull end
-   | Some true=>match field "world"environment with
-     | Some world=>match array_field "graphs"world with
-       | Some graphs=>match field "sequence"world with
-       | Some sequence=>match id_text sequence with
-         | Some sequence=>match find_id "graph_id"req.(graph_id)graphs with
-         | None=>handle "missing"true sequence JNull
-         | Some graph=>match graph_projection req.(graph_id)graph world with
-           | Good value=>match graph_limit value with
-           |None=>handle "ready"true sequence value
-           |Some reason=>JObject[("status",JString "error");("fresh",JBool false);("sequence",JString sequence);
-              ("value",value);("error",JString reason)]end
-           | Error reason=>JObject[("status",JString "error");("fresh",JBool false);("sequence",JString sequence);("value",JNull);("error",JString reason)]end end
-       | None=>handle "loading"false ""JNull end
-       | None=>handle "loading"false ""JNull end
-       | None=>handle "loading"false ""JNull end
-     | None=>handle "loading"false ""JNull end
-   | None=>handle "loading"false ""JNull end end.
+     | _,_,_ => loading end
+   | Some true => match field "world" environment with
+     | Some world => connected_graph req.(graph_id) world
+     | None => loading end
+   | None => loading end end.
 Definition ready_fresh j:=match string_field "status"j,bool_field "fresh"j with Some "ready",Some true=>true|_,_=>false end.

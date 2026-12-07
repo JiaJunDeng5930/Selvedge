@@ -633,11 +633,24 @@ test('sending a reply stays responsive after opening many other conversations', 
   const fixture = await browserFixture(t);
   const { page, command, running } = fixture;
   await page.goto('about:blank');
-  const counter = ['```selvedge-ui', '<ui id="stored-report">',
-    '<state id="count" type="integer" initial={0} min={0} max={9} />',
-    '<stack id="body"><text id="value" label={"Stored count: " + text(count)} />',
-    '<button id="increase" label="Increment stored count" action="set" target="count" value={count + 1} />',
-    '</stack></ui>', '```'].join('\n');
+  const { task_id: graphSource } = await command({ op: 'create_idle', profile: 'demo' });
+  const { task_id: graphTarget } = await command({ op: 'create_idle', profile: 'demo' });
+  const graph = { name: 'Stored report graph',
+    nodes: [{ key: 'source', task_id: graphSource }, { key: 'target', task_id: graphTarget }],
+    rules: [{ key: 'forward', source: 'source', actions: [{ target: 'target', message: { kind: 'output' } }] }],
+  };
+  const { graph_id } = await command({ op: 'create_task_graph', ...graph });
+  function counter(live) {
+    return ['```selvedge-ui', '<ui id="stored-report">',
+      '<state id="count" type="integer" initial={0} min={0} max={9} />',
+      ...(live ? [`<source id="graph" kind="task-graph" graph-id={${graph_id}} mode="live" />`] : []),
+      '<stack id="body">',
+      ...(live ? ['<resource-view id="live-graph" source="graph" let="selected"><text id="graph-name" label={selected.name} /></resource-view>'] : []),
+      '<text id="value" label={"Stored count: " + text(count)} />',
+      '<button id="increase" label="Increment stored count" action="set" target="count" value={count + 1} />',
+      '</stack></ui>', '```'].join('\n');
+  }
+  const counters = [counter(false), counter(true)];
   async function providerRequest(index) {
     const deadline = performance.now() + 15000;
     while (!fixture.requests[index] && performance.now() < deadline) await delay(5);
@@ -649,7 +662,7 @@ test('sending a reply stays responsive after opening many other conversations', 
     await providerRequest(index);
     fixture.finish(index, { output: Array.from({ length: count }, (_, item) => ({
       id: `msg_${index}_${item}`, role: 'assistant', type: 'message',
-      content: [{ type: 'output_text', text: `${name} entry ${item + 1}.` + (item < authoredRecords ? `\n\n${counter}` : '') }],
+      content: [{ type: 'output_text', text: `${name} entry ${item + 1}.` + (item < authoredRecords ? `\n\n${counters[item % 2]}` : '') }],
     })) });
     const settled = await taskIdle(running.service, task, 45000);
     assert.ok(settled.cursor >= count, `${name} retained ${settled.cursor} records for ${count} replies`);
@@ -673,11 +686,13 @@ test('sending a reply stays responsive after opening many other conversations', 
   const send = main.getByRole('button', { name: '发送', exact: true });
   const fork = reader.locator('[data-semantic-key="fork-current-history"]');
   const increment = reader.getByRole('button', { name: 'Increment stored count', exact: true });
-  async function open(conversation) {
+  async function open(conversation, graphName = graph.name) {
     await taskEntry(page, conversation.task).click();
     await reader.getByText(conversation.ending, { exact: true }).waitFor();
-    if (conversation.authoredRecords)
+    if (conversation.authoredRecords) {
       await increment.nth(conversation.authoredRecords - 1).waitFor({ state: 'attached' });
+      await reader.getByText(graphName, { exact: true }).first().waitFor({ state: 'attached' });
+    }
   }
   async function completeTurns(conversation) {
     await open(conversation);
@@ -705,7 +720,7 @@ test('sending a reply stays responsive after opening many other conversations', 
     `A completed turn took ${small.toFixed(0)} ms initially and ${large.toFixed(0)} ms after opening ${previous.length} other conversations`);
 
   await open(authored[0]);
-  await increment.first().click();
+  await increment.nth(1).click();
   await reader.getByText('Stored count: 1', { exact: true }).waitFor();
   for (const conversation of authored.slice(1)) await open(conversation);
   const afterAuthored = await completeTurns(third);
@@ -713,6 +728,17 @@ test('sending a reply stays responsive after opening many other conversations', 
   await reader.getByText('Stored count: 1', { exact: true }).waitFor();
   assert.ok(afterAuthored < small + 275,
     `A completed turn took ${small.toFixed(0)} ms initially and ${afterAuthored.toFixed(0)} ms after opening ${authored.length} interactive reports`);
+
+  await open(authored[1]);
+  const updatedName = 'Updated report graph';
+  await command({ op: 'update_task_graph', graph_id, ...graph, name: updatedName });
+  await reader.getByText(updatedName, { exact: true }).first().waitFor({ state: 'attached' });
+  await page.route('**/api/browser/state', route => route.abort('failed'));
+  running.disconnect();
+  await page.getByRole('region', { name: '服务连接', exact: true }).waitFor();
+  await open(authored[0], updatedName);
+  await reader.getByText('连接已断开，显示上次同步状态', { exact: true }).first().waitFor({ state: 'attached' });
+  await reader.getByText('Stored count: 1', { exact: true }).waitFor();
 });
 
 test('reading and searching a Work stays responsive as other Works accumulate tasks', { timeout: 240000 }, async t => {

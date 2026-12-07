@@ -50,10 +50,18 @@ Definition encode_restoration value:=match value with
  |LoadingSnapshot revision=>JObject[("kind",JString "loading");("revision",Codec.number revision)]end.
 Definition decode_restoration value:=kind <- string_field "kind"value;;match kind with
  |"unrequested"=>Some Unrequested|"settled"=>Some RestorationSettled|"loading"=>revision <- natural_field "revision"value;;Some(LoadingSnapshot revision)|_=>None end.
-Definition parser_prefix b:=match Utf8.take b.(syntax).(characters)b.(source)with Some value=>value|None=>""end.
-Definition encode_parser b:=let processed:=parser_prefix b in
- JObject[("cursor",JNumber(show_nat(String.length processed-String.length b.(syntax).(tail))));
- ("characters",JNumber(show_nat b.(syntax).(characters)));("error",optional_text b.(syntax).(syntax_error));("sealed",JBool b.(syntax).(sealed))].
+Definition encode_parser :=
+ let reuse := @Json.reuse_transition Syntax.syntax (option (string * json)) json (fun _ => None) in
+ fun (b : block) => reuse b.(syntax) b.(syntax) (fun saved =>
+   let encode (_ : unit) :=
+     let processed := match Utf8.take b.(syntax).(characters) b.(source) with Some value => value | None => "" end in
+     let result := JObject[("cursor",JNumber(show_nat(String.length processed-String.length b.(syntax).(tail))));
+       ("characters",JNumber(show_nat b.(syntax).(characters)));("error",optional_text b.(syntax).(syntax_error));
+       ("sealed",JBool b.(syntax).(sealed))] in
+     (Some (b.(source),result),result) in
+   match saved with
+   | Some (prior_source,result) => if String.eqb prior_source b.(source) then (saved,result) else encode tt
+   | None => encode tt end).
 Fixpoint drain(turns:nat)(syntax:Syntax.syntax):Syntax.syntax:=match turns with
  |O=>syntax|S rest=>if Syntax.pending syntax then drain rest(Syntax.turn Bounds.parser_turn syntax)else syntax end.
 Definition decode_parser source value:=
