@@ -2063,7 +2063,7 @@ main:has(> [data-page-region="task-graph-entries"]) { overflow-y: auto !importan
 }
 [data-semantic-key="interactive-markdown/metric-comparison"] {
   display: grid !important;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   align-items: stretch !important;
 
   & > [data-interactive-component="card"] {
@@ -2075,13 +2075,18 @@ main:has(> [data-page-region="task-graph-entries"]) { overflow-y: auto !importan
     & > [data-interactive-component="metric"] { flex: 1; }
     & > [data-interactive-component="metric"] > [data-semantic-key="interactive-markdown/metric-value"] {
       font-size: min(var(--interactive-metric-value-size, var(--rich-title-size)),
-        max(var(--rich-title-size), 15cqi)) !important;
+        max(var(--rich-body-size), 15cqi)) !important;
     }
   }
 }
 
-:is(.markdown .table-scroll > table, [data-interactive-component="table"] > table) {
-  inline-size: 100% !important;
+:is(.markdown .table-scroll, [data-interactive-component="table"]) {
+  container-type: inline-size;
+
+  & > table {
+    inline-size: 100% !important;
+    & :where(th, td) { padding-inline: clamp(.25rem, 3cqi, .625rem); }
+  }
 }
 table:where(.markdown .table-scroll > *, [data-interactive-component="table"] > *, [data-semantic-key="interactive-markdown/chart-data"]) {
   border-collapse: collapse;
