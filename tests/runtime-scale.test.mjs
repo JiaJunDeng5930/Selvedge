@@ -142,7 +142,7 @@ test('a long fragmented reply reaches the browser and the journal within the str
     'The committed provider item contains the exact streamed reply');
 });
 
-test('a large model reply becomes readable within the reply budget and survives restart', { timeout: 120000 }, async t => {
+test('a large reply becomes durable and reaches the next model request within budget', { timeout: 120000 }, async t => {
   const fixture = await interactiveMarkdownFixture();
   t.after(() => fixture.close());
 
@@ -178,7 +178,7 @@ test('a large model reply becomes readable within the reply budget and survives 
     assert.equal(page.has_more, false);
     assert.equal(page.messages.length, 1);
     assert.equal(page.messages[0].content.item.content[0].text, last);
-    return { task_id, cursor, elapsed, last };
+    return { task_id, cursor, elapsed, last, size, prefix: `msg_${index}_` };
   }
 
   const small = await completeReply(64);
@@ -186,9 +186,34 @@ test('a large model reply becomes readable within the reply budget and survives 
   assert.ok(large.elapsed < small.elapsed + 3500,
     `Receiving and reading the last record took ${small.elapsed.toFixed(0)} ms with 64 records and ${large.elapsed.toFixed(0)} ms with 8,192`);
 
+  async function timeNextRequest({ task_id, size, prefix }) {
+    const samples = [];
+    let cursor;
+    for (let sample = 0; sample < 9; sample++) {
+      const index = fixture.requests.length;
+      const started = performance.now();
+      await command({ op: 'send', task_id, message: 'Continue the report.' });
+      const deadline = Date.now() + 10000;
+      while (!fixture.requests[index] && Date.now() < deadline) await delay(5);
+      const received = fixture.requests[index];
+      samples.push(performance.now() - started);
+      assert.ok(received, 'The model received the continuation request');
+      const retained = received.input.input.filter(item => item.id?.startsWith(prefix));
+      assert.equal(retained.length, size);
+      assert.ok(retained.every((item, index) => item.id === `${prefix}${index}`));
+      fixture.finish(index, { text: 'The continuation is committed.' });
+      ({ cursor } = await taskIdle(fixture.running.service, task_id, 30000));
+    }
+    return { cursor, latency: samples.slice(2).toSorted((left, right) => left - right)[3] };
+  }
+  const smallContinuation = await timeNextRequest(small);
+  const largeContinuation = await timeNextRequest(large);
+  assert.ok(largeContinuation.latency < 6 * smallContinuation.latency + 125,
+    `The model received the continuation in ${smallContinuation.latency.toFixed(0)} ms with 64 records and ${largeContinuation.latency.toFixed(0)} ms with 8,192`);
+
   await fixture.restart();
   const page = await command({ op: 'read', task_id: large.task_id, after: large.cursor - 1, limit: 1 });
-  assert.equal(page.cursor, large.cursor);
+  assert.equal(page.cursor, largeContinuation.cursor);
   assert.equal(page.messages[0].content.item.content[0].text, large.last);
 });
 

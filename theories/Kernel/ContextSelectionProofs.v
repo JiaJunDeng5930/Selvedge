@@ -64,7 +64,8 @@ Theorem portable_replacement_keeps_the_exact_suffix : forall snapshot suffix can
  (tracked ++ fixed snapshot ++ artifact_items candidate ++ retained_messages suffix)%list.
 Proof.
  intros snapshot suffix candidate tracked selected.
- unfold portable_messages. rewrite selected. unfold replacement_prefix. rewrite Nat2N.id.
+ unfold portable_messages. rewrite selected. cbn [portable_messages_from].
+ unfold replacement_prefix. rewrite Nat2N.id.
  rewrite firstn_app, firstn_all, skipn_app, skipn_all, Nat.sub_diag. cbn.
  now rewrite app_nil_r, <- !app_assoc.
 Qed.

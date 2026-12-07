@@ -105,11 +105,12 @@ Definition assemble (selected : selection) (messages : list json) (scope : strin
  | Replacement source value tracked => (replacement_prefix source value tracked messages ++
    scoped_messages (skipn (N.to_nat source) messages) scope)%list end.
 Definition target_messages (messages : list json) (scope : string) := assemble (latest messages scope 0 Original) messages scope.
-Definition portable_messages (messages : list json) :=
- match latest messages "" 0 Original with
+Definition portable_messages_from (selected : selection) (messages : list json) :=
+ match selected with
  | Original => messages
  | Replacement source value tracked => (replacement_prefix source value tracked messages ++
    retained_messages (skipn (N.to_nat source) messages))%list end.
+Definition portable_messages messages := portable_messages_from (latest messages "" 0 Original) messages.
 Definition history_json (owner : N) (history : list message) := map (Codec.message_json owner) history.
 Definition has_output (history : list message) (id : string) :=
  existsb (fun message => match message with

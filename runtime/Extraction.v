@@ -6,6 +6,19 @@ Extraction Language OCaml.
 Extraction Blacklist String List.
 Extract Constant ByteStrings.split_separators => "Byte_strings.split_separators".
 Extract Constant TextJson.translate_bytes => "Byte_strings.translate".
+(* Repeated frame checks can share a history array. Retain the size only as
+   long as the immutable list is reachable, and count short rows directly. *)
+Extract Constant TextJson.reuse_array_size =>
+ "(let module Js = Js_of_ocaml.Js in
+   let sizes = Js.Unsafe.new_obj (Js.Unsafe.pure_js_expr ""WeakMap"") [||] in
+   fun values measure -> match values with
+   | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ ->
+       let key = Js.Unsafe.inject values in
+       (match Js.Optdef.to_option (Js.Unsafe.meth_call sizes ""get"" [| key |]) with
+        | Some bytes -> bytes
+        | None -> let bytes = measure () in
+          ignore (Js.Unsafe.meth_call sizes ""set"" [| key; Js.Unsafe.inject bytes |]); bytes)
+   | _ -> measure ())".
 Extract Constant TextJson.utf8_count => "Byte_strings.scalar_count".
 Extract Constant TextMetrics.utf16_units => "Byte_strings.utf16_units".
 Extract Constant Utf8.chunks => "Byte_strings.chunks".

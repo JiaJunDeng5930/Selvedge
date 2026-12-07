@@ -1,6 +1,6 @@
 import { callStructured, createDispatch, createRpc, createAudioSession, createAudioTransport,
   createRemoteTransport, createRemoteConnector, createRemotePairing, createLocalResource, createCloudResource,
-  createHostStream } from './generated/host-model.mjs';
+  createHostStream, prepareProviderEffect as prepareNativeProviderEffect } from './generated/host-model.mjs';
 import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
 export function unwrapResult(envelope) {
@@ -38,6 +38,16 @@ export function invoke(entry, operation, source) {
   return value;
 }
 export const boundary = (operation, source) => invoke(callStructured, operation, source);
+
+export function prepareProviderEffect(effect) {
+  const prepared = prepareNativeProviderEffect(numberText, numberFromJsonToken, effect);
+  return {
+    support: profile => unwrapResult(prepared.support(profile ?? null)),
+    request: (profile, realtime) => unwrapResult(prepared.request(profile, realtime ?? null)),
+    measure: profile => unwrapResult(prepared.measure(profile)),
+    echo: () => unwrapResult(prepared.echo()),
+  };
+}
 
 function openController(create, ...input) {
   const { step, activation } = create(numberText, numberFromJsonToken, ...input);

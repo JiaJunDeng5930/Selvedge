@@ -225,3 +225,22 @@ Fixpoint render_json (value:json) : string :=
  | JNumber s=>s | JString s=>quote s
  | JArray values=>"["++String.concat "," (List.rev_append(fold_left(fun reversed value=>render_json value::reversed)values[])[])++"]"
  | JObject fields=>"{"++String.concat "," (List.rev_append(fold_left(fun reversed kv=>(quote(fst kv)++":"++render_json(snd kv))::reversed)fields[])[])++"}" end.
+
+Definition quoted_size value := 2 + String.length (escape_string value).
+Definition joined_size {A} (width : A -> nat) (values : list A) :=
+ match values with
+ | [] => 0
+ | first :: rest => fold_left (fun count value => S (count + width value)) rest (width first)
+ end.
+
+Definition reuse_array_size (_ : list json) (measure : unit -> nat) := measure tt.
+
+Fixpoint json_size (value : json) : nat :=
+ match value with
+ | JNull | JBool true => 4
+ | JBool false => 5
+ | JNumber source => String.length source
+ | JString source => quoted_size source
+ | JArray values => reuse_array_size values (fun _ => 2 + joined_size json_size values)
+ | JObject fields => 2 + joined_size (fun '(key, value) => S (quoted_size key + json_size value)) fields
+ end.

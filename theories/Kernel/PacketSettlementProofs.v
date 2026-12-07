@@ -1,6 +1,6 @@
 From Stdlib Require Import String List Bool NArith PeanoNat Lia.
 From Selvedge.Programming Require DecisionComposition.
-From Selvedge.Foundation Require Import Json TextJson.
+From Selvedge.Foundation Require Import Json TextJson TextJsonSizeProofs.
 From Selvedge.Kernel Require Import Numbers Domain Codec State Tasks Inputs InputDecoder
  Scheduler SideContext Dispatch Limits Observation Notifications Delivery Packet.
 From Selvedge.Kernel Require Import TicketedRequest.
@@ -28,7 +28,7 @@ Theorem an_archived_result_is_committed_by_the_exported_packet :
 Proof.
  intros raw before accepted Decoded Resolved InputBudget OutputBudget.
  unfold Packet.packet, Packet.select, Delivery.fits_json.
- rewrite InputBudget; cbv beta zeta; rewrite Decoded.
+ rewrite json_size_counts_rendered_bytes, InputBudget; cbv beta zeta; rewrite Decoded.
  cbn [Packet.select_change Packet.core_input Packet.manual_fork_input CreationCommit.input Packet.deferred_candidate BoardCommit.input
   ConnectionCommit.input TitleCommit.input Packet.native_fork_input
   NativeForkCommit.resolve Packet.terminal_settlement_input TerminalSettlement.source].

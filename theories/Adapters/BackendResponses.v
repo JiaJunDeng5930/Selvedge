@@ -8,9 +8,13 @@ Open Scope N_scope.
 
 Inductive provider_output := ToolCall (invocation : CallWire.admitted CallWire.callback_argument_nesting)
   | ContextItem (members : list (string * json)) (markdown_fences : OutputObservations.fences).
-Definition encode_output index value := match value with
+Definition encode_output scope index value := match value with
   | ToolCall invocation => ModelWire.encode (ModelWire.call invocation)
-  | ContextItem members markdown_fences => OutputObservations.provider_observation index members markdown_fences end.
+  | ContextItem members markdown_fences => match scope with
+    | Some consumer => ModelWire.encode (ModelWire.context index [
+        ("type",JString "provider_receipt");("scope",consumer);("item",JObject members);
+        ("markdown_fences",OutputObservations.encode_fences markdown_fences)])
+    | None => OutputObservations.provider_observation index members markdown_fences end end.
 Definition message_part part := is_object part &&
   ((String.eqb (str part "type") "output_text" && is_text (get part "text")) ||
    (String.eqb (str part "type") "refusal" && is_text (get part "refusal"))).
@@ -30,14 +34,14 @@ Definition parse_output (profile item : json) (observations : OutputObservations
   else if existsb (String.eqb (str item "type")) ["reasoning";"compaction"] then
     Accepted (ContextItem (object_fields item) [])
   else reject ("Unsupported provider output type: " ++ display_field item "type").
-Fixpoint output_items profile values coordinates index : outcome (list json) :=
+Fixpoint output_items profile scope values coordinates index : outcome (list json) :=
   match values with
   | [] => Accepted []
   | (value,markdown_fences) :: rest =>
     let coordinate := match coordinates with [] => index | first :: _ => nat_value first end in
     bind (parse_output profile value markdown_fences) (fun parsed =>
-      bind (output_items profile rest (tl coordinates) (index + 1))
-        (fun tail => Accepted (encode_output coordinate parsed :: tail)))
+      bind (output_items profile scope rest (tl coordinates) (index + 1))
+        (fun tail => Accepted (encode_output scope coordinate parsed :: tail)))
   end.
 Definition output source :=
   match array_field "output" source,
@@ -45,7 +49,8 @@ Definition output source :=
       (get source "markdown_observations") with
   (* Provider output and its host observations share the same map order. *)
   | Some values,Some observations => render_outcome JArray
-      (output_items (get source "profile") (combine values observations) (items (get source "output_indices")) 0)
+      (output_items (get source "profile") (field "receipt_scope" source)
+        (combine values observations) (items (get source "output_indices")) 0)
   | _,_ => err "Completed response requires output and Markdown fence observations" end.
 
 Record completed_item := CompletedItem { completed_index : N; completed_value : json }.
