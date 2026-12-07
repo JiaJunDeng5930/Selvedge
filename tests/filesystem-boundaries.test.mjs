@@ -146,8 +146,12 @@ test('a PNG with damaged image data is rejected at upload', async t => {
   const response = await fetch(`${fixture.running.address}/api/board/attachments?name=damaged.png`, {
     method: 'POST', headers: fixture.headers, body: damaged,
   });
-  assert.equal(response.status, 400);
-  assert.match(await response.text(), /PNG 图片已损坏/);
+  assert.equal(response.status, 422);
+  const { ok, error } = await response.json();
+  assert.equal(ok, false);
+  assert.equal(error.code, 'invalid_png');
+  assert.match(error.message, /PNG 图片已损坏/);
+  assert.deepEqual(await matchingFiles(fixture.state, damaged), []);
 });
 
 test('provider context respects a Git-file boundary and retains accepted guidance when a source becomes a symlink', async t => {
