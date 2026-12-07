@@ -98,11 +98,12 @@ Definition index_entry calls (item : entry) :=
    | None => calls end
  end.
 
-Fixpoint indexed (index : nat) (messages : list json) : list entry :=
+Fixpoint indexed_acc (index : nat) (messages : list json) (reversed : list entry) : list entry :=
  match messages with
- | [] => []
- | message :: rest => (index,message) :: indexed (S index) rest
+ | [] => List.rev_append reversed []
+ | message :: rest => indexed_acc (S index) rest ((index,message) :: reversed)
  end.
+Definition indexed index messages := indexed_acc index messages [].
 
 Definition result_for kind before := match kind with
  | ProviderResult => provider_result before

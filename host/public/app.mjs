@@ -687,11 +687,11 @@ function present(mode) {
   const layoutChanged = pageChanged || regions?.focus_scope || regions?.layout_changed;
   if (pageChanged || regions?.layout_changed && !regions.layers_changed) schedulePhysicalRefresh();
   if (pageChanged || regions?.layers_changed || regions?.remove?.length) retireDetachedCodeViews();
-  if (pageChanged || regions?.layers_changed) {
-    layoutReading(true);
-    showWorkflowTimes(surface);
-  }
-  if (layoutChanged) observeReadingGeometry();
+  // A history response can replace its loading region without changing pages.
+  if (!streamed) layoutReading(true);
+  if (pageChanged || regions?.layers_changed) showWorkflowTimes(surface);
+  if (layoutChanged || (!streamed && [...renderer.readingRoots].some(node => !observedReadingGeometry.has(node))))
+    observeReadingGeometry();
   if (!renderer.document.measurement_pending) {
     publication = publicationEvent('document', { receipt_generation: generation });
     if (!streamed) {
@@ -1535,8 +1535,8 @@ function waitingForReadingPassage(reader) {
 function layoutReading(initialOnly = false) {
   const modal = activeModal();
   const ready = [];
-  for (const node of surface.querySelectorAll('[data-reading-root="true"]')) {
-    if (modal && !modal.contains(node)) continue;
+  for (const node of renderer.readingRoots) {
+    if (!node.isConnected || modal && !modal.contains(node)) continue;
     const locating = pendingHistoryLocation && historyReaderOwns(node, pendingHistoryLocation);
     const generation = node.dataset.readerGeneration;
     const completing = node.hasAttribute('data-reading-initial');

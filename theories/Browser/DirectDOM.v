@@ -19,10 +19,11 @@ Arguments markdown_node {native}.
 Arguments mount_nodes {native}.
 
 Fixpoint materialize {native} (operations : algebra native) (path : string) (node : DOM.node) : native :=
-  let children_at (key : string) := fix visit (children : list DOM.node) (index : nat) :=
+  let children_at (key : string) := fix visit (children : list DOM.node) (index : nat) (reversed : list native) :=
     match children with
-    | [] => []
-    | child :: rest => materialize operations (key ++ "/" ++ show_nat index) child :: visit rest (S index)
+    | [] => List.rev_append reversed []
+    | child :: rest => visit rest (S index)
+        (materialize operations (key ++ "/" ++ show_nat index) child :: reversed)
     end in
   match node with
   | DOM.Text value => text_node operations value
@@ -30,10 +31,10 @@ Fixpoint materialize {native} (operations : algebra native) (path : string) (nod
     let identity := if String.eqb key "" then path else key in
     element_node operations identity
       (DOM.element_description key tag attributes styles events metadata)
-      (children_at identity children 0)
+      (children_at identity children 0 [])
   | DOM.Markdown key value complete metadata =>
     markdown_node operations (DOM.markdown_description key value complete metadata)
-  | DOM.Mount target children => mount_nodes operations target (children_at target children 0)
+  | DOM.Mount target children => mount_nodes operations target (children_at target children 0 [])
   end.
 
 Definition materialize_roots {native : Type}
@@ -43,6 +44,11 @@ Definition materialize_roots {native : Type}
   let operations := Algebra native text element markdown mount in
   match roots with
   | [root] => [materialize operations "@root" root]
-  | _ => map (fun '(index, root) => materialize operations ("@root/" ++ show_nat index) root)
-      (combine (seq 0 (List.length roots)) roots)
+  | _ =>
+    let fix visit remaining index reversed :=
+      match remaining with
+      | [] => List.rev_append reversed []
+      | root :: rest => visit rest (S index)
+          (materialize operations ("@root/" ++ show_nat index) root :: reversed)
+      end in visit roots 0 []
   end.

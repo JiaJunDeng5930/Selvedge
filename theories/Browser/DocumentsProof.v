@@ -111,41 +111,86 @@ Proof. intros;unfold scoped_retention;destruct(String.eqb namespace(retention_na
 Definition live_retained stamp:=same_ending(document_ending stamp)Interrupted&&negb(document_archived stamp).
 Definition live_count stamps:=List.length(filter live_retained stamps).
 Definition archived_bytes stamps:=fold_right(fun stamp total=>if document_archived stamp then Nat.add(Utf8.byte_length(document_source stamp))total else total)0%nat stamps.
+Local Opaque Bounds.retained_source_bytes.
+
+Local Lemma counted_reversal {A} (predicate : A -> bool) values :
+ List.length (filter predicate (List.rev_append values [])) =
+ List.length (filter predicate values).
+Proof. now rewrite rev_append_rev, app_nil_r, filter_rev, length_rev. Qed.
+
+Local Lemma archived_stamp_is_not_live stamp : live_retained (archive_stamp stamp) = false.
+Proof. unfold live_retained, archive_stamp, update_stamp. cbn. apply andb_false_r. Qed.
+
+Local Lemma interrupted_session_scan : forall stamps counts total kept,
+ (total <= Bounds.retained_per_session)%nat ->
+ (total + live_count (bound_interrupted_acc stamps counts total kept) <=
+  Bounds.retained_per_session + live_count kept)%nat.
+Proof.
+ induction stamps as [|stamp rest IH]; intros counts total kept Within; [cbn [bound_interrupted_acc]; lia|].
+ cbn [bound_interrupted_acc]. fold (live_retained stamp).
+ destruct (live_retained stamp) eqn:Live.
+ - destruct (Nat.ltb total Bounds.retained_per_session &&
+     Nat.ltb (count_for (document_viewer stamp) counts) Bounds.retained_per_task) eqn:Admit.
+   + apply andb_true_iff in Admit as [Room _]. apply Nat.ltb_lt in Room.
+     specialize (IH (increment_count (document_viewer stamp) counts) (S total) (stamp::kept) ltac:(lia)).
+     assert (Added : live_count (stamp::kept) = S (live_count kept)).
+     { unfold live_count. cbn [filter List.length]. now rewrite Live. }
+     rewrite Added in IH. lia.
+   + specialize (IH counts total (archive_stamp stamp::kept) Within).
+     unfold live_count in IH. cbn [filter List.length] in IH. now rewrite archived_stamp_is_not_live in IH.
+ - specialize (IH counts total (stamp::kept) Within).
+   unfold live_count in IH. cbn [filter List.length] in IH. now rewrite Live in IH.
+Qed.
 
 Theorem interrupted_session_bound : forall stamps counts total,
  (total<=Bounds.retained_per_session)%nat ->
  (total+live_count(bound_interrupted stamps counts total)<=Bounds.retained_per_session)%nat.
 Proof.
- induction stamps as [|stamp rest IH];intros counts total Within;[change (total+0<=Bounds.retained_per_session)%nat;rewrite Nat.add_0_r;exact Within|].
- cbn [bound_interrupted]. fold(live_retained stamp).
- destruct(live_retained stamp)eqn:Live.
- - destruct(Nat.ltb total Bounds.retained_per_session&&Nat.ltb(count_for(document_viewer stamp)counts)Bounds.retained_per_task)eqn:Admit.
-   + apply andb_true_iff in Admit as [Room _]. apply Nat.ltb_lt in Room.
-     specialize(IH(increment_count(document_viewer stamp)counts)(S total)ltac:(lia)).
-     unfold live_count in *. simpl. rewrite Live. simpl. lia.
-   + specialize(IH counts total Within). unfold live_count in *;simpl.
-     unfold live_retained,archive_stamp,update_stamp;simpl. rewrite andb_false_r. exact IH.
- - specialize(IH counts total Within). unfold live_count in *;simpl. rewrite Live. exact IH.
+ intros stamps counts total Within. unfold bound_interrupted, live_count.
+ rewrite counted_reversal. pose proof (interrupted_session_scan stamps counts total [] Within) as Bound.
+ change (live_count []) with 0%nat in Bound. now rewrite Nat.add_0_r in Bound.
+Qed.
+
+Local Lemma archived_bytes_rev_append : forall values tail,
+ archived_bytes (List.rev_append values tail) = (archived_bytes values + archived_bytes tail)%nat.
+Proof.
+ induction values as [|stamp values IH]; intros tail; [reflexivity|].
+ cbn [List.rev_append]. rewrite IH. unfold archived_bytes; cbn [fold_right].
+ destruct (document_archived stamp); lia.
+Qed.
+
+Local Lemma archived_source_byte_scan : forall stamps bytes kept discarded,
+ (bytes <= Bounds.retained_source_bytes)%nat ->
+ (bytes + archived_bytes (fst (trim_archives_acc stamps bytes kept discarded)) <=
+  Bounds.retained_source_bytes + archived_bytes kept)%nat.
+Proof.
+ induction stamps as [|stamp rest IH]; intros bytes kept discarded Within; [cbn [trim_archives_acc fst]; lia|].
+ cbn [trim_archives_acc]. destruct (document_archived stamp) eqn:Archived.
+ - destruct (Nat.leb (bytes + Utf8.byte_length (document_source stamp)) Bounds.retained_source_bytes) eqn:Room.
+   + apply Nat.leb_le in Room.
+     specialize (IH _ (stamp::kept) discarded Room).
+     assert (Added : archived_bytes (stamp::kept) =
+       (Utf8.byte_length (document_source stamp) + archived_bytes kept)%nat).
+     { unfold archived_bytes. cbn [fold_right]. now rewrite Archived. }
+     rewrite Added in IH. lia.
+   + apply IH. exact Within.
+ - specialize (IH bytes (stamp::kept) discarded Within).
+   assert (Same : archived_bytes (stamp::kept) = archived_bytes kept).
+   { unfold archived_bytes. cbn [fold_right]. now rewrite Archived. }
+   rewrite Same in IH. exact IH.
 Qed.
 
 Theorem archived_source_byte_bound : forall stamps bytes kept discarded,
  trim_archives stamps bytes=(kept,discarded) -> (bytes<=Bounds.retained_source_bytes)%nat ->
  (bytes+archived_bytes kept<=Bounds.retained_source_bytes)%nat.
 Proof.
- induction stamps as [|stamp rest IH];intros bytes kept discarded Trim Within.
- - simpl in Trim;inversion Trim;subst;simpl;lia.
- - cbn [trim_archives]in Trim.
-   destruct(document_archived stamp)eqn:Archived.
-   + destruct(Nat.leb(bytes+Utf8.byte_length(document_source stamp))Bounds.retained_source_bytes)eqn:Room.
-     * apply Nat.leb_le in Room.
-       destruct(trim_archives rest(bytes+Utf8.byte_length(document_source stamp)))as [tail removed]eqn:Tail.
-       inversion Trim;subst. specialize(IH _ _ _ Tail Room).
-       unfold archived_bytes in *;simpl;rewrite Archived;lia.
-     * destruct(trim_archives rest bytes)as [tail removed]eqn:Tail.
-       inversion Trim;subst. exact(IH _ _ _ Tail Within).
-   + destruct(trim_archives rest bytes)as [tail removed]eqn:Tail.
-     inversion Trim;subst. specialize(IH _ _ _ Tail Within).
-     unfold archived_bytes in *;simpl;rewrite Archived;exact IH.
+ intros stamps bytes kept discarded Trim Within. unfold trim_archives in Trim.
+ destruct (trim_archives_acc stamps bytes [] []) as [reversed removed] eqn:Scanned.
+ inversion Trim; subst kept discarded. rewrite archived_bytes_rev_append.
+ pose proof (archived_source_byte_scan stamps bytes [] [] Within) as Bound.
+ rewrite Scanned in Bound. cbn [fst] in Bound.
+ change (archived_bytes []) with 0%nat in Bound |- *.
+ now rewrite Nat.add_0_r in Bound |- *.
 Qed.
 
 Lemma removing_rejected_member_shortens : forall(A:Type)(predicate:A->bool)value values,
@@ -200,30 +245,56 @@ Proof.
  apply N.eqb_neq in Same. apply count_for_filter_other;exact Same.
 Qed.
 Definition task_live_count task stamps:=List.length(filter(fun stamp=>live_retained stamp&&N.eqb task(document_viewer stamp))stamps).
+Local Lemma interrupted_task_scan : forall stamps task counts total kept,
+ (count_for task counts <= Bounds.retained_per_task)%nat ->
+ (count_for task counts + task_live_count task (bound_interrupted_acc stamps counts total kept) <=
+  Bounds.retained_per_task + task_live_count task kept)%nat.
+Proof.
+ induction stamps as [|stamp rest IH]; intros task counts total kept Within; [cbn [bound_interrupted_acc]; lia|].
+ cbn [bound_interrupted_acc]. fold (live_retained stamp).
+ destruct (live_retained stamp) eqn:Live.
+ - destruct (Nat.ltb total Bounds.retained_per_session &&
+     Nat.ltb (count_for (document_viewer stamp) counts) Bounds.retained_per_task) eqn:Admit.
+   + apply andb_true_iff in Admit as [_ Room]. apply Nat.ltb_lt in Room.
+     assert (NextRoom : (count_for task (increment_count (document_viewer stamp) counts) <=
+       Bounds.retained_per_task)%nat).
+     { rewrite count_for_increment. destruct (N.eqb task (document_viewer stamp)) eqn:Same;
+         [apply N.eqb_eq in Same; subst task; lia|exact Within]. }
+     specialize (IH task (increment_count (document_viewer stamp) counts) (S total) (stamp::kept) NextRoom).
+     assert (Added : task_live_count task (stamp::kept) =
+       if N.eqb task (document_viewer stamp) then S (task_live_count task kept) else task_live_count task kept).
+     { unfold task_live_count. cbn [filter List.length]. rewrite Live.
+       destruct (N.eqb task (document_viewer stamp)); reflexivity. }
+     rewrite count_for_increment, Added in IH.
+     destruct (N.eqb task (document_viewer stamp)); lia.
+   + specialize (IH task counts total (archive_stamp stamp::kept) Within).
+     unfold task_live_count in IH. cbn [filter List.length] in IH. now rewrite archived_stamp_is_not_live in IH.
+ - specialize (IH task counts total (stamp::kept) Within).
+   unfold task_live_count in IH. cbn [filter List.length] in IH. now rewrite Live in IH.
+Qed.
+
 Theorem interrupted_task_bound : forall stamps task counts total,
  (count_for task counts<=Bounds.retained_per_task)%nat ->
  (count_for task counts+task_live_count task(bound_interrupted stamps counts total)<=Bounds.retained_per_task)%nat.
 Proof.
- induction stamps as [|stamp rest IH];intros task counts total Within.
- - change (count_for task counts+0<=Bounds.retained_per_task)%nat;rewrite Nat.add_0_r;exact Within.
- - cbn [bound_interrupted];fold(live_retained stamp).
-   destruct(live_retained stamp)eqn:Live.
-   + destruct(Nat.ltb total Bounds.retained_per_session&&Nat.ltb(count_for(document_viewer stamp)counts)Bounds.retained_per_task)eqn:Admit.
-     * apply andb_true_iff in Admit as [_ Room];apply Nat.ltb_lt in Room.
-       destruct(N.eqb task(document_viewer stamp))eqn:Same.
-       -- assert((count_for task(increment_count(document_viewer stamp)counts)<=Bounds.retained_per_task)%nat)as NextRoom.
-          {rewrite count_for_increment,Same. apply N.eqb_eq in Same;subst task;lia. }
-          specialize(IH task(increment_count(document_viewer stamp)counts)(S total)NextRoom).
-          rewrite count_for_increment,Same in IH.
-          unfold task_live_count in *;cbn;rewrite Live,Same;cbn;lia.
-       -- assert((count_for task(increment_count(document_viewer stamp)counts)<=Bounds.retained_per_task)%nat)as NextRoom.
-          {rewrite count_for_increment,Same;exact Within. }
-          specialize(IH task(increment_count(document_viewer stamp)counts)(S total)NextRoom).
-          rewrite count_for_increment,Same in IH.
-          unfold task_live_count in *;cbn;rewrite Live,Same;cbn;exact IH.
-     * specialize(IH task counts total Within). unfold task_live_count in *;cbn.
-       unfold live_retained,archive_stamp,update_stamp;cbn;rewrite andb_false_r;exact IH.
-   + specialize(IH task counts total Within). unfold task_live_count in *;cbn;rewrite Live;cbn;exact IH.
+ intros stamps task counts total Within. unfold bound_interrupted, task_live_count.
+ rewrite counted_reversal. pose proof (interrupted_task_scan stamps task counts total [] Within) as Bound.
+ change (task_live_count task []) with 0%nat in Bound. now rewrite Nat.add_0_r in Bound.
+Qed.
+
+Local Lemma trim_scan_preserves_unarchived_predicate : forall predicate stamps bytes kept discarded,
+ (forall stamp, document_archived stamp = true -> predicate stamp = false) ->
+ List.length (filter predicate (fst (trim_archives_acc stamps bytes kept discarded))) =
+ (List.length (filter predicate kept) + List.length (filter predicate stamps))%nat.
+Proof.
+ intros predicate stamps. induction stamps as [|stamp rest IH]; intros bytes kept discarded Inactive.
+ - cbn [trim_archives_acc fst filter List.length]. now rewrite Nat.add_0_r.
+ - cbn [trim_archives_acc filter List.length]. destruct (document_archived stamp) eqn:Archived.
+   + pose proof (Inactive stamp Archived) as Live. rewrite Live.
+     destruct (Nat.leb (bytes + Utf8.byte_length (document_source stamp)) Bounds.retained_source_bytes).
+     * rewrite IH by exact Inactive. cbn [filter List.length]. now rewrite Live.
+     * apply IH. exact Inactive.
+   + rewrite IH by exact Inactive. cbn [filter List.length]. destruct (predicate stamp); cbn; lia.
 Qed.
 
 Lemma trim_archives_preserves_unarchived_predicate : forall predicate stamps bytes kept discarded,
@@ -231,19 +302,11 @@ Lemma trim_archives_preserves_unarchived_predicate : forall predicate stamps byt
  trim_archives stamps bytes=(kept,discarded) ->
  List.length(filter predicate kept)=List.length(filter predicate stamps).
 Proof.
- intros predicate stamps;induction stamps as [|stamp rest IH];intros bytes kept discarded Inactive Trim.
- - inversion Trim;reflexivity.
- - cbn [trim_archives]in Trim.
-   destruct(document_archived stamp)eqn:Archived.
-   + pose proof(Inactive stamp Archived)as Live.
-     destruct(Nat.leb(bytes+Utf8.byte_length(document_source stamp))Bounds.retained_source_bytes).
-     * destruct(trim_archives rest(bytes+Utf8.byte_length(document_source stamp)))as [tail removed]eqn:Tail.
-       inversion Trim;subst. specialize(IH _ _ _ Inactive Tail). cbn;rewrite Live;exact IH.
-     * destruct(trim_archives rest bytes)as [tail removed]eqn:Tail.
-       inversion Trim;subst. specialize(IH _ _ _ Inactive Tail). cbn;rewrite Live;exact IH.
-   + destruct(trim_archives rest bytes)as [tail removed]eqn:Tail.
-     inversion Trim;subst. specialize(IH _ _ _ Inactive Tail). cbn.
-     destruct(predicate stamp);cbn;congruence.
+ intros predicate stamps bytes kept discarded Inactive Trim. unfold trim_archives in Trim.
+ destruct (trim_archives_acc stamps bytes [] []) as [reversed removed] eqn:Scanned.
+ inversion Trim; subst kept discarded. rewrite counted_reversal.
+ pose proof (trim_scan_preserves_unarchived_predicate predicate stamps bytes [] [] Inactive) as Count.
+ now rewrite Scanned in Count.
 Qed.
 Theorem trim_archives_preserves_live_count : forall stamps bytes kept discarded,
  trim_archives stamps bytes=(kept,discarded) -> live_count kept=live_count stamps.

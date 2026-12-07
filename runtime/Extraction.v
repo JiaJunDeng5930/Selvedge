@@ -56,6 +56,21 @@ Extract Constant String.compare => "(fun a b -> let order = Stdlib.String.compar
 (* Native tail traversal avoids a frame per cell; every increment remains an
    arbitrary-precision natural rather than a machine-integer accumulator. *)
 Extract Constant List.length => "(fun xs -> Stdlib.List.fold_left (fun count _ -> Big_int_Z.succ_big_int count) Big_int_Z.zero_big_int xs)".
+(* The extracted inductive reverse appends at every step. The native version
+   accumulates the reversed list in one tail traversal. *)
+Extract Constant List.rev => "Stdlib.List.rev".
+(* A right fold retains one JavaScript frame per cell in both the extracted
+   and native definitions. Traverse the reversed input with a tail fold. *)
+Extract Constant List.fold_right =>
+ "(fun combine initial values -> Stdlib.List.fold_left (fun result value -> combine value result) initial (Stdlib.List.rev values))".
+Extract Constant List.partition => "Stdlib.List.partition".
+Extract Constant List.filter => "Stdlib.List.filter".
+Extract Constant List.app =>
+ "(fun left right -> Stdlib.List.rev_append (Stdlib.List.rev left) right)".
+Extract Constant List.map =>
+ "(fun transform values -> Stdlib.List.rev (Stdlib.List.rev_map transform values))".
+Extract Constant List.flat_map =>
+ "(fun expand values -> Stdlib.List.rev (Stdlib.List.fold_left (fun reversed value -> Stdlib.List.rev_append (expand value) reversed) [] values))".
 (** Peano elimination overflowed the JS stack on ordinary surrogate escapes.
     These standard arbitrary-precision representations preserve natural and
     signed integer values; no machine-integer bounds are assumed. *)

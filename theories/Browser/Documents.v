@@ -128,7 +128,8 @@ Definition remember_documents namespace docs s :=
      (retention_next_epoch s,document_index previous,[]) in
    let '(remembered,untouched) := fold_left take_remembered recent ([],index) in
    Retention namespace epoch
-     (rev remembered ++ filter (fun stamp=>DocumentMap.mem (document_identity stamp) untouched) previous)
+     (List.rev_append remembered
+       (filter (fun stamp=>DocumentMap.mem (document_identity stamp) untouched) previous))
      (discarded_outputs s)
  end.
 Definition pending_stamp world stamp:=
@@ -157,13 +158,15 @@ Definition increment_count task counts:=
 Definition archive_stamp stamp:=update_stamp(document_source stamp)(document_ending stamp)true false
  (document_observed_prefix stamp)(document_observations stamp)stamp.
 
-Fixpoint bound_interrupted stamps counts total:=match stamps with
- |[]=>[]|stamp::rest=>
+Fixpoint bound_interrupted_acc stamps counts total kept:=match stamps with
+ |[]=>kept|stamp::rest=>
   if same_ending(document_ending stamp)Types.Interrupted&&negb(document_archived stamp)then
    if Nat.ltb total Bounds.retained_per_session&&Nat.ltb(count_for(document_viewer stamp)counts)Bounds.retained_per_task
-   then stamp::bound_interrupted rest(increment_count(document_viewer stamp)counts)(S total)
-   else archive_stamp stamp::bound_interrupted rest counts total
-  else stamp::bound_interrupted rest counts total end.
+   then bound_interrupted_acc rest (increment_count (document_viewer stamp) counts) (S total) (stamp::kept)
+   else bound_interrupted_acc rest counts total (archive_stamp stamp::kept)
+  else bound_interrupted_acc rest counts total (stamp::kept) end.
+Definition bound_interrupted stamps counts total :=
+ List.rev_append (bound_interrupted_acc stamps counts total []) [].
 
 Definition newer_stamp left right:=
  N.ltb(operation(document_origin right))(operation(document_origin left))||
@@ -178,14 +181,18 @@ Definition retention_order stamps:=
  let '(retained,current):=partition(fun stamp=>same_ending(document_ending stamp)Types.Interrupted)stamps in
  current++newest retained.
 
-Fixpoint trim_archives stamps (bytes:nat): list document_lifetime*list N:=match stamps with
- |[] => ([],[])|stamp::rest=>
+Fixpoint trim_archives_acc stamps (bytes:nat) (kept:list document_lifetime) (discarded:list N) :=
+ match stamps with
+ |[] => (kept,discarded)|stamp::rest=>
   if document_archived stamp then
    let size:=Utf8.byte_length(document_source stamp)in
    if Nat.leb(Nat.add bytes size)Bounds.retained_source_bytes then
-    let '(kept,discarded):=trim_archives rest(Nat.add bytes size)in(stamp::kept,discarded)
-   else let '(kept,discarded):=trim_archives rest bytes in(kept,document_viewer stamp::discarded)
-  else let '(kept,discarded):=trim_archives rest bytes in(stamp::kept,discarded)end.
+    trim_archives_acc rest (Nat.add bytes size) (stamp::kept) discarded
+   else trim_archives_acc rest bytes kept (document_viewer stamp::discarded)
+  else trim_archives_acc rest bytes (stamp::kept) discarded end.
+Definition trim_archives stamps bytes :=
+ let '(kept,discarded) := trim_archives_acc stamps bytes [] [] in
+ (List.rev_append kept [],List.rev_append discarded []).
 
 Definition add_discarded task counts:=
  let previous:=match find(fun entry=>N.eqb task(fst entry))counts with Some entry=>snd entry|None=>0 end in

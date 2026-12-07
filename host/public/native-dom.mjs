@@ -104,6 +104,7 @@ export class Presentation {
     this.updatedTargets = new Map();
     this.markdownRecords = new Set();
     this.pendingMarkdown = new Set();
+    this.readingRoots = new Set();
     this.prefixFields = new Set();
     this.prefixActions = new Set();
     this.styleTexts = new Map();
@@ -321,6 +322,8 @@ export class Presentation {
       this.prefixActions.delete(record);
       if (!next.has('aria-disabled')) node.removeAttribute('aria-disabled');
     }
+    if (next.has('data-reading-root')) this.readingRoots.add(node);
+    else if (record.attributes.has('data-reading-root')) this.readingRoots.delete(node);
     record.attributes = next;
     if (next.has('value') && 'value' in node && !this.isolated && this.callbacks.fieldSession) {
       const identity = stringifyJson({ key: record.key, owner: record.metadata.field_session?.owner });
@@ -496,6 +499,7 @@ export class Presentation {
     record.markdown?.dispose(); record.fences?.dispose();
     this.markdownRecords.delete(record);
     this.pendingMarkdown.delete(record);
+    this.readingRoots.delete(record.node);
     this.prefixFields.delete(record.node);
     this.prefixActions.delete(record);
     if (this.records.get(record.key) === record) this.records.delete(record.key);
@@ -917,6 +921,7 @@ export class Presentation {
     for (const record of this.records.values()) { record.markdown?.dispose(); record.fences?.dispose(); }
     reconcile(this.root, []); this.records.clear(); this.targets.clear(); this.modal = null;
     this.markdownRecords.clear(); this.pendingMarkdown.clear(); this.prefixFields.clear(); this.prefixActions.clear();
+    this.readingRoots.clear();
     this.mounts.clear(); this.mountRoots.clear(); this.pendingTargets.clear();
     this.document = null; this.focusScope = []; this.pendingFocus = null;
     this.targetUpdates.clear(); this.updatedTargets.clear();

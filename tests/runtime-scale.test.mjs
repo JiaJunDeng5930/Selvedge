@@ -357,18 +357,24 @@ test('opening and continuing a long committed conversation stays within the read
     return { task, elapsed, search };
   }
 
-  const small = await openHistory(64);
-  const large = await openHistory(2048);
+  const smallSize = 64;
+  const largeSize = 8192;
+  const small = await openHistory(smallSize);
+  const large = await openHistory(largeSize);
   assert.ok(large.elapsed < 3500,
-    `Opening history took ${small.elapsed.toFixed(0)} ms for 64 messages and ${large.elapsed.toFixed(0)} ms for 2048 messages`);
+    `Opening history took ${small.elapsed.toFixed(0)} ms for ${smallSize} messages and ${large.elapsed.toFixed(0)} ms for ${largeSize} messages`);
   assert.ok(large.search < small.search + 15,
     `P90 first-page search latency went from ${small.search.toFixed(1)} ms to ${large.search.toFixed(1)} ms`);
 
   const next = fixture.requests.length;
-  await command({ op: 'send', task_id: large.task, message: 'Continue the stored report.' });
+  const followUp = 'Continue the stored report.';
+  await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).fill(followUp);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
   const deadline = Date.now() + 10000;
   while (!fixture.requests[next] && Date.now() < deadline) await delay(10);
   assert.ok(fixture.requests[next], 'The follow-up reaches the provider');
+  assert.ok(fixture.requests[next].input.input.some(item => item.role === 'user' &&
+    JSON.stringify(item.content).includes(followUp)), 'The provider receives the follow-up entered in the conversation');
   const preview = 'Here is the next part of the report.';
   await page.evaluate(text => {
     globalThis.followUpPainted = null;
@@ -387,7 +393,7 @@ test('opening and continuing a long committed conversation stays within the read
   fixture.emit(next, `${preview}\n\n`);
   const displayed = await page.waitForFunction(() => globalThis.followUpPainted, null, { timeout: 3500 });
   const elapsed = await displayed.jsonValue() - started;
-  assert.ok(elapsed < 2200, `The first visible follow-up fragment took ${elapsed.toFixed(0)} ms`);
+  assert.ok(elapsed < 1500, `The first visible follow-up fragment took ${elapsed.toFixed(0)} ms`);
   await reading.getByText(preview, { exact: true }).waitFor();
   fixture.finish(next);
   await taskIdle(running.service, large.task, 60000);

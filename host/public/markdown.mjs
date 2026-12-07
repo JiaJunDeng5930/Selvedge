@@ -57,7 +57,15 @@ export class PacedText {
     this.target += text;
     this.schedule();
   }
-  finish() { this.done = true; this.schedule(); }
+  finish({ immediately = false } = {}) {
+    this.done = true;
+    if (!immediately) {
+      this.schedule();
+      return;
+    }
+    if (this.scheduled !== null) this.cancel(this.scheduled);
+    this.tick(performance.now());
+  }
   isCaughtUp(length = this.target.length) {
     return this.visible >= length && (!this.stopped || this.finished === true);
   }
@@ -487,7 +495,10 @@ export class Markdown {
   }
   finish() {
     if (!this.parserEnded) this.root.dataset.markdownParsing = '';
-    this.buffer.finish();
+    // A short committed passage can join the document with its finished DOM.
+    // Parsing it after insertion would invalidate styles in the mounted reader.
+    const immediately = !this.root.isConnected && this.buffer.target.length <= 384;
+    this.buffer.finish({ immediately });
   }
   isCaughtUp() { return !this.disposed && this.buffer.isCaughtUp() && this.decorations.size === 0; }
   async whenCaughtUp(length = this.buffer.target.length) {
