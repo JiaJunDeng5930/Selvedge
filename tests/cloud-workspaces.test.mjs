@@ -7,11 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { chmod, mkdir, readFile, readdir, realpath, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { imagesFixture } from './fixtures/images.mjs';
+import { imageBase64 as image, imagesFixture } from './fixtures/images.mjs';
 import { asyncToolResult, home, shellQuote, taskIdle } from './support.mjs';
 
 const execute = promisify(execFile);
-const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1cAAAAASUVORK5CYII=';
 const done = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] }];
 function assertEnvironmentNotice(page, request) {
   const notices = page.messages.filter(message => message.role === 'task_context'
