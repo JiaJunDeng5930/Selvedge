@@ -1039,25 +1039,34 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
     padding-inline: 0 !important;
   }
   [data-semantic-key="project-directory-input"] {
-    grid-template-columns: max-content max-content minmax(0, 1fr);
-    grid-auto-flow: row;
+    align-items: center !important;
     padding-inline: 0 !important;
     margin-block-start: .2rem !important;
     column-gap: min(.25rem, 6px) !important;
     & > div:has(> input[data-semantic-key="directory"]) {
       display: contents !important;
       & > span { grid-area: 1 / 1 / 2 / -1; }
-      & > input { grid-area: 2 / 1 / 3 / -1; inline-size: 100% !important; min-inline-size: 0 !important; }
+      & > input { grid-area: 2 / 1; align-self: center !important; inline-size: 100% !important; min-inline-size: 0 !important; }
     }
-    & > [data-semantic-key="browse"] { grid-area: 3 / 1; align-self: center !important; padding-inline: .25em !important; }
-    & > [data-semantic-key="add"] { grid-area: 3 / 2; }
-    & > [data-semantic-key="clear"] { grid-area: 3 / 3; justify-self: start; }
-    & > [data-semantic-key="unadded-directory"] { grid-area: 4 / 1 / 5 / -1; }
+    & > [data-semantic-key="browse"] { grid-area: 2 / 2; }
+    & > [data-semantic-key="add"] { grid-area: 2 / 3; }
+    & > [data-semantic-key="clear"] { grid-area: 2 / 4; }
+    & > [data-semantic-key="unadded-directory"] { grid-area: 3 / 1 / 4 / -1; }
     & > button {
       min-block-size: 44px !important;
       padding-inline: .25em !important;
       font-size: max(16px, .75rem) !important;
       & > svg { display: none !important; }
+    }
+  }
+  @container project-editor (max-width: 12rem) {
+    [data-semantic-key="project-directory-input"]:has(> [data-semantic-key="add"]) {
+      grid-template-columns: max-content max-content minmax(0, 1fr);
+      & > div:has(> input[data-semantic-key="directory"]) > input { grid-column: 1 / -1; }
+      & > [data-semantic-key="browse"] { grid-area: 3 / 1; }
+      & > [data-semantic-key="add"] { grid-area: 3 / 2; }
+      & > [data-semantic-key="clear"] { grid-area: 3 / 3; justify-self: start; }
+      & > [data-semantic-key="unadded-directory"] { grid-area: 4 / 1 / 5 / -1; }
     }
   }
 }

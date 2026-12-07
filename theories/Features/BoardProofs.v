@@ -509,7 +509,7 @@ Proof.
      (fold_left (fun a p => BoardFacts.update_dependencies true (N.pred (N.pos (fst p))) (snd p) a) tail initial)) = Some id).
  { induction tail as [|[address candidate] rest IH]; intros initial Present; cbn [fold_left fst snd]; [exact Present|].
    apply IH. now apply owner_change_preserves_card. }
- generalize (BoardFacts.CardDependencies (IndexedRegistry.Slots.empty _)
+ generalize (BoardFacts.CardDependencies (BoardFacts.CardIds.empty _) (IndexedRegistry.Slots.empty _)
    (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _)) as initial.
  induction entries as [|[address candidate] rest IH]; intro initial; [contradiction|].
  cbn [In fold_left fst snd] in Stored |- *. destruct Stored as [Selected|Later].

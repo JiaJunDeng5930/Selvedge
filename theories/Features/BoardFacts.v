@@ -1,10 +1,10 @@
 From Selvedge.Features Require WorkflowTypes.
 From Stdlib Require Import String List Bool NArith.
+From Stdlib Require FSets.FMapAVL Structures.OrderedTypeEx.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry ScopedRegistry.
 From Selvedge.Foundation Require DependencyIndex.
 From Selvedge.Kernel Require Import Numbers Domain State.
-From Selvedge.Kernel Require History.
 From Selvedge.Features Require Import Domain BoardParameters.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
@@ -66,11 +66,7 @@ Definition runnable_profile_with (occupied : Selvedge.Features.Domain.owner -> w
  | Selvedge.Features.Domain.ProfileOwner profile=>
    if occupied (Selvedge.Features.Domain.ProfileOwner profile) value then None else Some profile
  | _=>None end else None.
-Definition observe_failure (failed:bool) (event:message) := match event with
- |FailureMessage message=>match History.read_user_interruption message with Some _=>false|None=>true end
- |UserMessage _|AssistantMessage _ _|ModelContext _ _=>false
- |_=>failed end.
-Definition latest_failure (task:task) := fold_left observe_failure (task_history task) false.
+Definition latest_failure (task:task) := history_execution_failed (task_history_observation task).
 Definition initial_link_stage := InProgress.
 Definition stage_after_execution (previous:board_stage) (busy:bool) (failed:unit->bool) :=
  if busy then InProgress else
@@ -87,7 +83,9 @@ Definition queued_candidate (card:Selvedge.Features.Domain.card) :=
  match Selvedge.Features.Domain.draft_owner (Selvedge.Features.Domain.card_contents card) with Selvedge.Features.Domain.ProfileOwner _=>true|_=>false end.
 
 Module F := Selvedge.Features.Domain.
+Module CardIds := FMapAVL.Make OrderedTypeEx.N_as_OT.
 Record card_dependencies := CardDependencies {
+ retained_cards : CardIds.t F.card;
  task_cards : DependencyIndex.t N;
  owner_cards : DependencyIndex.t N;
  owner_unlinked : DependencyIndex.t N;
@@ -116,16 +114,25 @@ Definition update_dependencies (add : bool) id (candidate : option F.card) curre
            | None => IndexedRegistry.Slots.remove address profiles | Some _ => profiles end
        | _ => profiles end)
      else (queues, profiles) in
-   CardDependencies (fst linked) (snd linked)
+   CardDependencies
+     (if add then CardIds.add id card (retained_cards current) else CardIds.remove id (retained_cards current))
+     (fst linked) (snd linked)
      (if unlinked card then update address (owner_unlinked current) else owner_unlinked current)
      queues profiles
  end.
 Definition projections := DependencyIndex.project
- (CardDependencies (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _)
+ (CardDependencies (CardIds.empty _) (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _)
    (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _) (IndexedRegistry.Slots.empty _))
  (update_dependencies true) (update_dependencies false).
 Definition rows value := F.board_card_registry (registry value).
 Definition dependencies value := projections (rows value).
+Definition retained_entries : CardIds.t F.card -> list (N * F.card) :=
+ Json.reuse_observation (@CardIds.elements F.card).
+Definition retained_rows value := retained_entries (retained_cards (dependencies value)).
+Definition queue_profiles value := DependencyIndex.values (queued_profiles (dependencies value)).
+Definition queued_card_ids profile value :=
+ DependencyIndex.members (DependencyIndex.text_address (F.owner_name (F.ProfileOwner profile)))
+   (profile_queue (dependencies value)).
 Definition linked_card_ids task value :=
  DependencyIndex.members (IndexedRegistry.key task) (task_cards (dependencies value)).
 Definition unlinked_card_ids profile value :=

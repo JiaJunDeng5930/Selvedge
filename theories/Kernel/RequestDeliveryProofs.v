@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Programming Require DecisionComposition.
@@ -27,7 +28,7 @@ Theorem a_transport_refusal_retains_the_complete_task_history : forall current,
 Proof.
  intros [contract profile settings lifecycle history queued lineage handoff consumed].
  exists RequestDelivery.failure_message.
- destruct lifecycle; repeat split; reflexivity.
+ destruct lifecycle; repeat split; try reflexivity; simplify_history; reflexivity.
 Qed.
 
 Theorem a_running_transport_refusal_retires_inference_demand : forall current phase operations,
@@ -213,7 +214,7 @@ Proof.
    cbn [task_operations task_history task_queued change_operations append_history
      with_lifecycle with_history] in Operations, History, Released |- *;
    rewrite Operations, History; repeat split; try assumption; try reflexivity;
-   cbn; rewrite <- !app_assoc; reflexivity.
+   simplify_history; now repeat rewrite <- app_assoc.
 Qed.
 
 Theorem a_stale_after_budget_refusal_cannot_change_the_current_operation :
@@ -233,16 +234,16 @@ Qed.
 
 Local Opaque RequestDelivery.normalization Delivery.fits RequestDelivery.finish.
 Theorem budget_admission_checks_the_final_envelope_and_its_continuation :
- forall reply value effects next emitted,
- RequestDelivery.advance reply value effects = Some (next,emitted) ->
+ forall reply prior value effects next emitted,
+ RequestDelivery.advance reply prior value effects = Some (next,emitted) ->
  Delivery.fits true (RequestDelivery.finish (Decision next reply emitted)) = true /\
  Delivery.fits true (RequestDelivery.finish
    (RequestDelivery.continuing (Decision next reply emitted))) = true.
 Proof.
- intros reply value effects next emitted Accepted.
+ intros reply prior value effects next emitted Accepted.
  unfold RequestDelivery.advance in Accepted.
  destruct (if existsb Scheduler.frozen_inference effects then (value,effects)
-   else DecisionComposition.maintain Selvedge.Features.Compaction.synchronize_all reply value effects)
+   else DecisionComposition.maintain (Selvedge.Features.Compaction.synchronize_since prior) reply value effects)
    as [current pending].
  destruct (RequestDelivery.normalization reply current pending) as [prepared_world prepared_effects].
  cbn [decision_world decision_effects] in Accepted.

@@ -9,7 +9,10 @@ Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
 Definition recovery_changes (owner : N) (value : task) :=
- [TaskChange.AppendHistory (Tasks.unknown_operations (task_operations value)); TaskChange.ClearOperations] ++
+ (match task_operations value with
+  | [] => []
+  | operations => [TaskChange.AppendHistory (Tasks.unknown_operations operations); TaskChange.ClearOperations]
+  end) ++
  match task_activity value with
  | ObservingContext _ _ _ | AskingModel _ _ _ | EvaluatingReasoning _ _ =>
    [TaskChange.ChangePhase WantsModel]
@@ -19,8 +22,11 @@ Definition recovery_changes (owner : N) (value : task) :=
  | Idle => if Nat.eqb (List.length (task_operations value)) 0
    then [] else [TaskChange.ChangePhase WantsModel]
  | _ => [] end.
+Definition recovery_update (owner : N) (value : task) :=
+ match recovery_changes owner value with
+ | [] => None
+ | changes => Some (TaskChange.apply changes value) end.
 Definition recover_task (owner : N) (value : task) :=
- TaskChange.apply (recovery_changes owner value) value.
+ match recovery_update owner value with Some replacement => replacement | None => value end.
 Definition recover (value : world) :=
- accept JNull
-  (with_tasks (Selvedge.Foundation.Registry.indexed recover_task 0 (world_tasks value)) value) [].
+ accept JNull (edit_active_tasks recovery_update value) [].

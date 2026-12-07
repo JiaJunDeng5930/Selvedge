@@ -51,7 +51,7 @@ Definition callback_owner input:=match input with
 Definition language_step namespace snapshot lagged input state:=
  let ctx:=context namespace snapshot state in
  let admitted:=match callback_owner input with
- |Some owner=>Documents.known_owner ctx owner(SS.document_retention state)
+ |Some owner=>Documents.known_owner ctx(SS.document_retention state)owner
  |None=>true end in
  if admitted then Language.step_visible(visible namespace snapshot state)input(SS.interactive_state state)(Documents.environment ctx lagged)
  else IS.Decision(SS.interactive_state state)[].
@@ -109,15 +109,18 @@ Definition synchronize_language namespace snapshot lagged state:=
  let language:=SS.interactive_state state in
  (* A refresh can ask for the same document visibility for every authored block. *)
  let documents:=match IS.blocks language with []=>[]|_=>Documents.visible_documents ctx retained end in
- let visible owner:=Documents.visible_owner_in ctx owner retained documents in
+ let visible:=Documents.visible_owner_lookup ctx retained documents in
  let decision:=Language.step_visible visible IT.EnvironmentChanged language (Documents.environment ctx lagged) in
  apply_language_decision namespace snapshot lagged decision state.
 Definition apply_document_retention namespace snapshot retained state:=
  let ctx:=context namespace snapshot state in
  let state:=SS.with_retention retained state in
  (* Inactive owners stay cached; removed documents and replaced epochs do not. *)
- SS.with_interactive_state(IS.State(filter(fun block=>
-   Documents.known_owner ctx(IS.block_owner block)retained)(IS.blocks(SS.interactive_state state))))state.
+ let known:=Documents.known_owner ctx retained in
+ let blocks:=IS.blocks(SS.interactive_state state) in
+ let retained_block block:=known(IS.block_owner block) in
+ if forallb retained_block blocks then state
+ else SS.with_interactive_state(IS.State(filter retained_block blocks))state.
 Definition synchronize_documents namespace snapshot lagged state:=
  let ctx:=context namespace snapshot state in
  let retained:=Documents.synchronize_documents ctx lagged(SS.document_retention state)in

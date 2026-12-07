@@ -25,11 +25,17 @@ test('opening the browser reads a conversation history only when that conversati
     .getByRole('button', { name: task.title, exact: true });
   async function loadSidebar() {
     recordingStartup = true;
-    const opened = page.waitForResponse(response => new URL(response.url()).pathname === snapshotPath);
-    await page.reload();
-    await entry.waitFor();
-    recordingStartup = false;
-    return (await opened).body();
+    const opened = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      const headers = response.request().headers();
+      return url.pathname === snapshotPath && !url.search && headers['x-selvedge-browser-outline'] === 'true' &&
+        !Object.hasOwn(headers, 'x-selvedge-browser-sequence');
+    }).then(response => response.body());
+    try {
+      const [, body] = await Promise.all([page.reload(), opened]);
+      await entry.waitFor();
+      return body;
+    } finally { recordingStartup = false; }
   }
   const small = await loadSidebar();
   const outline = JSON.parse(small);

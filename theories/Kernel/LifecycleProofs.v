@@ -1,4 +1,5 @@
 From Selvedge.Kernel Require Import CallbackChangesProofs.
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Selvedge.Foundation Require Import RegistryProofs.
 From Stdlib Require Import String List Bool NArith.
@@ -27,8 +28,11 @@ Theorem restart_emits_no_old_external_request : forall value,
  decision_effects (Recovery.recover value) = [].
 Proof. reflexivity. Qed.
 Theorem fork_snapshot_includes_original_history : forall id value,
- exists suffix, History.snapshot_history id value = task_history value ++ suffix.
-Proof. intros; unfold History.snapshot_history, History.snapshot_operations; eexists; rewrite app_assoc; reflexivity. Qed.
+ exists suffix, chronological_history (History.snapshot_history id value) = task_history value ++ suffix.
+Proof.
+ intros. unfold History.snapshot_history, History.snapshot_operations, task_history.
+ repeat rewrite chronological_history_extend. eexists. now rewrite <- app_assoc.
+Qed.
 Theorem inference_completion_requires_current_ticket : forall id ticket expected allowed mode outcome value task,
  find_task id value = Some task -> task_activity task = AskingModel expected allowed mode ->
  expected <> ticket -> Callbacks.model_completed id ticket outcome value = Callbacks.ignored value.

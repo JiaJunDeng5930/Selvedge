@@ -196,7 +196,8 @@ async function captureNavigation(page, viewport, { parent, nested }) {
   await published(page);
   await page.waitForFunction(taskId => {
     const port = document.querySelector('[data-workspace-navigation="collection"]');
-    const selected = port?.querySelector(`[data-task-tree-entry][aria-current="true"][data-task-id="${taskId}"] > [data-task-tree-row]`);
+    const button = port?.querySelector(`[data-task-id="${taskId}"] > [data-task-tree-row] > button[aria-current="true"][data-semantic-key="open"]`);
+    const selected = button?.closest('[data-task-tree-row]');
     if (!selected) return false;
     const row = selected.getBoundingClientRect();
     const range = port.getBoundingClientRect();

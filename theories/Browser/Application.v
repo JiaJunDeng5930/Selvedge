@@ -121,6 +121,22 @@ Record region_update := RegionUpdate {
   region_scopes : option (list Focus.scope);
   region_with_workspace : bool
 }.
+Record region_change := RegionChange {
+  changed_identity : string;
+  changed_roots : list region_root;
+  changed_nodes : list (S.node Input.input);
+  changed_owner : option string
+}.
+Record region_plan := RegionPlan {
+  plan_changes : list region_change;
+  plan_placements : list json;
+  plan_row_cache : list mounted_region;
+  plan_scopes : option (list Focus.scope);
+  plan_page : bool;
+  plan_route_changed : bool;
+  plan_layers : bool;
+  plan_theme : bool
+}.
 (** Native inputs use the bindings of the committed presentation. Full and
     partial publications replace bindings only after their DOM is installed. *)
 Record prepared := Prepared {
@@ -132,27 +148,33 @@ Record prepared := Prepared {
   prepared_stream_update : option (list LiveUpdate.part_update);
   prepared_controls : option published_controls;
   prepared_region_update : option region_update;
+  prepared_region_plan : option region_plan;
   prepared_input : option Input.input
 }.
 Definition context_for_state snapshot current encoded env :=
- Prepared snapshot current encoded env None None None None None.
+ Prepared snapshot current encoded env None None None None None None.
 Definition with_controls context controls :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
    (prepared_environment context) (prepared_previous context) (prepared_stream_update context) controls (prepared_region_update context)
-   (prepared_input context).
+   None (prepared_input context).
 Definition last_publication context :=
  Some (prepared_world context, prepared_state context, prepared_encoding context, prepared_environment context).
 Definition carry_publication previous context :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
    (prepared_environment context) (prepared_previous previous) (prepared_stream_update context) (prepared_controls previous)
-   (prepared_region_update context) (prepared_input context).
+   (prepared_region_update context) None (prepared_input context).
 Definition committed context controls :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
-   (prepared_environment context) (last_publication context) None (Some controls) None None.
+   (prepared_environment context) (last_publication context) None (Some controls) None None None.
 Definition with_input context input :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
    (prepared_environment context) (prepared_previous context) (prepared_stream_update context) (prepared_controls context)
-   (prepared_region_update context) (Some input).
+   (prepared_region_update context) None (Some input).
+Definition retain_region_plan (selected : prepared) plan (current : prepared) :=
+ let ready := if shared_value (prepared_state selected) (prepared_state current) then plan else None in
+ Prepared (prepared_world current) (prepared_state current) (prepared_encoding current)
+   (prepared_environment current) (prepared_previous current) (prepared_stream_update current)
+   (prepared_controls current) (prepared_region_update current) ready (prepared_input current).
 Definition previous_context context :=
  publication<-prepared_previous context;;
  let '(world, current, encoding, env):=publication in
@@ -167,6 +189,7 @@ Definition rebase request context :=
  Some(carry_publication context (context_for_state snapshot (prepared_state context) (prepared_encoding context) (environment request))).
 Definition task_index_depth := World.task_levels.
 Definition with_state context current :=
+ if Json.shared_value (prepared_state context) current then context else
  let encoded:=SC.encode_state current in
  if Json.equal(prepared_encoding context)encoded then context else
  let snapshot:=prepared_world context in let env:=prepared_environment context in
@@ -276,25 +299,9 @@ Definition refresh_roots context (roots : list region_root) decision :=
  let available:=flat_map (fun root=>S.node_actions (snd (region_node root))) roots in
  SA.append decision (SA.refresh (prepared_world context) available (SA.result_state decision)).
 
-Record region_change := RegionChange {
-  changed_identity : string;
-  changed_roots : list region_root;
-  changed_nodes : list (S.node Input.input);
-  changed_owner : option string
-}.
 Definition broad_change name roots previous := RegionChange name roots previous None.
 Definition child_change view name roots previous :=
  RegionChange name roots previous (Some (conversation_owner view)).
-Record region_plan := RegionPlan {
-  plan_changes : list region_change;
-  plan_placements : list json;
-  plan_row_cache : list mounted_region;
-  plan_scopes : option (list Focus.scope);
-  plan_page : bool;
-  plan_route_changed : bool;
-  plan_layers : bool;
-  plan_theme : bool
-}.
 Definition region_node_keys nodes := map (@S.node_key Input.input) nodes.
 Definition cached_region_entry controls key :=
  find (fun entry=>String.eqb key (mounted_identity entry)) (published_regions controls).
@@ -319,6 +326,20 @@ Definition navigation_without_layers context := without_fields ["layers";"genera
  (state_section "navigation" context).
 Definition current_route ctx :=
  Session.location (Session.navigation_state (prepared_state ctx)).
+Definition navigation_selection_rows before after :=
+ let snapshot := prepared_world after in
+ let prior := prepared_state before in let current := prepared_state after in
+ match current_route before,current_route after with
+ | Conversation old,Conversation next =>
+   let layout context := without_fields ["location"] (navigation_without_layers context) in
+   if negb (N.eqb old next) && shared_value (prepared_world before) snapshot &&
+      Json.equal (layout before) (layout after) &&
+      Read.same_id (Projection.selected_project snapshot prior) (Projection.selected_project snapshot current)
+   then match Read.find_task old snapshot,Read.find_task next snapshot with
+   | Some previous,Some selected => map (Projection.task_with_visible_title current) [previous;selected]
+   | _,_=>[] end
+   else []
+ | _,_=>[] end.
 Definition shell_mode_changed before after :=
  match prepared_environment before,prepared_environment after with
  |Some a,Some b=>match capacity (current_route before) a,capacity (current_route after) b with
@@ -513,13 +534,9 @@ Definition task_composer_projection_changed task before after :=
  task_workspace_changed task before after ||
  world_fields_changed ["profiles";"defaults";"projects"] before after.
 Definition task_actions_projection_changed task before after :=
- let child_id entry := match natural_field "side_parent" entry with
-   | Some id => if N.eqb task id then value_or JNull (field "id" entry) else JNull
-   | None => JNull end in
- task_field_changed ["status";"status_label";"working";"side_parent";"side_return_status";"work_id";"archive_restore"] task before after ||
- task_relation_title_changed "side_parent" task before after ||
- existsb (fun '(old, current) => negb (Json.equal (child_id old) (child_id current)))
-   (World.changed_task_rows (prepared_world before) (prepared_world after)).
+ task_field_changed ["status";"status_label";"working";"side_parent";"side_children";"side_return_status";
+                     "work_id";"archive_restore"] task before after ||
+ task_relation_title_changed "side_parent" task before after.
 Definition reply_projection_changed task before after :=
  let source context:=Projection.document_context (prepared_world context) (prepared_state context) in
  let retention context:=Session.document_retention (prepared_state context) in
@@ -580,6 +597,49 @@ Definition overlay_projection_dirty before after incoming snapshot layer :=
     |V.SettingsOverlay|V.ConfigurationOverlay=>section_changed "services" ["settings_return"] before after
     |_=>false end) ||
    match incoming with Some (Input.ServiceInput _) |Some (Input.SpeechInput _) => true|_=>false end end.
+Definition published_fence namespace context owner : list region_root :=
+ let snapshot:=prepared_world context in let state:=prepared_state context in
+ let retained:=Session.document_retention state in let authority:=SR.context namespace snapshot state in
+ match Documents.publication_identity authority owner retained,
+   State.find_block owner (State.blocks (Session.interactive_state state)) with
+ |Some identity,Some block=>match CodeSource.document_source identity with
+   |CodeSource.Generated _ viewing _ _=>
+     let source:=Render.fence_for identity block (Documents.environment authority false) in
+     let modal:=match prepared_controls context with Some controls=>active_scope (published_modals controls)|None=>None end in
+     flat_map (fun view=>if N.eqb viewing (task_view_task view) then
+       let '(scope,area):=match view with
+        |PrimaryTask _=>(None,Document.PageArea)
+        |SideTask task=>let key:=Construction.part (Navigation.panel_key (Session.SideConversationPanel task)) "layer" in
+          (if same_scope modal (Some key) then Some key else None,Document.DialogArea) end in
+       [RegionRoot (scope,AuditReading.in_view view (S.map_node Input.Interactive source)) area
+       (S.ReadingTimeline view (Session.reader_generation (Navigation.reader_for state viewing))) (Some view) None]
+       else []) (Navigation.visible_task_views state)
+   |_=>[] end
+ |_,_=>[] end.
+
+Definition changed_source_fences before after views :=
+ let prior := State.blocks (Session.interactive_state (prepared_state before)) in
+ let current := State.blocks (Session.interactive_state (prepared_state after)) in
+ let namespace := retention_namespace (Session.document_retention (prepared_state after)) in
+ let in_view root := match region_view root with
+ | Some view => existsb (fun mounted => String.eqb (task_view_scope view) (task_view_scope mounted)) views
+ | None => false end in
+ let patches := flat_map (fun block =>
+   match State.mounts block, State.sources block with
+   | _ :: _, _ :: _ =>
+     let owner := State.block_owner block in
+     match State.find_block owner prior with
+     | Some old => if Json.equal (JObject (State.sources old)) (JObject (State.sources block)) then [] else
+       match filter in_view (published_fence namespace before owner) with
+       | [] => []
+       | roots => [(filter in_view (published_fence namespace after owner),map (fun root => snd (region_node root)) roots)]
+       end
+     | None => [] end
+   | _,_ => [] end) current in
+ match patches with
+ | [] => []
+ | _ => [broad_change "fence" (flat_map fst patches) (flat_map snd patches)] end.
+
 Definition planned_regions (context : prepared) : option region_plan :=
  controls<-prepared_controls context;; env<-prepared_environment context;; size<-capacity (current_route context) env;;
  let previous:=previous_context context in
@@ -606,8 +666,10 @@ Definition planned_regions (context : prepared) : option region_plan :=
  let voice_before:=Projection.active_voice_task (prepared_state before) in
  let voice_after:=Projection.active_voice_task current in
  let voice_owner_changed:=negb(Read.same_id voice_before voice_after) in
+ let selection_rows:=navigation_selection_rows before context in
+ let selection_only:=match selection_rows with []=>false|_=>true end in
  let nav:=invalidate || resized || voice_owner_changed || (snapshot && navigation_world_changed before context) ||
-   negb(Json.equal(navigation_without_layers before)(navigation_without_layers context)) ||
+   (negb selection_only && negb(Json.equal(navigation_without_layers before)(navigation_without_layers context))) ||
    state_changed ["collapsed_projects";"collapsed_tasks"] before context in
  let connection_failure ctx:=Services.connection_failure(Services.connection
    (Session.service_state(prepared_state ctx))) in
@@ -630,16 +692,19 @@ Definition planned_regions (context : prepared) : option region_plan :=
    if invalidate || resized || overlay_projection_dirty before context incoming snapshot layer ||
       negb (Json.equal (value_or JNull(option_map V.overlay_region_descriptor(old_descriptor layer)))
          (V.overlay_region_descriptor layer)) then
-     [broad_change key (overlay_roots(V.view_overlay_region layer world current size (compact_picker env))) old]
+     match V.view_overlay_region layer world current size (compact_picker env),old with
+     | [],[]=>[]
+     | nodes,_=>[broad_change key (overlay_roots nodes) old] end
    else []) layers in
  let removed_layers:=flat_map (fun layer=>
    let key:=overlay_key layer in
    if existsb (fun next=>String.eqb key(overlay_key next)) layers then []
-   else [broad_change key [] (cached_region controls key)]) old_layers in
+   else match cached_region controls key with
+    | []=>[] | old=>[broad_change key [] old] end) old_layers in
  let layers_changed_in_drawer:=existsb (fun change=>String.eqb (changed_identity change)
    (overlay_key V.DrawerOverlay)) (layer_changes++removed_layers)%list in
- let rows:=if snapshot && negb nav && negb layers_changed_in_drawer then
-   match changed_navigation_rows before context with
+ let rows:=if negb nav && negb layers_changed_in_drawer then
+   match (selection_rows ++ (if snapshot then changed_navigation_rows before context else []))%list with
    |[]=>[]
    |changed=>
    flat_map (fun key=>match cached_region_entry controls key with
@@ -756,6 +821,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
         (side_origin context)) (side_origin before)] else []
     |PrimaryTask _=>[] end)%list in
  let task_changes:=flat_map per_task visible in
+ let source_fences := if snapshot || section_changed "services" ["connection"] before context then
+   let stable_timeline view := negb (existsb (fun change => String.eqb (changed_identity change)
+     ("timeline/" ++ V.task_parent view)) task_changes) in
+   match filter stable_timeline visible with
+   | [] => []
+   | views => changed_source_fences before context views end
+  else [] in
  let own_actions view :=
    let parent:=V.task_parent view in
    let relevant:=detail_actions_changed before context view size ||
@@ -808,7 +880,7 @@ Definition planned_regions (context : prepared) : option region_plan :=
    (new_composer++new_approvals++new_source++new_latest)%list in
  let changes := ((if nav then [base "header" headers; base "navigation" sidebar] else []) ++
    (if main then [base "main" main_nodes] else []) ++ (if notices then [base "notices" notice_nodes]else[]) ++
-   layer_changes ++ removed_layers ++ row_changes ++ composer_changes ++ task_changes ++ actions ++ fence)%list in
+   layer_changes ++ removed_layers ++ row_changes ++ composer_changes ++ task_changes ++ actions ++ fence ++ source_fences)%list in
  let places:=((if nav then [placement V.workspace_key (Some "workspace-body") headers;
   placement "workspace-body" (Some "main-layout") sidebar] else []) ++
   (if main then [placement "main-layout" (Some (String.append V.workspace_key "/beside"))
@@ -819,7 +891,8 @@ Definition planned_regions (context : prepared) : option region_plan :=
   flat_map local_placements visible)%list in
  Some (RegionPlan changes places (map fst rows) scopes main route_changed layers_changed theme).
 Definition native_planned request context : option ((json * list DOM.node) * prepared) :=
- plan<-planned_regions context;; controls<-prepared_controls context;;
+ plan<-match prepared_region_plan context with Some plan=>Some plan |None=>planned_regions context end;;
+ controls<-prepared_controls context;;
  env<-prepared_environment context;; generation<-natural_field "generation" request;;
  let changes:=plan_changes plan in
  let roots:=flat_map changed_roots changes in
@@ -876,8 +949,8 @@ Definition native_region request context :=
  |None=>native_planned request context end.
 Definition refresh context decision :=
  match planned_regions context with
- |Some plan=>refresh_roots context (flat_map changed_roots (plan_changes plan)) decision
- |None=>decision end.
+ |Some plan=>(refresh_roots context (flat_map changed_roots (plan_changes plan)) decision,Some plan)
+ |None=>(decision,None) end.
 
 Definition input_publication input current updated :=
  let changed:=if Input.semantic_change input then "advance" else "present" in
@@ -903,26 +976,6 @@ Definition language_owner input := match input with
  |Types.ValueChanged identity _|Types.ActionClicked identity|Types.ViewChanged identity _=>Some (Types.event_owner identity)
  |_=>SR.callback_owner input end.
 
-Definition published_fence namespace context owner : list region_root :=
- let snapshot:=prepared_world context in let state:=prepared_state context in
- let retained:=Session.document_retention state in let authority:=SR.context namespace snapshot state in
- match Documents.publication_identity authority owner retained,
-   State.find_block owner (State.blocks (Session.interactive_state state)) with
- |Some identity,Some block=>match CodeSource.document_source identity with
-   |CodeSource.Generated _ viewing _ _=>
-     let source:=Render.fence_for identity block (Documents.environment authority false) in
-     let modal:=match prepared_controls context with Some controls=>active_scope (published_modals controls)|None=>None end in
-     flat_map (fun view=>if N.eqb viewing (task_view_task view) then
-       let '(scope,area):=match view with
-        |PrimaryTask _=>(None,Document.PageArea)
-        |SideTask task=>let key:=Construction.part (Navigation.panel_key (Session.SideConversationPanel task)) "layer" in
-          (if same_scope modal (Some key) then Some key else None,Document.DialogArea) end in
-       [RegionRoot (scope,AuditReading.in_view view (S.map_node Input.Interactive source)) area
-       (S.ReadingTimeline view (Session.reader_generation (Navigation.reader_for state viewing))) (Some view) None]
-       else []) (Navigation.visible_task_views state)
-   |_=>[] end
- |_,_=>[] end.
-
 Definition fence_region namespace owner before after : option region_update :=
  controls<-prepared_controls before;;
  let stable context:=without_fields ["interactive";"documents"] (prepared_encoding context) in
@@ -937,22 +990,26 @@ Definition requested_region namespace input := match input with
 
 Definition finish_input context input raw project stepped :=
  let prepare current:=with_input (with_state context current) input in
+ let publish current region := Prepared (prepared_world current) (prepared_state current) (prepared_encoding current)
+   (prepared_environment current) (prepared_previous current) None (prepared_controls current) region None (Some input) in
  let updated:=prepare(SA.result_state stepped) in
  let changed:=negb (Json.equal (prepared_encoding context) (prepared_encoding updated)) in
  let region:=bind project (fun choose=>choose context updated) in
- let decision:=restore_rejected_field input raw
-  (match region with
-   |Some patch=>if region_with_workspace patch then
-      refresh_roots updated (region_roots patch) (refresh updated stepped)
-     else refresh_roots updated (region_roots patch) stepped
+ let '(observed,plan):=match region with
+   |Some patch=>
+     let '(decision,plan):=if region_with_workspace patch then refresh (publish updated region) stepped else (stepped,None) in
+     match plan with Some _=>(decision,plan)
+     |None=>(refresh_roots updated (region_roots patch) decision,None) end
    |None=>match input with Input.Snapshot|Input.EnvironmentObserved=>refresh updated stepped
-     |_=>if changed then refresh updated stepped else stepped end end) in
- let final:=prepare(SA.result_state decision) in
+     |_=>if changed then refresh updated stepped else (stepped,None) end end in
+ let decision:=restore_rejected_field input raw observed in
+ let final:=if Json.shared_value (SA.result_state stepped) (SA.result_state decision) then updated
+   else prepare(SA.result_state decision) in
  let region:=if Json.equal (prepared_encoding updated) (prepared_encoding final) then region
     else bind project (fun choose=>choose context final) in
- let published:=Prepared (prepared_world final) (prepared_state final) (prepared_encoding final)
-    (prepared_environment final) (prepared_previous final) None (prepared_controls final) region (Some input) in
- (decision,input_publication input (prepared_encoding context) (prepared_encoding final),published).
+ let published:=publish final region in
+ (decision,input_publication input (prepared_encoding context) (prepared_encoding final),
+   retain_region_plan updated plan published).
 Definition run_input request context namespace input raw:=
  let stepped:=native_step namespace (prepared_world context) (flag "semantic_lagged" request)
     input raw (prepared_state context) in
@@ -970,8 +1027,8 @@ Definition stable_stream_context before after source :=
  Json.equal(JArray(map strip(contents before)))(JArray(map strip(contents after))).
 
 Inductive stream_change :=
- |HiddenStream (document:option string)
- |VisibleStream (document:option string) (updates:list LiveUpdate.part_update).
+ |HiddenStream
+ |VisibleStream (updates:list LiveUpdate.part_update).
 
 Definition stream_projection namespace source context next :=
  event<-Streams.decode_event_in_namespace(Origin.valid_namespace namespace)namespace source;;
@@ -985,9 +1042,9 @@ Definition stream_projection namespace source context next :=
    match snd edit with
    |[]=>None
    |updates=>if stable_stream_context context next (fst edit)
-     then Some(VisibleStream(fst edit)updates)else None end
+     then Some(VisibleStream updates)else None end
  else let document:=bind projection fst in
-   if stable_stream_context context next document then Some(HiddenStream document)else None.
+   if stable_stream_context context next document then Some HiddenStream else None.
 
 Definition run_stream_with_synchronization request context namespace source :=
  let input:=Input.Stream source in
@@ -996,26 +1053,18 @@ Definition run_stream_with_synchronization request context namespace source :=
  let next:=with_state context(SA.result_state stepped)in
  let finish decision final :=
   (decision,input_publication input(prepared_encoding context)(prepared_encoding final),final)in
- let prepare_current current:=with_input (with_state context current) input in
  match stream_projection namespace source context next with
- |None=>let observed:=prepare_current(SA.result_state stepped)in
-   let decision:=refresh observed stepped in
-   finish decision (prepare_current(SA.result_state decision))
+ |None=>let observed:=with_input next input in
+   let '(decision,plan):=refresh observed stepped in
+   let final:=if Json.shared_value (SA.result_state stepped) (SA.result_state decision) then observed
+     else with_input (with_state context (SA.result_state decision)) input in
+   finish decision (retain_region_plan observed plan final)
  |Some change=>
-   let decision:=stepped in
-   let final:=next in
-   let present document patch :=
-    if stable_stream_context context final document then
-     Some(Prepared snapshot (prepared_state final)(prepared_encoding final)
-       (prepared_environment final)(prepared_previous context) patch(prepared_controls context) None (Some input))
-    else None in
+   let present patch := Prepared snapshot (prepared_state next)(prepared_encoding next)
+     (prepared_environment next)(prepared_previous context) patch(prepared_controls context) None None (Some input) in
    match change with
-   |HiddenStream document=>match present document None with
-     |Some retained=>(decision,"keep",retained)
-     |None=>finish decision(prepare_current(SA.result_state decision))end
-   |VisibleStream document patch=>match present document (Some patch)with
-     |Some updated=>finish decision updated
-     |None=>finish decision(prepare_current(SA.result_state decision))end end
+   |HiddenStream=>(stepped,"keep",present None)
+   |VisibleStream patch=>finish stepped (present (Some patch)) end
  end.
 
 (* A delta to a mounted preview changes only that source prefix. Its fence
@@ -1052,7 +1101,7 @@ Definition append_stream_preview context namespace event : option (SA.result * p
    |[]=>None
    |parts=>let encoded:=SC.encode_state current in
      Some (SA.keep current, Prepared snapshot current encoded (Some env)
-       (prepared_previous context) (Some parts) (Some controls) None None)
+       (prepared_previous context) (Some parts) (Some controls) None None None)
    end else None else None
  |_=>None end.
 
@@ -1063,6 +1112,30 @@ Definition run_stream request context namespace source :=
  |Some (decision, next)=>(decision,"advance",next)
  |None=>run_stream_with_synchronization request context namespace source
  end.
+
+Definition decode_stream_deltas namespace notices :=
+ let decode:=Streams.decode_event_in_namespace (Origin.valid_namespace namespace) namespace in
+ match notices with
+ |first::second::rest=>
+   match decode first with
+   |Some (Streams.Delta key index text)=>
+     if String.eqb text "" then None else
+     suffix<-Streams.traverse (fun notice=>match decode notice with
+      |Some (Streams.Delta received part text)=>
+        if Streams.key_equal key received && N.eqb index part && negb (String.eqb text "")
+        then Some text else None
+      |_=>None end) (second::rest);;
+     Some (Streams.Delta key index (String.concat "" (text::suffix)))
+   |_=>None end
+ |_=>None end.
+
+(* The transport already collected these notices for a single publication.
+   A run of accepted appends to the same mounted prefix needs one DOM update. *)
+Definition append_stream_deltas request context :=
+ namespace<-string_field "namespace" request;;
+ notices<-bind (field "notices" request) as_array;;
+ event<-decode_stream_deltas namespace notices;;
+ append_stream_preview context namespace event.
 
 Definition input_decision request context namespace input raw:=
  let snapshot:=prepared_world context in let current:=prepared_state context in
@@ -1119,6 +1192,10 @@ Definition prepared_call (full : bool) operation request context : json * prepar
   |Some restored=>let next:=with_state context restored in
     (Json.success(returned_state full next),next)
   |None=>unchanged(Json.failure "InvalidUpdateSession" "The update session checkpoint is invalid.")end
+ else if String.eqb operation "stream_deltas" then
+  match append_stream_deltas request context with
+  |Some (_,next)=>(Json.success(decision_packet full next [] None true false false "advance" None),next)
+  |None=>unchanged(Json.success JNull)end
  else if String.eqb operation "step"then match field "input" request with
   |None=>unchanged(Json.failure "InvalidInput" "An input observation is required.")
   |Some raw=>match decode_input request context raw with

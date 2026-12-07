@@ -31,8 +31,12 @@ export class Kernel {
       }
       try {
         const { text, programText, programUpdate, reconcileRemote, storage } = message;
-        if (text === undefined) pending.resolve({ program: parseJson(programText), storage });
-        else {
+        if (text === undefined) {
+          const program = parseJson(programText);
+          const catalogs = message.toolCatalogs.map(catalog => parseJson(catalog));
+          program.tasks.forEach((task, index) => { task.tools = catalogs[message.taskToolCatalogs[index]]; });
+          pending.resolve({ program, storage });
+        } else {
           const value = parseJson(text);
           if (reconcileRemote) value.reconcileRemote = true;
           const update = programUpdate === undefined ? undefined : {
@@ -40,8 +44,11 @@ export class Kernel {
             projects: programUpdate.projects.map(({ id, text }) => ({ id, value: parseJson(text) })),
             cards: programUpdate.cards.map(({ id, text }) => ({ id, value: parseJson(text) })),
             workflowInstances: programUpdate.workflowInstances.map(({ id, text }) => ({ id, value: parseJson(text) })),
-            tasks: programUpdate.tasks.map(({ id, text, appended }) => ({
-              id, value: parseJson(text), appended: parseJson(appended),
+            works: programUpdate.works.map(({ id, text }) => ({ id, value: parseJson(text) })),
+            workflowDefinitions: programUpdate.workflowDefinitions.map(({ id, text }) => ({ id, value: parseJson(text) })),
+            compactionTasks: programUpdate.compactionTasks.map(({ id, text }) => ({ id, value: parseJson(text) })),
+            tasks: programUpdate.tasks.map(({ id, text, appended, inherited }) => ({
+              id, value: parseJson(text), appended: parseJson(appended), ...(inherited && { inherited }),
             })),
             references: programUpdate.references.map(({ id, text }) => ({ id, value: parseJson(text) })),
           };

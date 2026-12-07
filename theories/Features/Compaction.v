@@ -1,11 +1,11 @@
-From Selvedge.Kernel Require Runnable HistoryReferences.
+From Selvedge.Kernel Require Runnable HistoryReferences TaskRegistry WorkspaceUses.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require TaskResult TaskScope.
 From Selvedge.Programming Require InputRoute.
 From Selvedge.Programming Require CommandResult DecisionComposition.
-From Stdlib Require Import String List Bool NArith.
+From Stdlib Require Import String List Bool NArith MSetAVL OrdersEx.
 From Selvedge.Foundation Require Import Json JsonObjects TextJson.
-From Selvedge.Foundation Require Comparison.
+From Selvedge.Foundation Require Comparison DependencyIndex IndexedRegistry.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Programming Require Import Completion.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
@@ -13,6 +13,7 @@ From Selvedge.Generated Require Import Commands.
 From Selvedge.Kernel Require Import Numbers Domain Codec State Capabilities Compaction CompactionPlan ContextSelection Limits Scheduler Reasoning.
 From Selvedge.Kernel Require Import TicketedRequest.
 From Selvedge.Features Require Import Domain State CompactionTypes CompactionCodec CompactionRequest.
+From Selvedge.Features Require CompactionDeadlines.
 Module R := CompactionRequest.
 Import ListNotations.
 Open Scope string_scope.
@@ -21,8 +22,7 @@ Open Scope N_scope.
 Definition registry (value : Selvedge.Kernel.State.world) := Selvedge.Features.Domain.feature_compaction (Selvedge.Kernel.State.world_features value).
 Definition store (replacement : Selvedge.Features.CompactionTypes.state) (value : Selvedge.Kernel.State.world) :=
  Selvedge.Kernel.State.with_features (Selvedge.Features.State.with_compaction replacement (Selvedge.Kernel.State.world_features value)) value.
-Definition find_entry (id : N) (value : Selvedge.Features.CompactionTypes.state) :=
- option_map (@snd N entry) (find (fun pair => N.eqb id (fst pair)) (maintenance_entries value)).
+Definition find_entry := maintenance_at.
 Definition current_entry (id : N) (value : Selvedge.Features.CompactionTypes.state) := match find_entry id value with Some entry => entry | None => empty_entry end.
 Definition with_entry (id : N) (entry : entry) (value : Selvedge.Features.CompactionTypes.state) :=
  Receiver.install (Receiver.path (R.compaction_entries id value)) entry value.
@@ -65,7 +65,7 @@ Definition pending_cancellations (value : Selvedge.Kernel.State.world) :=
  flat_map (fun pair => let '(id,entry) := pair in
   (cancellations id entry ++ match Selvedge.Kernel.State.find_task id value with
    | Some task => context_cancellations id task | None => [] end)%list)
-  (maintenance_entries (registry value)).
+  (maintenance_rows (registry value)).
 Definition must_wait (policy : policy) (tokens : N) (budget : token_budget) :=
  (policy_enabled policy && (window_tokens budget * policy_blocking policy <=? tokens * 100)) ||
  negb (tokens + reserve_tokens budget <=? window_tokens budget).
@@ -78,7 +78,7 @@ Definition with_measurement (measurement : measurement) (value : entry) := set e
 Definition with_job (job : job) (value : entry) := set entry_job (fun _ => job) value.
 Definition failed (id : N) (task : task) (entry : entry) (reason : string) (value : Selvedge.Kernel.State.world) :=
  let task := with_activity (match task_activity task with ReadyForModel => Idle | phase => phase end)
-  (set task_history (fun history => (history ++ [FailureMessage ("Context compaction: " ++ reason)])%list) task) in
+  (append_history [FailureMessage ("Context compaction: " ++ reason)] task) in
  let entry := set entry_attempted (fun _ => useful (task_history task))
   (set entry_cache (fun _ => None) (with_job NoJob (with_measurement (MeasurementFailed (capture_task task value)) entry))) in
  commit id entry (Selvedge.Kernel.State.put_task id task value) [].
@@ -308,7 +308,7 @@ Definition activity_result (id source now : N) (task : task) (entry : entry) (va
  match target, entry_cache entry with
  | None, None => None
  | _, _ =>
-   if source <=? N.of_nat (List.length (task_history task)) then
+   if source <=? N.of_nat (task_history_length task) then
     let cache := match target with
     | Some target => if N.eqb (target_cache_ttl target) 0 then None
       else Some (CacheObservation (now + target_cache_ttl target)
@@ -330,20 +330,21 @@ Definition resolve_task_completion (id : N) (completion : completion) (value : S
  end.
 (* Summary-context reads are not inference demand. Restart retires their
    exact receiver before the ordinary task recovery rule resumes inference. *)
-Definition retire_context_task (task : task) :=
+Definition context_retirement (task : task) :=
  match task_activity task with
  | ObservingContext _ _ (ForMaintenance _ resume_model) =>
-   with_activity (if resume_model then WantsModel else Idle) task
- | _ => task end.
+   Some (with_activity (if resume_model then WantsModel else Idle) task)
+ | _ => None end.
 Definition retire_context_tasks (value : Selvedge.Kernel.State.world) :=
- Selvedge.Kernel.State.with_tasks (map retire_context_task
-   (Selvedge.Kernel.State.world_tasks value)) value.
+ Selvedge.Kernel.State.edit_active_tasks (fun _ => context_retirement) value.
 Definition retire_affected_entry (affected : task -> bool) (id : N)
  : DecisionComposition.step := fun value _ =>
  match Selvedge.Kernel.State.find_task id value with
  | Some task => if affected task then
    let entry := current_entry id (registry value) in
-   let next := Selvedge.Kernel.State.put_task id (retire_context_task task) value in
+   let next := match context_retirement task with
+     | Some replacement => Selvedge.Kernel.State.put_task id replacement value
+     | None => value end in
    DecisionComposition.Update
      (store (with_entry id (recover_entry entry) (registry next)) next)
      (map Selvedge.Kernel.State.MaintainContext (cancellations id entry ++ context_cancellations id task))
@@ -351,7 +352,7 @@ Definition retire_affected_entry (affected : task -> bool) (id : N)
  | None => DecisionComposition.unchanged value end.
 Definition retire_affected affected (value : Selvedge.Kernel.State.world) :=
  DecisionComposition.run
-   (DecisionComposition.each (map fst (maintenance_entries (registry value)))
+   (DecisionComposition.each (map fst (maintenance_rows (registry value)))
      (retire_affected_entry affected)) (acknowledged value []).
 Definition catalog_changed (before : Selvedge.Kernel.State.world) environment :=
  retire_affected
@@ -387,7 +388,7 @@ Definition resolve (completion : completion) (value : Selvedge.Kernel.State.worl
  match completion with
  | Configure policy now =>
    let before := registry value in
-   Some (acknowledged (store (MaintenanceState policy (map (fun pair => (fst pair, recover_entry (snd pair)))
+   Some (acknowledged (store (MaintenanceState policy (Entries.map recover_entry
        (maintenance_entries before)) (N.max now (maintenance_now before)) 0) (retire_context_tasks value))
      (map Selvedge.Kernel.State.MaintainContext (pending_cancellations value)))
  | Clock now => Some (acknowledged (store (set maintenance_timer (fun _ => 0) (with_now now (registry value))) value) [])
@@ -427,8 +428,9 @@ Definition idle_due (task : task) (entry : entry) (state : Selvedge.Features.Com
    ContextSelection.history_extends (cache_history cache) (task_history task)
  | None => false end.
 Definition synchronized_entry (task : task) (entry : entry) :=
- if entry_useful entry <? useful (task_history task) then
- set entry_useful (fun _ => useful (task_history task)) entry
+ let revision := useful (task_history task) in
+ if entry_useful entry <? revision then
+ set entry_useful (fun _ => revision) entry
  else entry.
 Definition resource_wait_purpose (value : job) := match value with
  | WaitingForResource purpose => purpose
@@ -446,7 +448,10 @@ Definition wait_for_resource (id : N) (task : task) (entry : entry) (value : Sel
 Definition synchronize (id : N) (task : task) (value : Selvedge.Kernel.State.world) : option Selvedge.Kernel.State.decision :=
  let state := registry value in
  let previous := find_entry id state in
- let entry := synchronized_entry task (match previous with Some entry => entry | None => empty_entry end) in
+ let prior := match previous with Some entry => entry | None => empty_entry end in
+ let entry := synchronized_entry task prior in
+ let save_revision := if N.eqb (entry_useful entry) (entry_useful prior)
+   then None else Some (commit id entry value []) in
  if negb (alive task) then match previous with Some _ => Some (cancel id task entry value) | None => None end
  else if negb (TicketedRequest.Scoped.resources_available task value) then
    match previous, enabled_target task state with
@@ -464,11 +469,11 @@ Definition synchronize (id : N) (task : task) (value : Selvedge.Kernel.State.wor
     then Some (restart id task purpose entry value) else None
    else Some (cancel id task entry value)
  | _ => match enabled_target task state with
-   | None => match previous with Some _ => Some (commit id entry value []) | None => None end
+   | None => match previous with Some _ => save_revision | None => None end
    | Some _ => if validating (entry_job entry) || pending_measurement (entry_measurement entry)
-     then Some (commit id entry value [])
+     then save_revision
      else if idle_due task entry state then Some (begin_scope id (capture_task task value) (Some IdleMaintenance) entry value)
-     else if fresh (entry_measurement entry) task value then Some (commit id entry value [])
+     else if fresh (entry_measurement entry) task value then save_revision
      else Some (begin_scope id (capture_task task value) None entry value) end end end
  else None.
 Definition cancelled_task (id : N) (effects : list Selvedge.Kernel.State.effect) :=
@@ -540,57 +545,79 @@ Definition synchronize_task (id : N) : DecisionComposition.step := fun value _ =
    | Some next => DecisionComposition.from_decision next | None => DecisionComposition.unchanged value end
  | None => DecisionComposition.unchanged value end.
 
-Definition entry_deadline (entry : entry) (now lead : N) :=
- let due := entry_cache_deadline entry - lead in
- if (entry_maintained entry <? entry_useful entry) && (entry_attempted entry <? entry_useful entry) &&
-    negb (job_pending (entry_job entry)) && (now <? due) then due else 0.
-Definition earlier (left right : N) := if N.eqb left 0 || ((0 <? right) && (right <? left)) then right else left.
+Definition cache_cutoff (state : Selvedge.Features.CompactionTypes.state) :=
+ maintenance_now state + policy_idle_lead (maintenance_policy state).
 Definition arm_clock : DecisionComposition.step := fun value _ =>
  let state := registry value in
- let deadline := if policy_enabled (maintenance_policy state) then
- fold_right (fun '(id,entry) rest =>
-  let due := entry_deadline entry (maintenance_now state) (policy_idle_lead (maintenance_policy state)) in
-  if N.eqb due 0 then rest else
-  match Selvedge.Kernel.State.find_task id value with
-  | Some task => match maintenance_context_ticket (task_activity task) with
-    | Some _ => rest | None => earlier due rest end
-  | None => earlier due rest end)
-  0 (maintenance_entries state) else 0 in
- if N.eqb deadline 0 || N.eqb deadline (maintenance_timer state) then DecisionComposition.unchanged value
- else DecisionComposition.Update (store (set maintenance_timer (fun _ => deadline) state) value)
-   [Selvedge.Kernel.State.MaintainContext (ArmClock deadline)].
-Fixpoint insert_maintenance_owner (owner : N) (identities : list N) :=
- match identities with
- | [] => [owner]
- | id :: rest => match N.compare owner id with
-   | Eq => identities | Lt => owner :: identities
-   | Gt => id :: insert_maintenance_owner owner rest end
+ if policy_enabled (maintenance_policy state) then
+ let available id := match Selvedge.Kernel.State.find_task id value with
+   | Some task => match maintenance_context_ticket (task_activity task) with Some _ => false | None => true end
+   | None => true end in
+ match CompactionDeadlines.next (cache_cutoff state) available (maintenance_entries state) with
+ | Some expires =>
+   let deadline := expires - policy_idle_lead (maintenance_policy state) in
+   if N.eqb deadline (maintenance_timer state) then DecisionComposition.unchanged value
+   else DecisionComposition.Update (store (set maintenance_timer (fun _ => deadline) state) value)
+     [Selvedge.Kernel.State.MaintainContext (ArmClock deadline)]
+ | None => DecisionComposition.unchanged value
+ end else DecisionComposition.unchanged value.
+Module Owners := MSetAVL.Make N_as_OT.
+Definition ordered_owners (identities : list N) :=
+ Owners.elements (fold_left (fun seen id => Owners.add id seen) identities Owners.empty).
+Definition changed_entries before after :=
+ match maintenance_changes before after with
+ | Some changes => map (IndexedRegistry.difference_id entry) changes
+ | None => map fst (maintenance_rows after)
  end.
-Definition maintenance_candidates (value : Selvedge.Kernel.State.world) :=
+Definition worktree_rows : list Selvedge.Features.Domain.worktree -> Entries.t Selvedge.Features.Domain.worktree :=
+ reuse_observation (fun trees => fold_left (fun rows tree =>
+   Entries.add (IndexedRegistry.key (Selvedge.Features.Domain.worktree_task tree)) tree rows)
+   trees (Entries.empty _)).
+Definition changed_resources (before after : Selvedge.Kernel.State.world) :=
+ let previous := feature_worktrees (world_features before) in
+ let current := feature_worktrees (world_features after) in
+ if shared_value previous current then [] else
+ match IndexedRegistry.diff_trie shared_value shared_value
+   (worktree_rows previous) (worktree_rows current) 0 1 [] with
+ | Some changes => map (IndexedRegistry.difference_id _) changes
+ | None => map worktree_task (previous ++ current)%list
+ end.
+Definition due_owners before after :=
+ if policy_enabled (maintenance_policy after) then
+ let lower := if policy_enabled (maintenance_policy before) then Some (cache_cutoff before) else None in
+ match lower with
+ | Some cutoff => if cutoff <? cache_cutoff after
+   then CompactionDeadlines.owners lower (cache_cutoff after) (maintenance_entries after) else []
+ | None => CompactionDeadlines.owners None (cache_cutoff after) (maintenance_entries after)
+ end else [].
+Definition synchronize_since (before : Selvedge.Kernel.State.world) : DecisionComposition.step := fun value effects =>
  let state := registry value in
- let admitted := if policy_enabled (maintenance_policy state) &&
-     match policy_targets (maintenance_policy state) with [] => false | _ => true end
-   then map fst (Selvedge.Kernel.State.active_tasks value) else [] in
- (* An idle Task without a maintenance record has neither an outstanding job
-    nor a cache lease. Its next request enters the active Task scope. *)
- fold_right (fun entry => insert_maintenance_owner (fst entry)) admitted (maintenance_entries state).
-Definition synchronize_all : DecisionComposition.step := fun value effects =>
- let identities := maintenance_candidates value in
- DecisionComposition.and_then (DecisionComposition.each identities synchronize_task) arm_clock value effects.
+ let prior := registry before in
+ let changed := DependencyIndex.changed_ids (task_rows before) (task_rows value) in
+ let uses := TaskRegistry.workspace_uses (world_task_registry value) in
+ let affected_resources := flat_map (fun owner => WorkspaceUses.resource_users owner uses)
+   (changed ++ changed_resources before value)%list in
+ let active := if shared_value (maintenance_policy prior) (maintenance_policy state) &&
+                  shared_value (world_environment before) (world_environment value)
+   then [] else map fst (active_tasks value) in
+ let owners := ordered_owners
+   (changed ++ affected_resources ++ changed_entries prior state ++ due_owners prior state ++ active)%list in
+ DecisionComposition.and_then (DecisionComposition.each owners synchronize_task) arm_clock value effects.
 Definition maintenance_observers (completed : option (N * N)) (effects : list Selvedge.Kernel.State.effect) :=
- fold_right (fun effect owners => match effect with
+ ordered_owners (fold_right (fun effect owners => match effect with
    | Selvedge.Kernel.State.CancelTask id | Selvedge.Kernel.State.CancelTicket id _ =>
-       insert_maintenance_owner id owners
+       id :: owners
    | _ => owners end)
-  (match completed with Some (id,_) => [id] | None => [] end) effects.
+  (match completed with Some (id,_) => [id] | None => [] end) effects).
 Definition after_transition (before : Selvedge.Kernel.State.world) (completed : option (N * N))
  : DecisionComposition.step := fun value effects =>
  let identities := maintenance_observers completed effects in
- DecisionComposition.and_then (DecisionComposition.each identities (observe_transition before completed)) synchronize_all value effects.
+ DecisionComposition.and_then
+   (DecisionComposition.each identities (observe_transition before completed)) (synchronize_since before) value effects.
 Definition recover (value : Selvedge.Kernel.State.world) :=
  let state := registry value in
  store (MaintenanceState (maintenance_policy state)
-  (map (fun pair => (fst pair, recover_entry (snd pair))) (maintenance_entries state)) (maintenance_now state) 0)
+  (Entries.map recover_entry (maintenance_entries state)) (maintenance_now state) 0)
    (retire_context_tasks value).
 (* A live catalog change has physical requests to retire. Their exact tickets
    must be collected before recovery clears the corresponding receivers. A
@@ -607,7 +634,8 @@ Definition supplied_change (id : N) (task : task) (summary : Compaction.summary)
  let history := task_history task in
  let previous := current_entry id (registry value) in
  let entry := checkpoint_entry history previous in
- let task := set task_history (fun _ => ContextSelection.adopt history (ContextSelection.portable (Compaction.summary_text summary)) history) task in
+ let task := append_history [ContextSelection.record history
+   (ContextSelection.portable (Compaction.summary_text summary))] task in
  commit_change id entry (Selvedge.Kernel.State.put_task id task value) (cancellations id previous).
 Definition manual_change {value} (target : TaskScope.task_reference value) :=
  let id := TaskScope.owner target in

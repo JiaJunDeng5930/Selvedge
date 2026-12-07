@@ -5,6 +5,7 @@ From Selvedge.Programming Require InputRoute.
 From Selvedge.Kernel Require CallbackDeclarations.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Foundation Require Import Utf8.
 From Selvedge.Programming Require Receiver Completion.
@@ -45,7 +46,9 @@ Definition resource_task (id : N) (backend : WorkspaceBackend.backend) (task : t
  let old:=task_contract task in
  let contract:=Contract (contract_profile old) (contract_tools old) (resource_settings id backend (contract_settings old))
   (contract_max_fork old) (contract_max_descendants old) (contract_plugins old) (contract_reviewers old) in
- let history:=if WorkspaceBackend.cloud backend then task_history task++[EnvironmentNotice environment_notice] else task_history task in
+ let history:=if WorkspaceBackend.cloud backend
+   then extend_messages [EnvironmentNotice environment_notice] (task_messages task)
+   else task_messages task in
  Task contract (task_current_profile task) (resource_settings id backend (task_current_settings task))
  (match task_lifecycle task with Running activity operations=>Frozen activity operations | other=>other end)
  history (task_queued task) (task_lineage task) (task_side_handoff task) (task_model_cursor task).
@@ -501,7 +504,8 @@ Definition install_workspace (phase : lifecycle) (space:workspace) (guidance:Gui
  let chosen:=selected_settings space guidance (task_current_settings task) in
  let contract:=Contract (contract_profile old) (contract_tools old) frozen (contract_max_fork old) (contract_max_descendants old) (contract_plugins old) (contract_reviewers old) in
  TaskWake.promote (Task contract (task_current_profile task) chosen phase
- (task_history task ++ [SettingsMessage chosen (profile_key (task_current_profile task)) (profile_reasoning (task_current_profile task))])
+ (extend_messages [SettingsMessage chosen (profile_key (task_current_profile task))
+   (profile_reasoning (task_current_profile task))] (task_messages task))
  (task_queued task) (task_lineage task) (task_side_handoff task) (task_model_cursor task)).
 Definition completed_task (space : workspace) (guidance : Guidance.t) (task : task) :=
  install_workspace (match task_lifecycle task with Frozen activity operations=>Running activity operations
@@ -509,13 +513,15 @@ Definition completed_task (space : workspace) (guidance : Guidance.t) (task : ta
 (* A side or native child can inherit the pending environment before its
    physical root exists. Setup selects that root for every live binding before
    the scheduler captures any of their first model requests. *)
-Definition complete_binding (owner id : N) (space : workspace) (guidance : Guidance.t) (task : task) :=
- if N.eqb owner id || archived task then task else
+Definition complete_binding (owner : N) (space : workspace) (guidance : Guidance.t)
+ (binding : N * task) (value : world) :=
+ let '(id,task) := binding in
+ if N.eqb owner id || archived task then value else
  if Workspace.same_resource (settings_resource (contract_settings (task_contract task))) (Some owner)
- then install_workspace (task_lifecycle task) space guidance task else task.
+ then put_task id (install_workspace (task_lifecycle task) space guidance task) value else value.
 Definition complete_bindings (owner : N) (space : workspace) (guidance : Guidance.t) (value : world) :=
- Selvedge.Kernel.State.with_tasks
-  (indexed (fun id task => complete_binding owner id space guidance task) 0 (world_tasks value)) value.
+ fold_left (fun current binding => complete_binding owner space guidance binding current)
+  (WorkspaceBinding.resource_tasks owner value) value.
 Definition failed_task (message:string) (task:task) := with_lifecycle (if archived task then task_lifecycle task else Stopped Idle []) (append_history [FailureMessage message] task).
 Definition created_valid (root:string) (space:workspace) (task:task) :=
  inside root (primary space) &&

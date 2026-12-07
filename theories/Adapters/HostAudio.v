@@ -21,7 +21,7 @@ Definition session_step (state : AudioSession.session_state) (observed : json) :
     else if String.eqb kind "creation_failed" then Some AudioSession.CreationFailed
     else if String.eqb kind "connected" then Some AudioSession.Connected
     else if String.eqb kind "page" then
-      let updates := Audio.task_progress Conversation.json_message_assistant Conversation.json_message_content (get observed "page") in
+      let updates := Audio.task_progress Selvedge.Kernel.Domain.json_message_assistant Conversation.json_message_content (get observed "page") in
       Some (AudioSession.ProgressPage (num observed "token") (get observed "page") updates) else None in
   match observation with None => (state,type_error "Unknown audio session observation") | Some observation =>
     let '(next,effects) := AudioSession.step state (get observed "generation") observation in

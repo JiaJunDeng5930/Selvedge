@@ -4,6 +4,7 @@ export const browserSuites = new Set([
   'device-code-login-ui.test.mjs',
   'history-search.test.mjs',
   'image-paste-acceptance.test.mjs',
+  'runtime-scale.test.mjs',
   'ui-authored-compact-controls.test.mjs',
   'ui-authored-list.test.mjs',
   'ui-authored-range-pair.test.mjs',

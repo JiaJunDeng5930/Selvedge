@@ -1,6 +1,6 @@
 From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json JsonObjects.
-From Selvedge.Foundation Require OptionList.
+From Selvedge.Foundation Require ModelWire OptionList.
 From Selvedge.Kernel Require Import Domain Codec Conversation Numbers ContextTypes ContextUpdates.
 Import ListNotations.
 Open Scope string_scope.
@@ -62,7 +62,7 @@ Fixpoint latest (messages : list json) (scope : string) (position : N) (previous
 Definition parts_text (parts : list json) :=
  fold_right (fun part rest => String.append (Conversation.provider_part_text part) rest) "" parts.
 Definition readable_context (value : json) : list json :=
- let item := Conversation.provider_value value in
+ let item := Selvedge.Kernel.Domain.provider_value value in
  match string_field "type" item with
  | Some "message" => [JObject [("role", value_or_null "role" item); ("content", JString (parts_text (array_default "content" item)))]]
  | Some "reasoning" => [JObject [("role", JString "assistant"); ("content", JString (parts_text (array_default "summary" item)))]]
@@ -74,7 +74,7 @@ Definition scoped_message (scope : string) (message : json) :=
    let value := value_or_null "content" message in
    if String.eqb (text_default "type" value "") "provider_receipt" &&
       negb (String.eqb scope "") && String.eqb (text_default "scope" value "") scope then
-      [JObject [("role", JString "model_context"); ("content", Conversation.provider_value value)]]
+      [JObject [("role", JString "model_context"); ("content", Selvedge.Kernel.Domain.provider_value value)]]
    else readable_context value
  | _ => [message] end.
 Definition scoped_messages (messages : list json) (scope : string) := flat_map (scoped_message scope) messages.
@@ -105,19 +105,31 @@ Definition assemble (selected : selection) (messages : list json) (scope : strin
  | Replacement source value tracked => (replacement_prefix source value tracked messages ++
    scoped_messages (skipn (N.to_nat source) messages) scope)%list end.
 Definition target_messages (messages : list json) (scope : string) := assemble (latest messages scope 0 Original) messages scope.
-Definition portable_messages (messages : list json) :=
- match latest messages "" 0 Original with
+Definition portable_messages_from (selected : selection) (messages : list json) :=
+ match selected with
  | Original => messages
  | Replacement source value tracked => (replacement_prefix source value tracked messages ++
    retained_messages (skipn (N.to_nat source) messages))%list end.
+Definition portable_messages messages := portable_messages_from (latest messages "" 0 Original) messages.
 Definition history_json (owner : N) (history : list message) := map (Codec.message_json owner) history.
+Definition record_call_output (outputs : ModelWire.Calls.t) (message : message) :=
+ match message with
+ | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ | InheritedCall _ identity _ _
+ | OperationResult _ (Call identity _ _ _) _ _ | ForkReceipt _ (Call identity _ _ _) _ =>
+   ModelWire.Calls.add identity outputs
+ | _ => outputs end.
+Definition call_outputs (history : list message) :=
+ fold_left record_call_output history ModelWire.Calls.empty.
 Definition has_output (history : list message) (id : string) :=
- existsb (fun message => match message with
- | FunctionOutput call_id _ _ | FunctionProgress call_id _ _ _ | InheritedCall _ call_id _ _
- | OperationResult _ (Call call_id _ _ _) _ _ | ForkReceipt _ (Call call_id _ _ _) _ => String.eqb call_id id
- | _ => false end) history.
+ ModelWire.Calls.mem id (call_outputs history).
+Definition is_invocation (message : message) := match message with FunctionCall _ => true | _ => false end.
 Definition settled_calls (snapshot whole : list message) :=
- forallb (fun message => match message with FunctionCall invocation => has_output whole (call_id invocation) | _ => true end) snapshot.
+ if existsb is_invocation snapshot then
+   let outputs := call_outputs whole in
+   forallb (fun message => match message with
+     | FunctionCall invocation => ModelWire.Calls.mem (call_id invocation) outputs
+     | _ => true end) snapshot
+ else true.
 (* A replacement removes this prefix from provider input. Its call outputs must
    therefore occur inside the same prefix, rather than only in a later suffix. *)
 Definition closed_prefix (history : list message) := settled_calls history history.

@@ -90,12 +90,12 @@ Definition normalization : DecisionComposition.transformation := fun reply value
    Runtime.finish never commits a feature fold or allocates a second receiver.
    Both possible terminal envelopes are checked, including the continuation
    needed when the next independent step belongs in another transaction. *)
-Definition advance (reply : json) : Scheduler.advancement := fun value effects =>
+Definition advance (reply : json) : Scheduler.advancement := fun before value effects =>
  (* Reconciliation can append a side's parent observation after the packet's
     feature delta was processed. Refresh that maintenance state before the
     runnable gate; a frozen inference already owns its measured input. *)
  let '(value,effects) := if existsb Scheduler.frozen_inference effects then (value,effects)
-   else DecisionComposition.maintain Selvedge.Features.Compaction.synchronize_all reply value effects in
+   else DecisionComposition.maintain (Selvedge.Features.Compaction.synchronize_since before) reply value effects in
  let '(value,effects) := normalization reply value effects in
  let result := Decision value reply effects in
  if Delivery.fits true (finish result) && Delivery.fits true (finish (continuing result))
@@ -104,7 +104,7 @@ Definition advance (reply : json) : Scheduler.advancement := fun value effects =
 Definition scheduling (execute : Scheduler.executor) (permitted : N -> world -> bool)
  : DecisionComposition.transformation := fun reply value effects =>
  let '(value,effects) := normalization reply value effects in
- let '(value,effects) := match advance reply value effects with
+ let '(value,effects) := match advance reply value value effects with
  | Some (next,emitted) => Scheduler.scheduling_with (advance reply) execute permitted reply next emitted
  | None => DeferredCommit.continuation reply value effects end in
  Selvedge.Features.Runtime.finalization reply value effects.

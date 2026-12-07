@@ -24,22 +24,12 @@ Definition input_json value := match value with
   | CodeTarget request => JObject [("op",JString "code");("input",request)]
   | RetryRendering => JObject [("op",JString "retry_render")]
   end.
-Definition binding_json value := JObject [
-  ("event", JString (event_name value)); ("kind", JString (native_kind value));
-  ("action", input_json (input value))].
-
 Inductive node : Type :=
 | Text (value : string)
 | Element (key tag : string) (attributes styles : list (string * string))
     (events : list event_binding) (metadata : json) (children : list node)
 | Markdown (key value : string) (complete : bool) (metadata : json)
 | Mount (target : string) (children : list node).
-Definition element_description key tag attributes styles events metadata := JObject [
-  ("tag", JString tag);
-  ("attributes", properties_json (if String.eqb key "" then attributes else ("data-key",key)::attributes));
-  ("styles", properties_json styles); ("events", JArray (map binding_json events)); ("metadata", metadata)].
-Definition markdown_description key text complete metadata := JObject [
-  ("key", JString key); ("value", JString text); ("complete", JBool complete); ("metadata", metadata)].
 Record target_update := UpdateTarget {
   target : string; attributes : list (string * string); styles : list (string * string)
 }.

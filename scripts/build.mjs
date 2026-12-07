@@ -176,6 +176,11 @@ export async function build(options = {}) {
   const assumptionAudit = await readInput('scripts/assumptions.mjs');
   if (selected.includes('schema')) await readInput('scripts/generate-model-schema.mjs');
   const stubsDirectory = '.build/deps/zarith_stubs_js';
+  const byteStringFiles = ['byte_strings.ml', 'byte_strings.mli'];
+  const byteStrings = selected.length
+    ? await Promise.all(byteStringFiles.map(async filename =>
+      [filename, (await readInput(`runtime/${filename}`)).toString('utf8')]))
+    : [];
   let extractionIdentity;
   if (selected.length) {
     const [ocaml, javascript, zarith] = await Promise.all([
@@ -194,7 +199,7 @@ export async function build(options = {}) {
     }
     const extraction = await readInput('runtime/Extraction.v');
     extractionIdentity = digest(JSON.stringify([identity, [ocaml, javascript, zarith, Bun.version],
-      pins, buildScript, buildTools, sourceLayout, assumptionAudit, extraction]));
+      pins, buildScript, buildTools, sourceLayout, assumptionAudit, extraction, byteStrings]));
   }
   const state = await exists('.build/build-state.json') ? JSON.parse(await readFile(stateFile, 'utf8')) : {};
   const next = {};
@@ -322,16 +327,18 @@ export async function build(options = {}) {
       const jsonIo = (await readInput('runtime/json_io.ml')).toString('utf8');
       const persistence = name === 'kernel' ? {
         source: (await readInput('runtime/state_wire.ml')).toString('utf8'),
+        conversion: (await readInput('runtime/convert_state_wire.ml')).toString('utf8'),
         generator: digest(await readInput(persistenceGenerator)),
         domain: next[persistenceModule],
       } : null;
       const key = digest(JSON.stringify([extractionIdentity, next[filename], next['theories/Foundation/TextJson.v'], runtime, jsonIo, preparedExtraction, persistence]));
       const output = `.build/${name}-model.mjs`;
-      const actual = [await fingerprint(output)];
+      const conversionOutput = '.build/state-conversion.mjs';
+      const actual = await Promise.all((persistence ? [output, conversionOutput] : [output]).map(fingerprint));
       const expected = state[`target:${name}:artifacts`];
       // DEFENSE: Build-directory cleanup or external compilation can remove or replace a cached bundle.
       if (state[`target:${name}`] === key && actual.every(value => value !== null)
-          && expected?.every((value, index) => value === actual[index])) {
+          && expected?.length === actual.length && expected.every((value, index) => value === actual[index])) {
         if (['host','browser','interaction'].includes(name)) {
           publications.set(`host/public/generated/${name}-model.mjs`, await readFile(path.join(root, output), 'utf8'));
         }
@@ -355,6 +362,9 @@ export async function build(options = {}) {
       await run('rocq', ['c', ...flags, extractionFile]);
       await writeChanged(`${directory}/${target.model}.ml`, `include Json\ninclude Extract${target.model}\n`);
       await writeChanged(`${directory}/json_io.ml`, jsonIo);
+      for (const [filename, source] of byteStrings) {
+        await writeChanged(`${directory}/${filename}`, source);
+      }
       if (!persistence) await writeChanged(`${directory}/entry.ml`, runtime);
       // Extraction and its runtime wrappers share one dependency-ordered unit
       // list. A wrapper is compiled and linked exactly once, like every unit.
@@ -383,11 +393,11 @@ export async function build(options = {}) {
       await run('ocamlfind', [...ocaml, '-linkpkg', '-o', `${directory}/runtime.bc`, ...ordered.map(source => source.replace(/\.ml$/, '.cmo'))]);
       const stagedRuntime = path.join(publicationDirectory, `${name}-runtime.js`);
       await run('js_of_ocaml', ['--target-env', 'browser', '-o', stagedRuntime, `${stubsDirectory}/biginteger.js`, `${stubsDirectory}/runtime.js`, `${directory}/runtime.bc`]);
-      const extraExports = name === 'host' ? 'export const createRpc = runtime.createRpc;\nexport const createDispatch = runtime.createDispatch;\nexport const createAudioSession = runtime.createAudioSession;\nexport const createAudioTransport = runtime.createAudioTransport;\nexport const createRemoteTransport = runtime.createRemoteTransport;\nexport const createRemoteConnector = runtime.createRemoteConnector;\nexport const createRemotePairing = runtime.createRemotePairing;\nexport const createLocalResource = runtime.createLocalResource;\nexport const createCloudResource = runtime.createCloudResource;\n'
+      const extraExports = name === 'host' ? 'export const prepareProviderEffect = runtime.prepareProviderEffect;\nexport const createRpc = runtime.createRpc;\nexport const createDispatch = runtime.createDispatch;\nexport const createAudioSession = runtime.createAudioSession;\nexport const createAudioTransport = runtime.createAudioTransport;\nexport const createRemoteTransport = runtime.createRemoteTransport;\nexport const createRemoteConnector = runtime.createRemoteConnector;\nexport const createRemotePairing = runtime.createRemotePairing;\nexport const createLocalResource = runtime.createLocalResource;\nexport const createCloudResource = runtime.createCloudResource;\nexport const createHostStream = runtime.createHostStream;\nexport const createProviderStream = runtime.createProviderStream;\n'
         : name === 'browser' ? 'export const publishBrowserDocument = runtime.publishNativeDocument;\n'
         : name === 'interaction' ? 'export const prepareInteraction = runtime.prepare;\nexport const rebaseInteraction = runtime.rebase;\nexport const preparedInteractionCall = runtime.preparedCall;\nexport const publishNativeDocument = runtime.publishNativeDocument;\nexport const publishNativeRegion = runtime.publishNativeRegion;\nexport const publishNativeStream = runtime.publishNativeStream;\n' : '';
       const exports = name === 'kernel'
-        ? 'export const initial = runtime.initial;\nexport const packet = runtime.packet;\nexport const initialShared = runtime.initialShared;\nexport const restoreState = runtime.restoreState;\nexport const observe = runtime.observe;\nexport const assess = runtime.assess;\n'
+        ? 'export const initial = runtime.initial;\nexport const decodeInput = runtime.decodeInput;\nexport const packet = runtime.packet;\nexport const initialShared = runtime.initialShared;\nexport const restoreState = runtime.restoreState;\nexport const observe = runtime.observe;\nexport const assess = runtime.assess;\n'
         : `export const ${target.exported} = runtime.call;\nexport const callStructured = runtime.callStructured;\n${extraExports}`;
       // Keep each runtime and its exports in one atomically replaceable module.
       const runtimeBundle = `${await readFile(stagedRuntime, 'utf8')}\nconst runtime = globalThis.${target.global};\ndelete globalThis.${target.global};\n${exports}`;
@@ -398,8 +408,26 @@ export async function build(options = {}) {
       if (['host','browser','interaction'].includes(name)) {
         publications.set(`host/public/generated/${name}-model.mjs`, bundle);
       }
+      const artifacts = [digest(bundle)];
+      if (persistence) {
+        const conversionEntry = `${directory}/convert_state_wire.ml`;
+        const conversionBytecode = `${directory}/state-conversion.bc`;
+        const conversionRuntime = path.join(publicationDirectory, 'state-conversion.js');
+        await writeChanged(conversionEntry, persistence.conversion);
+        await run('ocamlfind', [...ocaml, '-c', conversionEntry]);
+        const modules = [...ordered.slice(0, -1), conversionEntry].map(source => source.replace(/\.ml$/, '.cmo'));
+        await run('ocamlfind', [...ocaml, '-linkpkg', '-o', conversionBytecode, ...modules]);
+        await run('js_of_ocaml', ['--target-env', 'browser', '-o', conversionRuntime,
+          `${stubsDirectory}/biginteger.js`, `${stubsDirectory}/runtime.js`, conversionBytecode]);
+        const conversionBundle = `${await readFile(conversionRuntime, 'utf8')}
+`
+          + 'const conversion = globalThis.__selvedgeStateConversion;\ndelete globalThis.__selvedgeStateConversion;\n'
+          + 'export const { workDefinitions, workflowDefinitions, workOwners, compaction, remote, graphs } = conversion;\n';
+        publications.set(conversionOutput, conversionBundle);
+        artifacts.push(digest(conversionBundle));
+      }
       next[`target:${name}`] = key;
-      next[`target:${name}:artifacts`] = [digest(bundle)];
+      next[`target:${name}:artifacts`] = artifacts;
       console.log(`extracted ${name}`);
     })), 'Executable extraction failed');
     // No executable asset is published until every selected target and captured input has passed.

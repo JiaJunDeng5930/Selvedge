@@ -109,6 +109,7 @@ let pendingHistoryLocation = null;
 let historyLocation = null;
 let searchResultsPosition = null;
 let historyResultsNode = null;
+let presentedNavigationGeneration = null;
 let boardTrack = null;
 let boardQuery = '';
 let boardFirstLane = null;
@@ -501,12 +502,24 @@ function renderRecovery(reason) {
 }
 const cardDetailsBody = () => surface.querySelector(
   'dialog[data-semantic-key="card-details"][open] > [data-surface-role="dialog-body"]');
-function dispatch(input) {
-  if (disposed) return;
-  const decision = interaction('step', { state, input, world, environment, generation: publication.generation,
+function decide(operation, fields) {
+  return interaction(operation, { ...fields, state, world, environment, generation: publication.generation,
     namespace: publication.namespace, now: BigInt(Math.floor(Date.now() / 1000)),
     displayed_generation: publication.displayed_generation, native_displayed_generation: publication.native_displayed_generation,
     semantic_lagged: publicationEvent('semantic_pending') });
+}
+function dispatch(input) {
+  if (disposed) return;
+  return applyDecision(decide('step', { input }));
+}
+function dispatchStreamDeltas(notices) {
+  if (notices.length < 2 || !notices.every(notice => notice.type === 'delta')) return false;
+  const decision = decide('stream_deltas', { notices });
+  if (!decision) return false;
+  applyDecision(decision);
+  return true;
+}
+function applyDecision(decision) {
   const collection = decision.effects.find(effect => effect.type === 'push_collection_conversation');
   const position = collection ? {
     page: surface.querySelector('[data-measure-region="main"] > main')?.scrollTop ?? 0,
@@ -566,7 +579,7 @@ function render(mode = 'region') {
     fatal(error);
   }
 }
-function refreshPageLayout(previous, offset, routeChanged) {
+function refreshPageLayout(previous, offset, routeChanged, previousMain) {
   const track = surface.querySelector('[data-page-region="board-stages"]');
   const query = surface.querySelector('[data-semantic-key="board-search"]')?.value.trim() ?? '';
   if (track && (track !== boardTrack || query !== boardQuery) && track.scrollWidth > track.clientWidth) {
@@ -606,7 +619,7 @@ function refreshPageLayout(previous, offset, routeChanged) {
   if (previous) searchResultsPosition = { key: previous.dataset.key, offset };
   if (routeChanged || previous) {
     const main = surface.querySelector('[data-measure-region="main"] > main');
-    main?.scrollTo(0, 0);
+    if (main && !(previousMain?.node === main && previousMain.atOrigin)) main.scrollTo(0, 0);
   }
   if (current) current.parentElement.scrollTop =
     current.dataset.key === searchResultsPosition?.key ? searchResultsPosition.offset : 0;
@@ -641,16 +654,24 @@ function present(mode) {
   const previousResults = historyResultsNode?.isConnected ? historyResultsNode : null;
   const scrollport = !streamed ? previousResults?.parentElement : null;
   const offset = scrollport?.scrollTop;
+  const navigationGeneration = state.navigation.generation;
+  const observingMain = !streamed && (previousResults ||
+    !sameGeneration(presentedNavigationGeneration, navigationGeneration));
+  const main = observingMain ? surface.querySelector('[data-measure-region="main"] > main') : null;
+  // Reading the mounted scrollport before applying the patch avoids forcing
+  // layout of the replacement when the reused scrollport is already at its origin.
+  const previousMain = main ? { node: main, atOrigin: main.scrollLeft === 0 && main.scrollTop === 0 } : null;
   const active = document.activeElement;
   const searchControl = active?.matches('[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
   const regions = !streamed && renderer.renderRegions(materialize('region'), generation);
   if (!streamed && !regions) throw new Error('Unable to publish the native regions');
   const pageChanged = starting || regions?.page_changed;
   if (pageChanged) {
-    refreshPageLayout(previousResults, offset, regions?.route_changed);
+    refreshPageLayout(previousResults, offset, regions?.route_changed, previousMain);
     focusCollapsedSearch(searchControl, historyResultsNode);
     synchronizeWorkflowViewport();
   }
+  if (!streamed) presentedNavigationGeneration = navigationGeneration;
   if (!streamed && draftRecovery) {
     const view = initialConversation === undefined
       ? 'main:has(> [data-page-region="creation-introduction"])'
@@ -666,11 +687,11 @@ function present(mode) {
   const layoutChanged = pageChanged || regions?.focus_scope || regions?.layout_changed;
   if (pageChanged || regions?.layout_changed && !regions.layers_changed) schedulePhysicalRefresh();
   if (pageChanged || regions?.layers_changed || regions?.remove?.length) retireDetachedCodeViews();
-  if (pageChanged || regions?.layers_changed) {
-    layoutReading(true);
-    showWorkflowTimes(surface);
-  }
-  if (layoutChanged) observeReadingGeometry();
+  // A history response can replace its loading region without changing pages.
+  if (!streamed) layoutReading(true);
+  if (pageChanged || regions?.layers_changed) showWorkflowTimes(surface);
+  if (layoutChanged || (!streamed && [...renderer.readingRoots].some(node => !observedReadingGeometry.has(node))))
+    observeReadingGeometry();
   if (!renderer.document.measurement_pending) {
     publication = publicationEvent('document', { receipt_generation: generation });
     if (!streamed) {
@@ -730,7 +751,9 @@ async function refreshPhysical() {
   measuring = (async () => {
     do {
       measureAgain = false;
-      const requestedRootFontSize = physical.viewport().root_font_size_milli;
+      const viewport = physical.viewport();
+      const requestedRootFontSize = viewport.root_font_size_milli;
+      renderer.prepareReadingBlockLayout(viewport.width, requestedRootFontSize);
       const specs = browser('font_specs', { root_font_size_milli: requestedRootFontSize });
       const observedGeneration = publication.generation;
       let observations;
@@ -1128,17 +1151,26 @@ function tableHeadingInView(row, top, bottom) {
   const bounds = heading.getBoundingClientRect();
   return bounds.bottom > top && bounds.top < bottom ? heading : null;
 }
-function visibleTableReadingRow(reader, top, bottom) {
-  for (const table of reader.querySelectorAll('[data-reading-anchor] .physical-markdown > .markdown > .table-scroll')) {
-    const anchor = table.closest('[data-reading-anchor]');
-    const bounds = table.getBoundingClientRect();
+function* visibleReadingSections(reader, top, bottom) {
+  for (const section of reader.children) {
+    const bounds = section.getBoundingClientRect();
     if (bounds.top >= bottom) break;
-    if (bounds.bottom <= top) continue;
-    for (const row of table.querySelectorAll('tbody > tr')) {
-      const bounds = row.getBoundingClientRect();
+    if (bounds.bottom > top) yield section;
+  }
+}
+function visibleTableReadingRow(reader, top, bottom) {
+  for (const section of visibleReadingSections(reader, top, bottom)) {
+    for (const table of section.querySelectorAll('[data-reading-anchor] .physical-markdown > .markdown > .table-scroll')) {
+      const anchor = table.closest('[data-reading-anchor]');
+      const bounds = table.getBoundingClientRect();
       if (bounds.top >= bottom) break;
-      if (bounds.top >= top && bounds.bottom <= bottom) {
-        return { anchor, node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+      if (bounds.bottom <= top) continue;
+      for (const row of table.querySelectorAll('tbody > tr')) {
+        const bounds = row.getBoundingClientRect();
+        if (bounds.top >= bottom) break;
+        if (bounds.top >= top && bounds.bottom <= bottom) {
+          return { anchor, node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+        }
       }
     }
   }
@@ -1237,6 +1269,14 @@ function observeReadingAnchor(node, state, selected) {
   const retained = visibleReadingAnchors.get(node);
   const retainedBox = retained && node.contains(retained) && retained.getBoundingClientRect();
   const spansTop = bounds => bounds && bounds.top <= top && bounds.bottom > top;
+  function* visibleTargets(root, selector) {
+    if (root !== node) { yield* root.querySelectorAll(selector); return; }
+    // A coordinate read inside a skipped block forces Chromium to lay it out.
+    for (const section of visibleReadingSections(node, top, bottom)) {
+      if (section.matches(selector)) yield section;
+      yield* section.querySelectorAll(selector);
+    }
+  }
   const firstVisible = (root, selector, outermost = true) => {
     // Jump straight to the painted passage after a scrollbar jump. Retain
     // document order if several matching elements enclose the same point.
@@ -1248,7 +1288,7 @@ function observeReadingAnchor(node, state, selected) {
       if (spansTop(bounds)) return hit;
     }
     // Gaps between articles and overlays can cover the sampling point.
-    for (const target of root.querySelectorAll(selector)) {
+    for (const target of visibleTargets(root, selector)) {
       const bounds = target.getBoundingClientRect();
       if (bounds.bottom > top && bounds.top < bottom) return target;
     }
@@ -1513,25 +1553,29 @@ function waitingForReadingPassage(reader) {
 }
 function layoutReading(initialOnly = false) {
   const modal = activeModal();
-  const fontSize = getComputedStyle(document.documentElement).fontSize;
-  for (const node of surface.querySelectorAll('[data-reading-root="true"]')) {
-    if (modal && !modal.contains(node)) continue;
+  const ready = [];
+  for (const node of renderer.readingRoots) {
+    if (!node.isConnected || modal && !modal.contains(node)) continue;
     const locating = pendingHistoryLocation && historyReaderOwns(node, pendingHistoryLocation);
     const generation = node.dataset.readerGeneration;
     const completing = node.hasAttribute('data-reading-initial');
     if (initialOnly && readingVisits.get(node) === generation && !locating && !completing) continue;
     if (readingVisits.get(node) !== generation || locating || completing) {
-      const loading = locating || (!currentHistoryLocation(node) && waitingForReadingPassage(node));
-      node.toggleAttribute('data-reading-initial', Boolean(loading));
+      const loading = Boolean(locating || (!currentHistoryLocation(node) && waitingForReadingPassage(node)));
+      node.toggleAttribute('data-reading-initial', loading);
       // Keep the text measurable for history search while the reader is hidden.
-      node.inert = Boolean(loading);
+      if (node.inert !== loading) node.inert = loading;
       if (loading) continue;
       // The same viewport that receives the first visible frame must receive
       // its reading position before paint. Later live updates stay visible.
       readingVisits.set(node, generation);
       readingLayouts.delete(node);
     }
-    if (locating) continue;
+    ready.push({ node, completing });
+  }
+  if (!ready.length) return;
+  const fontSize = getComputedStyle(document.documentElement).fontSize;
+  for (const { node, completing } of ready) {
     const dock = node.closest('[data-view]')?.querySelector('[data-composer-dock]');
     const key = readingKey(node);
     const state = readings.get(key);
@@ -1708,15 +1752,19 @@ async function authenticate(effect) {
         const notices = streamNotices;
         streamNotices = [];
         const namespace = publication.namespace;
+        if (disposed || connection !== controller || controller.signal.aborted) return;
+        if (dispatchStreamDeltas(notices)) return;
         let started = performance.now();
-        for (const value of notices) {
+        for (let index = 0; index < notices.length; index++) {
           if (performance.now() - started >= 8) {
             await new Promise(resolve => setTimeout(resolve, 0));
             started = performance.now();
           }
           if (disposed || connection !== controller || controller.signal.aborted ||
               publication.namespace !== namespace) return;
-          dispatch({ type: 'stream', value });
+          // The first notice can mount a preview without a prior part to append to.
+          if (index === 1 && dispatchStreamDeltas(notices.slice(index))) return;
+          dispatch({ type: 'stream', value: notices[index] });
         }
       },
       current: () => !disposed && connection === controller && !controller.signal.aborted,

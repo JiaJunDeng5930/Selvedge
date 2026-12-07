@@ -1,5 +1,5 @@
-import { boundary } from './public/model-boundary.mjs';
-import { providerSession, observeCompactionScope, prepareModelRequest, requestProviderJSON, requestProviderSSE, responseBody } from './providers.mjs';
+import { boundary, prepareProviderEffect } from './public/model-boundary.mjs';
+import { providerSession, observeCompactionScope, prepareModelRequest, requestProviderJSON, requestProviderSSE } from './providers.mjs';
 import { compactionSettings } from './config.mjs';
 
 async function measured(session, prepared, limits, options) {
@@ -30,7 +30,7 @@ export async function observeModelRequest(effect, config, home, limits, options 
   const scope = observeCompactionScope(effect, session.scope);
   // DEFENSE: Credential/account rotation between selection and observation invalidates the old opaque context consumer.
   if (scope.scope_changed) return { ...scope, now: Date.now() };
-  const request = boundary('backend.compaction_model_request', { effect, profile: session.profile });
+  const request = session.preparedEffect.measure(session.profile);
   const settings = compactionSettings(config);
   const target = settings.targets.find(value => value.profile === effect.model.profile);
   const observation = await measured(session, await prepareModelRequest(request, home, limits), limits, options);
@@ -46,7 +46,7 @@ export async function requestCompaction(effect, config, home, limits, options = 
   // DEFENSE: Compaction cannot submit a previously selected opaque window after its credential/account consumer changes.
   if (scope.scope_changed) return scope;
   const call = boundary('backend.compaction_effect', { effect });
-  const encoded = responseBody(call, session.profile);
+  const encoded = prepareProviderEffect(call).request(session.profile);
   const request = effect.plan.method === 'native'
     ? boundary('backend.compaction_request', { request: encoded })
     : boundary('backend.compaction_summary_request', { effect, request: encoded, profile: session.profile });

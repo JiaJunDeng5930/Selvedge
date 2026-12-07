@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Stdlib Require Import String List Bool NArith.
@@ -25,7 +26,7 @@ Proof.
  intros; unfold OperationEvent.native_result.
  destruct (OperationEvent.after_plugins current);
  destruct current as [contract profile settings lifecycle history queued lineage handoff consumed];
- destruct lifecycle; reflexivity.
+ destruct lifecycle; simplify_history; reflexivity.
 Qed.
 Theorem an_announced_interruption_retains_operation_identity : forall operation code reason,
  operation_result_route operation = PublishedOperation ->
@@ -54,5 +55,5 @@ Proof.
  unfold Callbacks.after_plugins in Hooks; rewrite Hooks.
  eexists; split; [apply find_put_task with task; exact Found|].
  destruct task as [contract profile settings lifecycle history queued lineage handoff consumed];
- destruct lifecycle; reflexivity.
+ destruct lifecycle; simplify_history; reflexivity.
 Qed.

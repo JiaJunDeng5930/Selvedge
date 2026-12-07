@@ -37,7 +37,7 @@ Definition decode_receipt_stage (source : json) : option receipt_stage :=
 Inductive intent := Create | Archive | RecoverCreate | RecoverArchive.
 Inductive classification := Missing | OwnedUnregistered | Registered | Conflict.
 Inductive terminal := Released | CheckoutReady | CheckoutArchived.
-Inductive action := Persist | Reserve | Register | Prepare | Classify | Release | Remove | Move | Observe
+Inductive action := Persist | Reserve | Register | Prepare | MoveRegistered | Classify | Release | Remove | Move | Observe
  | Finish.
 Inductive phase :=
  | InitialPersistence (owner : option reservation)
@@ -46,6 +46,7 @@ Inductive phase :=
  | Registering (owner : reservation)
  | RegistrationPersistence (owner : reservation)
  | Preparing (owner : reservation)
+ | ArchivingRegistered (owner : reservation)
  | Classifying (owner : option reservation)
  | Releasing (owner : reservation)
  | Removing (owner : reservation)
@@ -57,21 +58,23 @@ Inductive phase :=
 Record state := State { operation : intent; metadata : json; current : phase }.
 Inductive observation := Persisted | PersistenceFailed | Reserved (owner : reservation)
  | GitRegistered | Prepared (root workspace guidance : json)
+ | ArchiveNeedsClassification
  | Classified (value : classification) | Removed | Moved (root workspace : json)
  | Observed (root workspace guidance : json) | Failed.
 Record plan := Plan { next_state : state; next_action : action }.
 Definition action_name value := match value with Persist=>"persist" | Reserve=>"local_reserve"
- | Register=>"local_create" | Prepare=>"local_prepare" | Classify=>"local_classify"
+ | Register=>"local_create" | Prepare=>"local_prepare" | MoveRegistered=>"local_archive_registered" | Classify=>"local_classify"
  | Release=>"local_release" | Remove=>"local_remove" | Move=>"local_archive"
  | Observe=>"local_observe" | Finish=>"finish" end.
 Definition action_kind := KEnum (action_name Persist)
- (map action_name [Reserve;Register;Prepare;Classify;Release;Remove;Move;Observe;Finish]).
+ (map action_name [Reserve;Register;Prepare;MoveRegistered;Classify;Release;Remove;Move;Observe;Finish]).
 Definition action_value (value : action) : Schema.denote action_kind.
 Proof. refine (exist _ (action_name value) _). destruct value; cbn; auto 12. Defined.
 Definition transition_fields := [Field "state" KJson;Field "action" action_kind].
 Definition owner_of value := match value with
  | ReservationPersistence owner | Registering owner | RegistrationPersistence owner | Preparing owner
- | Releasing owner | Removing owner | Moving owner | Observing owner | TerminalPersistence owner _ | Complete owner _=>Some owner
+ | ArchivingRegistered owner | Releasing owner | Removing owner | Moving owner | Observing owner
+ | TerminalPersistence owner _ | Complete owner _=>Some owner
  | InitialPersistence owner | Classifying owner | NeedsResolution owner=>owner | _=>None end.
 Definition terminal_name value := match value with Released=>"released" | CheckoutReady=>"ready" | CheckoutArchived=>"archived" end.
 Definition change value phase action := Plan (State value.(operation) value.(metadata) phase) action.
@@ -87,6 +90,8 @@ Definition step (value : state) (event : observation) : plan :=
  match value.(current),event with
  | InitialPersistence owner,Persisted =>
    match value.(operation) with Create=>change value Reserving Reserve
+   | Archive=>match owner with Some owner=>change value (ArchivingRegistered owner) MoveRegistered
+       | None=>unresolved value end
    | _=>change value (Classifying owner) Classify end
  | InitialPersistence _,PersistenceFailed => unresolved value
  | Reserving,Reserved owner => change value (ReservationPersistence owner) Persist
@@ -98,6 +103,7 @@ Definition step (value : state) (event : observation) : plan :=
  | Registering owner,Failed | Preparing owner,Failed => change value (Classifying (Some owner)) Classify
  | Registering owner,GitRegistered => change value (RegistrationPersistence owner) Persist
  | Preparing owner,Prepared root workspace guidance => acknowledge (install value root workspace guidance) owner CheckoutReady
+ | ArchivingRegistered owner,ArchiveNeedsClassification => change value (Classifying (Some owner)) Classify
  | Classifying owner,Classified Missing =>
    match owner with Some owner=>acknowledge value owner Released | None=>unresolved value end
  | Classifying (Some owner),Classified OwnedUnregistered =>
@@ -111,7 +117,8 @@ Definition step (value : state) (event : observation) : plan :=
        then change value (Observing owner) Observe else unresolved value
    | RecoverArchive=>change value (Observing owner) Observe end
  | Releasing owner,Removed | Removing owner,Removed => acknowledge value owner Released
- | Moving owner,Moved root workspace => acknowledge (install value root workspace JNull) owner CheckoutArchived
+ | ArchivingRegistered owner,Moved root workspace | Moving owner,Moved root workspace =>
+   acknowledge (install value root workspace JNull) owner CheckoutArchived
  | Observing owner,Observed root workspace guidance => acknowledge (install value root workspace guidance) owner
      (match value.(operation) with RecoverCreate=>CheckoutReady | _=>CheckoutArchived end)
  | TerminalPersistence owner CheckoutReady,PersistenceFailed =>
@@ -149,6 +156,7 @@ Definition decode_observation source : option observation :=
  else if String.eqb kind "local_reserved" then option_map Reserved (parse_reservation (get source "reservation"))
  else if String.eqb kind "local_registered" then Some GitRegistered
  else if String.eqb kind "local_created" then Some (Prepared (get source "root") (get source "workspace") (get source "guidance"))
+ else if String.eqb kind "local_archive_needs_classification" then Some ArchiveNeedsClassification
  else if String.eqb kind "local_archived" then Some (Moved (get source "root") (get source "workspace"))
  else if String.eqb kind "local_observed" then Some (Observed (get source "root") (get source "workspace") (get source "guidance"))
  else if String.eqb kind "local_removed" then Some Removed

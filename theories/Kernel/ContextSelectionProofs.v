@@ -1,20 +1,25 @@
 From Stdlib Require Import String List Bool NArith PeanoNat.
 From Selvedge.Foundation Require Import Json JsonObjectsProofs NumbersProofs.
-From Selvedge.Foundation Require OptionList.
+From Selvedge.Foundation Require OptionListProofs.
 From Selvedge.Kernel Require Import Domain Numbers Codec ContextSelection ContextTypes ContextUpdates.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope N_scope.
+
+Local Lemma captured_invocation_is_checked captured invocation :
+ In (FunctionCall invocation) captured -> existsb is_invocation captured = true.
+Proof. intro Present. apply existsb_exists. now exists (FunctionCall invocation). Qed.
 
 Theorem an_unresolved_captured_call_cannot_be_compacted : forall captured whole invocation,
  In (FunctionCall invocation) captured -> has_output whole (call_id invocation) = false ->
  settled_calls captured whole = false.
 Proof.
  intros captured whole invocation Present Missing.
- unfold settled_calls.
+ unfold settled_calls. rewrite (captured_invocation_is_checked captured invocation Present).
  destruct (forallb _ captured) eqn:Settled; [|reflexivity].
  apply forallb_forall with (x := FunctionCall invocation) in Settled; [|exact Present].
- cbn in Settled; rewrite Missing in Settled; discriminate.
+ change (has_output whole (call_id invocation) = true) in Settled.
+ congruence.
 Qed.
 
 Theorem a_closed_prefix_contains_every_captured_call_output : forall history invocation,
@@ -23,6 +28,7 @@ Theorem a_closed_prefix_contains_every_captured_call_output : forall history inv
 Proof.
  intros history invocation Closed Present.
  unfold closed_prefix, settled_calls in Closed.
+ rewrite (captured_invocation_is_checked history invocation Present) in Closed.
  now apply forallb_forall with (x:=FunctionCall invocation) in Closed.
 Qed.
 
@@ -64,7 +70,8 @@ Theorem portable_replacement_keeps_the_exact_suffix : forall snapshot suffix can
  (tracked ++ fixed snapshot ++ artifact_items candidate ++ retained_messages suffix)%list.
 Proof.
  intros snapshot suffix candidate tracked selected.
- unfold portable_messages. rewrite selected. unfold replacement_prefix. rewrite Nat2N.id.
+ unfold portable_messages. rewrite selected. cbn [portable_messages_from].
+ unfold replacement_prefix. rewrite Nat2N.id.
  rewrite firstn_app, firstn_all, skipn_app, skipn_all, Nat.sub_diag. cbn.
  now rewrite app_nil_r, <- !app_assoc.
 Qed.
@@ -93,11 +100,10 @@ Qed.
 Local Lemma encoded_portable_messages_decode : forall messages,
  decode_portable_messages (map portable_message_json messages) = Some messages.
 Proof.
- induction messages as [|[speaker text] rest IH]; [reflexivity|].
- assert (First : decode_portable_message (portable_message_json (PortableMessage speaker text)) =
-   Some (PortableMessage speaker text)) by (destruct speaker; reflexivity).
- unfold decode_portable_messages in *.
- cbn [map OptionList.traverse]. now rewrite First, IH.
+ intro messages. apply OptionListProofs.traverse_accepts_in_order.
+ induction messages as [|[speaker text] rest IH]; cbn [map]; constructor.
+ - destruct speaker; reflexivity.
+ - exact IH.
 Qed.
 
 Local Lemma eligible_record_selects_its_captured_context :

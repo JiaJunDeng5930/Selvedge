@@ -29,7 +29,7 @@ Qed.
 
 Theorem unknown_document_callback_is_idle namespace snapshot lagged input state owner:
  Runtime.callback_owner input=Some owner->
- Selvedge.Browser.Documents.known_owner(Runtime.context namespace snapshot state)owner(SS.document_retention state)=false->
+ Selvedge.Browser.Documents.known_owner(Runtime.context namespace snapshot state)(SS.document_retention state)owner=false->
  Runtime.language_step namespace snapshot lagged input state=
  Selvedge.Interaction.Interactive.State.Decision(SS.interactive_state state)nil.
 Proof.

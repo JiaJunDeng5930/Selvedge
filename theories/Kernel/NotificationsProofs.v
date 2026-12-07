@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Programming Require Variant.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json JsonProofs JsonObjectsProofs RegistryProofs.
@@ -26,7 +27,7 @@ Proof.
    change (find_task owner before = Some current) in Found.
    unfold Notifications.task_events. destruct (contract_plugins (task_contract current)); [reflexivity|].
    rewrite Found,JsonProofs.equal_is_reflexive. unfold Notifications.history_events.
-   now rewrite Nat2N.id, skipn_all. }
+   now rewrite Nat2N.id, task_history_suffix, task_history_count, skipn_all. }
  unfold Notifications.envelope,Notifications.envelope_with,Notifications.batch,Notifications.batch_for.
  change (match (flat_map (fun '(owner,current) => Notifications.task_events before owner current before)
    (plugin_tasks before) ++ [])%list with

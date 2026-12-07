@@ -1,5 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Kernel Require Import Numbers Domain Codec State ModelRequest ContextTypes Images Conversation.
 Import ListNotations.
 Open Scope string_scope.
@@ -39,11 +40,12 @@ Definition pending_invocations (phase : activity) := match phase with
  | ReadyForHooks invocation _ remaining | CheckingHook _ _ invocation _ remaining => invocation :: remaining
  | _ => [] end.
 Definition snapshot_operations (parent : N) (value : task) :=
- task_history value ++ map (fun operation => inherited_call parent (operation_call operation)
-   (Some (operation_id operation,operation_result_route operation))) (task_operations value).
+ extend_messages (map (fun operation => inherited_call parent (operation_call operation)
+   (Some (operation_id operation,operation_result_route operation))) (task_operations value))
+   (task_messages value).
 Definition snapshot_history (parent : N) (value : task) :=
- snapshot_operations parent value ++
- map (fun invocation => inherited_call parent invocation None) (pending_invocations (task_activity value)).
+ extend_messages (map (fun invocation => inherited_call parent invocation None)
+   (pending_invocations (task_activity value))) (snapshot_operations parent value).
 Definition parent_context (change : context_change) :=
  let key := match change with Introduce value | Amend value _ _ => snapshot_key value | Remove key _ => key end in
  String.eqb (definition_kind (key_definition key)) "task_lifecycle".
@@ -54,7 +56,7 @@ Definition returned_content (value : message) :=
  | _ => true end.
 
 Definition side_return_messages through (source : task) :=
- filter returned_content (skipn (N.to_nat through) (task_history source)).
+ filter returned_content (task_history_after (N.to_nat through) source).
 
 Definition side_return_status id (source : task) :=
  match task_side_handoff source with
@@ -76,26 +78,15 @@ Definition message_images (value : message) := match value with
  | FunctionOutput _ result _ | OperationResult _ _ result _ => Images.result_images result
  | _ => [] end.
 
-Definition fork_receipt_history (receipt : message) (history : list message) :=
- match rev history with
- | UserMessage contents :: rest => rev rest ++ [receipt; UserMessage contents]
- | _ => history ++ [receipt] end.
+Definition fork_receipt_without_input (receipt : message) (history : ChunkedSequence.t message) :=
+ match ChunkedSequence.item_at (Nat.pred (ChunkedSequence.length history)) history with
+ | Some (UserMessage contents) => extend_messages [UserMessage contents] (ChunkedSequence.replace_last receipt history)
+ | _ => extend_messages [receipt] history end.
 
 Definition cancelled_call (value : call) := FunctionOutput (call_id value)
  (match call_origin value with
  | InitialAttempt => failure "cancelled_before_execution" "This tool was cancelled before dispatch"
  | RecoveryAttempt => failure "outcome_unknown" "This tool may already have run; cancellation does not undo it" end) true.
-Inductive user_interruption := ContextInterrupted | ModelInterrupted | ReasoningInterrupted.
-Definition user_interruption_message interruption :=
- match interruption with
- | ContextInterrupted => "Context observation interrupted by the user; no model request was sent"
- | ModelInterrupted => "Model request interrupted by the user"
- | ReasoningInterrupted => "Reasoning evaluation interrupted by the user; no model request was sent"
- end.
-(* These receipts keep the existing conversation history representation. *)
-Definition read_user_interruption message :=
- find (fun interruption => String.eqb message (user_interruption_message interruption))
-   [ContextInterrupted; ModelInterrupted; ReasoningInterrupted].
 Definition interrupted_phase (phase : activity) := match phase with
  | PendingCalls _ | ReadyForHooks _ _ _ | WaitingForInput _ _ => map cancelled_call (pending_invocations phase)
  | CheckingHook _ _ invocation _ remaining =>

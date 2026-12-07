@@ -210,9 +210,14 @@ Definition escape_char c : string :=
  if ascii_code c <? 32 then
    "\u00" ++ String (hex_char (ascii_code c/16)) (String (hex_char (ascii_code c mod 16)) "")
  else String c "".
-Fixpoint escape_acc s reversed:=match s with EmptyString=>String.concat ""(List.rev_append reversed [])
- |String c rest=>escape_acc rest(escape_char c::reversed)end.
-Definition escape_string s:=escape_acc s [].
+Fixpoint translate_acc (translate : ascii -> string) s reversed :=
+ match s with
+ | EmptyString => String.concat "" (List.rev_append reversed [])
+ | String c rest => translate_acc translate rest (translate c :: reversed)
+ end.
+Definition translate_bytes translate s := translate_acc translate s [].
+Definition escape_acc := translate_acc escape_char.
+Definition escape_string := translate_bytes escape_char.
 Definition quote s := """"++escape_string s++"""".
 Fixpoint render_json (value:json) : string :=
  match value with
@@ -220,3 +225,22 @@ Fixpoint render_json (value:json) : string :=
  | JNumber s=>s | JString s=>quote s
  | JArray values=>"["++String.concat "," (List.rev_append(fold_left(fun reversed value=>render_json value::reversed)values[])[])++"]"
  | JObject fields=>"{"++String.concat "," (List.rev_append(fold_left(fun reversed kv=>(quote(fst kv)++":"++render_json(snd kv))::reversed)fields[])[])++"}" end.
+
+Definition quoted_size value := 2 + String.length (escape_string value).
+Definition joined_size {A} (width : A -> nat) (values : list A) :=
+ match values with
+ | [] => 0
+ | first :: rest => fold_left (fun count value => S (count + width value)) rest (width first)
+ end.
+
+Definition reuse_array_size (_ : list json) (measure : unit -> nat) := measure tt.
+
+Fixpoint json_size (value : json) : nat :=
+ match value with
+ | JNull | JBool true => 4
+ | JBool false => 5
+ | JNumber source => String.length source
+ | JString source => quoted_size source
+ | JArray values => reuse_array_size values (fun _ => 2 + joined_size json_size values)
+ | JObject fields => 2 + joined_size (fun '(key, value) => S (quoted_size key + json_size value)) fields
+ end.

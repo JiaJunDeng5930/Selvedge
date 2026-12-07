@@ -1,5 +1,5 @@
 import { cloneJson } from './codec.mjs';
-import { audioSession, boundary } from './public/model-boundary.mjs';
+import { audioSession, boundary, hostStreamController } from './public/model-boundary.mjs';
 import { requireAudioAdmission, interpretBrowserObservation, browseDirectoryLocation, interpretAudioControl } from './model-api.ts';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -217,9 +217,8 @@ export class Service extends EventEmitter {
 
   #publishStreamNotice(event) {
     const key = `${naturalKey(event.task_id)}:${naturalKey(event.ticket)}`;
-    const current = this.#streams.get(key);
-    const { state } = boundary('browser.host_stream_step', { state: current ? [current] : [], notice: event });
-    if (state.length) this.#streams.set(key, state[0]);
+    const stream = this.#streams.get(key) ?? hostStreamController();
+    if (stream('notice', event)) this.#streams.set(key, stream);
     else this.#streams.delete(key);
     this.notify(event);
   }
@@ -1225,7 +1224,8 @@ export class Service extends EventEmitter {
   }
 
   browserStreams() {
-    return structuredClone([...this.#streams.values()]).map(stream => ({ ...stream, namespace: this.journal.namespace }));
+    return [...this.#streams.values()].flatMap(stream => stream('snapshot'))
+      .map(stream => ({ ...stream, namespace: this.journal.namespace }));
   }
 
   browserToolActivity() {

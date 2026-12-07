@@ -7,6 +7,7 @@ From Selvedge.Programming Require Import Schema.
 From Selvedge.Kernel Require Import Numbers Domain Codec Commands Context State Observation NativeTools Limits Search Pagination.
 From Selvedge.Generated Require Import Commands.
 From Selvedge.Kernel Require HistoryReferences.
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
 Open Scope string_scope.
@@ -16,11 +17,12 @@ Definition read_task (id after : N) (size : Pagination.size Pagination.history_l
  match find_task id value with
  | None => State.failure "task_not_found" "The target task does not exist"
  | Some task =>
-   let length := N.of_nat (List.length (task_history task)) in
+   let length := N.of_nat (task_history_length task) in
    if N.leb after length then
    State.success (JObject [("task", Publication.task_summary id task (world_features value));
     ("after", number after); ("cursor", number length); ("has_more", JBool (N.ltb (after+limit)%N length));
-    ("messages", JArray (map (HistoryReferences.public_message value id) (firstn (N.to_nat limit) (skipn (N.to_nat after) (task_history task)))))])
+    ("messages", JArray (map (HistoryReferences.public_message value id)
+      (task_history_range (N.to_nat after) (N.to_nat limit) task)))])
    else State.failure "invalid_page" "History cursor exceeds the current history"
  end.
 
@@ -28,9 +30,8 @@ Definition read_audio_context (id : N) (value : world) :=
  match find_task id value with
  | None => State.failure "task_not_found" "The target task does not exist"
  | Some task =>
-   let history := task_history task in
-   let cursor := List.length history in
-   let recent := skipn (cursor - N.to_nat Pagination.history_limit) history in
+   let cursor := task_history_length task in
+   let recent := task_history_after (cursor - N.to_nat Pagination.history_limit) task in
    State.success (JObject [("cursor",number (N.of_nat cursor));
      ("messages",JArray (map (HistoryReferences.public_message value id) recent))])
  end.
@@ -48,7 +49,10 @@ Theorem audio_history_reads_one_task id value task :
  read_audio_context id value = State.success (JObject [("cursor",number (N.of_nat cursor));
    ("messages",JArray (map (HistoryReferences.public_message value id)
      (skipn (cursor - N.to_nat Pagination.history_limit) history))) ]).
-Proof. intros found; unfold read_audio_context; now rewrite found. Qed.
+Proof.
+ intros found. unfold read_audio_context.
+ now rewrite found, task_history_count, task_history_suffix.
+Qed.
 Definition describe := JObject [
  ("commands", JArray (map (fun command => let name := CommandFields.wire_name (Selvedge.Kernel.Commands.declared_wire command) in
  JObject [("name", JString name);

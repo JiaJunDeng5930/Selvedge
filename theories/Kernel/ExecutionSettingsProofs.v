@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
@@ -61,5 +62,5 @@ Proof.
  all: cbn -[put_task]; eexists; split; [reflexivity|]; split;
    [eapply find_put_task; exact Found|]; repeat split; try reflexivity.
  - discriminate.
- - intros _. apply task_settings_revoke_a_reasoning_lease.
+ - intros _. rewrite task_history_append; apply task_settings_revoke_a_reasoning_lease.
 Qed.

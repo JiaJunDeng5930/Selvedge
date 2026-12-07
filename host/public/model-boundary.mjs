@@ -1,6 +1,7 @@
 import { callStructured, createDispatch, createRpc, createAudioSession, createAudioTransport,
-  createRemoteTransport, createRemoteConnector, createRemotePairing, createLocalResource, createCloudResource } from './generated/host-model.mjs';
-import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
+  createRemoteTransport, createRemoteConnector, createRemotePairing, createLocalResource, createCloudResource,
+  createHostStream, createProviderStream, prepareProviderEffect as prepareNativeProviderEffect } from './generated/host-model.mjs';
+import { numberText, numberFromJsonToken, parseJson, stringifyJson } from './lossless-json.mjs';
 
 export function unwrapResult(envelope) {
   if (envelope.ok) return envelope.value;
@@ -11,16 +12,6 @@ export function unwrapResult(envelope) {
   throw error;
 }
 
-export function numberText(value) {
-  if (value instanceof JsonNumber) return value.source;
-  if (typeof value === 'bigint') return value.toString();
-  if (typeof value === 'number') {
-    // DEFENSE: Native observations can be non-finite, which has no domain JSON representation.
-    if (!Number.isFinite(value)) throw new TypeError('Non-finite JSON number');
-    return Object.is(value, -0) ? '-0' : String(value);
-  }
-  return undefined;
-}
 const cachedOperations = new Set(['config.configuration_head', 'config.context_transport']);
 const lastResults = new Map();
 
@@ -38,6 +29,16 @@ export function invoke(entry, operation, source) {
 }
 export const boundary = (operation, source) => invoke(callStructured, operation, source);
 
+export function prepareProviderEffect(effect) {
+  const prepared = prepareNativeProviderEffect(numberText, numberFromJsonToken, effect);
+  return {
+    support: profile => unwrapResult(prepared.support(profile ?? null)),
+    request: (profile, realtime) => unwrapResult(prepared.request(profile, realtime ?? null)),
+    measure: profile => unwrapResult(prepared.measure(profile)),
+    echo: () => unwrapResult(prepared.echo()),
+  };
+}
+
 function openController(create, ...input) {
   const { step, activation } = create(numberText, numberFromJsonToken, ...input);
   return { call: (operation, source = null) => unwrapResult(step(operation, source)), activation };
@@ -53,3 +54,5 @@ export const remoteConnector = () => openController(createRemoteConnector).call;
 export const remotePairing = () => openController(createRemotePairing).call;
 export const localResource = input => openController(createLocalResource, input);
 export const cloudResource = input => openController(createCloudResource, input);
+export const hostStreamController = () => openController(createHostStream).call;
+export const providerStream = input => openController(createProviderStream, input).call;

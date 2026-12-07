@@ -11,7 +11,7 @@ Definition speech message := existsb(String.eqb(value_or ""(Conversation.json_me
 Definition hidden message := String.eqb(text "role" message)"speech_delegation_receipt".
 Definition user_interruption message :=
  if String.eqb (text "role" message) "error"
- then History.read_user_interruption (text "content" message) else None.
+ then Selvedge.Kernel.Domain.read_user_interruption (text "content" message) else None.
 Definition interrupted message := match user_interruption message with Some _=>true|None=>false end.
 Definition execution_error message := String.eqb (text "role" message) "error" && negb (interrupted message).
 Definition failed message :=
@@ -133,9 +133,9 @@ Definition detail message := match text "role" message with
 "++result_detail message
  |"hook_record"|"after_record"|"model_context"=>render_json (value_or JNull (field "content" message))
  |"error"=>match user_interruption message with
-    |Some History.ContextInterrupted=>"已停止读取上下文，消息尚未发给模型。"
-    |Some History.ModelInterrupted=>"已停止等待模型回复。"
-    |Some History.ReasoningInterrupted=>"已停止评估推理强度，消息尚未发给模型。"
+    |Some Selvedge.Kernel.Domain.ContextInterrupted=>"已停止读取上下文，消息尚未发给模型。"
+    |Some Selvedge.Kernel.Domain.ModelInterrupted=>"已停止等待模型回复。"
+    |Some Selvedge.Kernel.Domain.ReasoningInterrupted=>"已停止评估推理强度，消息尚未发给模型。"
     |None=>match field "content" message with Some (JString value)=>value|_=>title message end
     end
  |"context_replacement"=>"Context compacted; original conversation retained."

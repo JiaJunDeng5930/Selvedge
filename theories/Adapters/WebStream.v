@@ -1,4 +1,5 @@
 From Stdlib Require Import String List Bool NArith Ascii.
+From Selvedge.Foundation Require ByteStrings.
 From Selvedge.Adapters Require Import WebCommon ProviderCatalog.
 Import ListNotations.
 Open Scope string_scope.
@@ -70,7 +71,7 @@ Definition scan_character maximum (buffer : (list ascii * N) * stream_work) (cha
 Definition scan chunk reversed bytes work maximum :=
   fold_left (scan_character maximum) chunk (reversed,bytes,work).
 
-Definition sse_step (state : stream_state) (chunk : string) (maximum : N) :=
+Definition sse_step_characters (state : stream_state) (chunk : string) (maximum : N) :=
   let initial := StreamWork state [] "" in
     let reversed := fold_left (fun result byte => byte::result) (list_ascii_of_string state.(pending)) [] in
     match Utf8.chunks chunk with
@@ -80,6 +81,47 @@ Definition sse_step (state : stream_state) (chunk : string) (maximum : N) :=
     let pending := String.string_of_list_ascii (List.rev_append reversed []) in
     let state := work.(current) in
     work_json (StreamWork (StreamState pending state.(event_data) state.(event_bytes) state.(event_name) state.(after_cr)) work.(frames) work.(stream_error)) end.
+
+Definition line_pieces := ByteStrings.split_separators ["010"%char; "013"%char].
+
+Definition append_span maximum (work : stream_work) (span : string) :=
+ if String.eqb span "" then Some work
+ else let state := work.(current) in
+ let line := state.(pending) ++ span in
+ if N.of_nat (String.length line) <=? maximum then
+   Some (StreamWork (StreamState line state.(event_data) state.(event_bytes) state.(event_name) false)
+     work.(frames) work.(stream_error))
+ (* DEFENSE: On an oversized line the original scan retains exactly through
+    the first scalar that exceeds the budget, including that scalar. *)
+ else None.
+
+Definition end_line maximum (work : stream_work) (separator : ascii) :=
+ if work.(current).(after_cr) && Ascii.eqb separator "010"%char then set_after_cr work false
+ else set_after_cr (process_line work.(current).(pending) work maximum) (Ascii.eqb separator "013"%char).
+
+Definition scan_piece maximum (prior : option stream_work) (piece : string * option ascii) :=
+ match prior with
+ | None => None
+ | Some work =>
+   if String.eqb work.(stream_error) "" then
+     match append_span maximum work (fst piece) with
+     | None => None
+     | Some added => Some (match snd piece with
+       | None => added
+       | Some separator => end_line maximum added separator
+       end)
+     end
+   else Some work
+ end.
+
+Definition sse_step (state : stream_state) (chunk : string) (maximum : N) :=
+ if Utf8.well_formed chunk then
+   match fold_left (scan_piece maximum) (line_pieces chunk) (Some (StreamWork state [] "")) with
+   | Some work => work_json work
+   | None => sse_step_characters state chunk maximum
+   end
+ else err "Invalid ChatGPT Web JSON source".
+
 Fixpoint trim_chunks (values : list (N * string)) := match values with
   | [] => [] | item::rest => if Utf8.whitespace (fst item) then trim_chunks rest else values end.
 Definition trim_header value := match Utf8.chunks value with

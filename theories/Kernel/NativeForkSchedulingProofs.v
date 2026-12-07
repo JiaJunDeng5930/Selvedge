@@ -117,7 +117,7 @@ Qed.
 Theorem a_yielded_native_fork_keeps_the_world_and_prior_effects :
  forall advance fuel execute permitted before effects accepted retained step,
  existsb Scheduler.effect_requires_commit effects = false ->
- advance (SideContext.reconcile before) effects = Some (accepted,retained) ->
+ advance before (SideContext.reconcile before) effects = Some (accepted,retained) ->
  Scheduler.first_world_native_fork permitted accepted = Some step ->
  Scheduler.schedule_with advance (S fuel) execute permitted before effects =
    (accepted,retained ++ [ContinueScheduling]).

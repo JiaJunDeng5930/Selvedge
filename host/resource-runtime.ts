@@ -11,6 +11,7 @@ interface LocalPrimitives {
   local_reserve(state: State): Promise<JsonValue>;
   local_create(state: State): Promise<JsonValue>;
   local_prepare(state: State): Promise<JsonValue>;
+  local_archive_registered(state: State): Promise<JsonValue>;
   local_classify(state: State): Promise<JsonValue>;
   local_release(state: State): Promise<JsonValue>;
   local_remove(state: State): Promise<JsonValue>;
@@ -33,6 +34,7 @@ export async function runLocalResourceController(controller: ResourceController,
         case 'local_reserve': observation = await io.local_reserve(state); break;
         case 'local_create': observation = await io.local_create(state); break;
         case 'local_prepare': observation = await io.local_prepare(state); break;
+        case 'local_archive_registered': observation = await io.local_archive_registered(state); break;
         case 'local_classify': observation = await io.local_classify(state); break;
         case 'local_release': observation = await io.local_release(state); break;
         case 'local_remove': observation = await io.local_remove(state); break;

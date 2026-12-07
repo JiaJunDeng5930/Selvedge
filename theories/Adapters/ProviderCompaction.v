@@ -1,10 +1,8 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Foundation Require Import Json TextJson ModelWire.
-From Selvedge.Programming Require Import DeclarationFields.
+From Selvedge.Foundation Require Import Json TextJson.
 From Selvedge.Kernel Require Import Conversation.
 From Selvedge.Adapters Require Import Common.
-From Selvedge.Adapters Require ProviderCatalog OutputObservations.
-From Selvedge.Programming Require AdapterResult.
+From Selvedge.Adapters Require ProviderCatalog.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope N_scope.
@@ -82,23 +80,11 @@ Definition native_result (source : json) :=
 Definition summary_result (source : json) := success (JObject [
   ("summary_text", JString (String.concat "" (map (fun item =>
     String.concat "" (map (fun part => str part "text")
-      (items (get (Conversation.provider_value (get item "value")) "content"))))
+      (items (get (Selvedge.Kernel.Domain.provider_value (get item "value")) "content"))))
       (items (get source "items")))))]).
 Definition scope (source : json) := success (JString (TextJson.render_json (JArray [
   get (get source "profile") "provider"; get (get source "profile") "endpoint";
   get source "model"; get source "account_id"]))).
-Definition bind_item (scope item : json) : AdapterResult.outcome ModelWire.value :=
- if String.eqb (str item "type") "context" then
-   match DeclarationFields.decode OutputObservations.provider_fields item with
-   | Some fields => AdapterResult.Accepted (ModelWire.context (fst (snd fields)) [
-       ("type",JString "provider_receipt");("scope",scope);("item",JObject (fst (snd (snd fields))));
-       ("markdown_fences",OutputObservations.encode_fences (fst (snd (snd (snd fields)))))])
-   | None => AdapterResult.reject "Provider context observation is malformed" end
- else match ModelWire.decode item with
-   | Some result => AdapterResult.Accepted result
-   | None => AdapterResult.reject "Model output is malformed" end.
-Definition bind_output (source : json) := AdapterResult.render_outcome ModelWire.encode_items
- (AdapterResult.traverse (bind_item (get source "scope")) (items (get source "items"))).
 Definition headers (source : json) := success (JString
   (if equal (get source "status") (number 401) && boolean_field source "authorization" &&
       negb (boolean_field source "refreshed") then "refresh"
@@ -156,7 +142,6 @@ Definition call (operation : string) (source : json) : json :=
   else if String.eqb operation "backend.compaction_summary_result" then summary_result source
   else if String.eqb operation "backend.compaction_budget" then budget source
   else if String.eqb operation "backend.compaction_scope" then scope source
-  else if String.eqb operation "backend.compaction_bind_output" then bind_output source
   else if String.eqb operation "backend.compaction_headers" then headers source
   else if String.eqb operation "backend.compaction_measurement_plan" then measurement_plan source
   else if String.eqb operation "backend.compaction_scope_changed" then scope_changed source

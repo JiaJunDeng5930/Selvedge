@@ -36,6 +36,20 @@ Definition card_title_parts (text : string) : list DOM.node :=
  end.
 Definition flag (value:bool) := if value then "true" else "false".
 Definition empty := JObject [].
+Definition reading_history_block key index children :=
+ DOM.Element (key++"/reading-block/"++show_nat index)%string "div"
+   [("data-reading-block","")] [] [] empty children.
+Fixpoint reading_history_blocks key index count pending blocks (children : list DOM.node) :=
+ match children with
+ | [] => List.rev_append blocks (List.rev pending)
+ | [tail] => List.rev_append blocks (List.rev_append pending [tail])
+ | child :: rest =>
+   let pending := child :: pending in
+   if Nat.eqb (S count) 64 then
+     reading_history_blocks key (S index) 0 []
+       (reading_history_block key index (List.rev pending) :: blocks) rest
+   else reading_history_blocks key index (S count) pending blocks rest
+ end.
 Definition task_row_native_key key := (key++"/row")%string.
 Definition event key generation name kind gesture :=
  DOM.Binding name kind (DOM.ElementTarget key (Gesture.gesture_name gesture) generation).
@@ -977,10 +991,14 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  |Roles.WorkTabGroup=>styles++[("max-inline-size",Typography.px
    (List.length(S.node_children value)*Typography.scaled(Layout.root_font_size_milli env)232))]
  |_=>styles end in
- let styles:=match role,meaning with
- |Roles.Content,S.Region=>if fact_content(S.node_children value)then
-   styles++[("display","flex");("flex-direction","column");("gap","4px")]else styles
- |_,_=>styles end in
+ let '(attrs,styles):=match role,meaning with
+ |Roles.Content,S.Region=>
+   let facts:=S.node_children value in
+   if fact_content facts then
+    let attrs:=match facts with [ _;_ ]=>("data-labelled-fact","")::attrs|_=>attrs end in
+    (attrs,styles++[("display","flex");("flex-direction","column");("gap","4px")])
+   else (attrs,styles)
+ |_,_=>(attrs,styles) end in
  let element tag extra events metadata content:=
  let field_styles:=if String.eqb tag "input" || String.eqb tag "textarea" || String.eqb tag "select"
    then native_field_properties (match attribute_value "type" extra with Some kind=>kind|None=>"" end)
@@ -1325,7 +1343,8 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     |_=>[] end) [] empty children
  |S.ReadingTimeline task_view reader_generation=>element "section"
  [("data-reading-root","true");("data-task-id",text_number(NavigationIdentity.task_view_task task_view));
-  ("data-reader-generation",text_number reader_generation)] [] empty children
+  ("data-reader-generation",text_number reader_generation)] [] empty
+   (reading_history_blocks key 0 0 [] [] children)
  |S.PageBody page=>DOM.Element key (role_tag role) attrs (styles++Layout.page_properties env page) [] empty children
  |S.PageRegion region position=>
    let region_attr:=[("data-page-region",Composition.region_name region)] in
@@ -1478,7 +1497,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
    [("data-task-tree-row","");("data-task-status",status);("data-reveal-on-layout",flag selected)]
    [("display","flex");("align-items","center");("min-inline-size","0")] [] empty
    (map row_control (filter(fun pair=>negb(nested pair))paired)) in
- element "div" [("data-task-id",text_number task);("aria-current",flag selected);("data-task-tree-entry","")] [] empty
+ element "div" [("data-task-id",text_number task);("data-task-tree-entry","")] [] empty
  (row::map snd(filter nested paired))
  |S.ObjectGroup object=>element "section"
    [("aria-labelledby",group_heading_keys key(S.node_children value))][]empty

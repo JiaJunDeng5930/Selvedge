@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { on } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Service } from '../host/service.mjs';
 import { defaultConfig, validateConfig } from '../host/config.mjs';
+import { interactiveMarkdownFixture } from './fixtures/interactive-markdown.mjs';
+import { taskIdle } from './fixtures/task-idle.mjs';
 
 async function eventually(observe) {
   const deadline = Date.now() + 5000;
@@ -126,6 +129,74 @@ test('a stopped voice session cannot close or write to the same browser after re
   assert.equal(events.some(event => event.text === 'retired data'), false);
   assert.equal(events.some(event => event.session_id === second.id && ['error', 'stopped'].includes(event.type)), false);
   await service.audioStop(second.id, input.browser_id);
+});
+
+test('a live voice transcript stays responsive with thousands of earlier ordinary messages', { timeout: 60000 }, async t => {
+  const wire = transport();
+  const fixture = await interactiveMarkdownFixture({ audioOptions: wire.options });
+  t.after(() => fixture.close());
+  async function prepareConversation(size) {
+    const { reply } = await fixture.command({ op: 'create_idle', profile: 'interactive' });
+    assert.equal(reply.ok, true);
+    const task = reply.result.task_id;
+    let cursor = 0;
+    for (let start = 0; start < size; start += 8192) {
+      const request = fixture.requests.length;
+      const { reply } = await fixture.command({ op: 'send', task_id: task, message: 'Prepare the next part of the report.' });
+      assert.equal(reply.ok, true);
+      await eventually(() => fixture.requests[request]);
+      fixture.finish(request, { output: Array.from({ length: Math.min(size - start, 8192) }, (_, item) => ({
+        id: `msg_${request}_${item}`, role: 'assistant', type: 'message',
+        content: [{ type: 'output_text', text: `Report passage ${start + item + 1}.` }],
+      })) });
+      ({ cursor } = await taskIdle(fixture.running.service, task, 30000));
+    }
+    assert.ok(cursor >= size);
+    return { task, cursor };
+  }
+  const short = await prepareConversation(64);
+  const long = await prepareConversation(16384);
+  await fixture.restart();
+
+  const transcript = 'Keep this voice transcript with the report.';
+  const browser_id = 'voice-pressure';
+  const itemCount = 96;
+  const { service } = fixture.running;
+  async function observeAudio(matches) {
+    for await (const [event] of on(service, 'audio', { signal: AbortSignal.timeout(5000) })) {
+      if (matches(event)) return event;
+    }
+  }
+  async function completeVoiceFollowUps({ task, cursor }) {
+    const [ready, session] = await Promise.all([
+      observeAudio(event => event.type === 'ready' && event.task_id === task),
+      service.audioCreate({ browser_id, connection: 'audio-fixture', task_id: task, sdp: 'v=0' }),
+    ]);
+    assert.equal(ready.session_id, session.id);
+    const socket = wire.sockets.at(-1);
+    async function publish(item_id) {
+      const published = observeAudio(event => event.session_id === session.id && event.type === 'transcript' &&
+        event.final && event.item_id === item_id);
+      socket.provider({ type: 'turn.done', turn: { role: 'user', id: item_id, transcript } });
+      assert.equal((await published).text, transcript);
+    }
+    const start = performance.now();
+    for (let index = 0; index < itemCount; index++) await publish(`voice-${index}`);
+    const elapsed = performance.now() - start;
+    await publish('voice-0');
+    const result = await service.audioStop(session.id, browser_id);
+    assert.equal(String(result.transcripts), String(itemCount));
+    const { reply } = await fixture.command({ op: 'read', task_id: task, after: cursor, limit: 100 });
+    assert.equal(reply.ok, true);
+    assert.deepEqual(reply.result.messages.filter(message => message.role === 'speech_transcript')
+      .map(message => [message.item_id, message.content]),
+    Array.from({ length: itemCount }, (_, index) => [`voice-${index}`, transcript]));
+    return elapsed;
+  }
+  const small = await completeVoiceFollowUps(short);
+  const large = await completeVoiceFollowUps(long);
+  assert.ok(large < Math.max(small + 50, small * 1.85),
+    `Finalized voice transcripts took ${small.toFixed(0)} ms with 64 previous messages and ${large.toFixed(0)} ms with 16,384`);
 });
 
 

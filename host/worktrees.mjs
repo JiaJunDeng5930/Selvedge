@@ -107,7 +107,8 @@ async function verifyTree(root, reservation) {
   const entry = await lstat(root, { bigint: true });
   const link = await lstat(path.join(root, '.git'));
   const administration = await realpath((await git(root, ['rev-parse', '--absolute-git-dir'])).trim());
-  const backlink = (await readFile(path.join(administration, 'gitdir'), 'utf8')).trim();
+  const registeredLink = await readFile(path.join(administration, 'gitdir'), 'utf8');
+  const backlink = registeredLink.trim();
   const repositoryCommon = await commonDirectory(reservation.repository);
   const checkoutCommon = await commonDirectory(root);
   control('git_admit', { root, canonical_root: await realpath(root),
@@ -115,6 +116,10 @@ async function verifyTree(root, reservation) {
     git_link_file: link.isFile(), backlink: await realpath(path.resolve(administration, backlink)),
     dev: String(entry.dev), ino: String(entry.ino), reservation,
     repository_common_dir: repositoryCommon, checkout_common_dir: checkoutCommon });
+  // An ordinary linked checkout is registered directly under the common Git directory.
+  const expectedLink = path.join(root, '.git');
+  return path.dirname(administration) === path.join(repositoryCommon, 'worktrees') &&
+    (registeredLink === expectedLink || registeredLink === `${expectedLink}\n`);
 }
 
 function completion(effect, result) {
@@ -139,6 +144,12 @@ function archiveOutcome(receipt) {
   return { ok: true, outcome: receipt.status === 'released'
     ? { kind: 'reservation_released', previous_root: receipt.reservation.canonical_root }
     : { kind: 'archived_at', root: receipt.root } };
+}
+
+async function archiveEntry(filename) {
+  try { return await lstat(filename); }
+  // DEFENSE: A checkout can already have moved, or its original reservation can require resolution.
+  catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null; throw error; }
 }
 
 /** Report physical facts separately from the controller's cleanup/archive intent. */
@@ -266,8 +277,24 @@ export async function archiveManagedWorktree(effect, { home, signal, worktreeNam
     const files = await locations(home, effect.task_id, worktreeNamespace);
     boundary('effect.worktree_path', { operation: 'archive', files, root: effect.root });
     const receipt = await readReceipt(files, effect.task_id, effect.source_root);
+    async function move(state, currentRoot) {
+      if (currentRoot !== files.archived) await git(currentRoot, ['worktree', 'move', '--', currentRoot, files.archived], { signal });
+      const workspace = boundary('effect.worktree_workspace', {
+        workspace: state.workspace, previous: effect.root, next: files.archived, descendants: true,
+      });
+      return { kind: 'local_archived', root: files.archived, workspace };
+    }
     const result = await runLocalResource({ operation: 'archive', receipt }, files, {
       ...localOwnership(files),
+      async local_archive_registered(state) {
+        if (effect.root === files.active) {
+          const [link, archived] = await Promise.all([archiveEntry(path.join(files.active, '.git')), archiveEntry(files.archived)]);
+          // Git move checks the destination against its registrations, including a registered but absent path.
+          if (link?.isFile() && archived === null && await verifyTree(files.active, state.reservation))
+            return move(state, files.active);
+        }
+        return { kind: 'local_archive_needs_classification' };
+      },
       async local_archive(state) {
         let currentRoot = effect.root;
         try { await lstat(currentRoot); }
@@ -277,11 +304,7 @@ export async function archiveManagedWorktree(effect, { home, signal, worktreeNam
           currentRoot = files.archived;
         }
         await verifyTree(currentRoot, state.reservation);
-        if (currentRoot !== files.archived) await git(currentRoot, ['worktree', 'move', '--', currentRoot, files.archived], { signal });
-        const workspace = boundary('effect.worktree_workspace', {
-          workspace: state.workspace, previous: effect.root, next: files.archived, descendants: true,
-        });
-        return { kind: 'local_archived', root: files.archived, workspace };
+        return move(state, currentRoot);
       },
     });
     if (result.errors.length) throw result.errors[0];

@@ -40,6 +40,9 @@ Use a focused branch; do not commit directly to main. Protect other work.
 Use Conventional Commits: type(scope): description, with type feat, fix, docs,
 refactor, test or chore and an English lowercase imperative description.
 
+Apply the [implementation replacement requirement](requirements/Engineering.v)
+when retiring an execution path.
+
 `bun run check` reports known implementation-path simplifications in new or
 modified Gallina definitions. Review any uses of the intermediate value. When
 its only purpose is to feed the next operation, use the direct equivalent.

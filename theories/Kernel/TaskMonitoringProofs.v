@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import String List Bool NArith PeanoNat Lia.
 From Selvedge.Kernel Require Import Domain State Conversation TaskMonitoring TaskWake.
 From Selvedge.Kernel Require HistoryReferences.
@@ -17,7 +18,7 @@ Theorem monitoring_preserves_actual_assistant_output value source task position 
 Proof.
  intros Found Located Authored.
  assert (Resolved : HistoryReferences.resolve value (OutputReference source position) = Some output).
- { unfold HistoryReferences.resolve. cbn. now rewrite Found, Located. }
+ { unfold HistoryReferences.resolve. cbn. now rewrite Found, task_history_item, Located. }
  unfold authored_output in Authored.
  destruct (assistant_output item) as [[origin text]|] eqn:Output; [|discriminate].
  destruct (N.eqb source (origin_producer origin) && negb (String.eqb text ""%string)) eqn:Owned; [|discriminate].

@@ -181,9 +181,7 @@ Definition task_side_return_status snapshot task :=
  value<-World.find_task task snapshot;;
  string_field "side_return_status" value.
 Definition side_children snapshot parent :=
- let observe value:=entry<-observe_task value;;Some (task_id entry, observed_side_parent value) in
- option_map (fun entries=>map fst (filter (fun entry=>same_id (Some parent) (snd entry)) entries))
-   (bind (World.task_rows snapshot) (traverse observe)).
+ value<-World.find_task parent snapshot;; list_field natural "side_children" value.
 Definition task_timeline id snapshot :=
  value<-World.find_task id snapshot;;
  option_map(Audit.retained 0)(array_field "history" value).

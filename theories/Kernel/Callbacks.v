@@ -75,7 +75,7 @@ Definition model_completed id ticket outcome value :=
  model_completed_using id ticket outcome value (fun _ result _ => result) (ignored value).
 Definition model_completion id ticket outcome value :=
  model_completed_using id ticket outcome value
-   (fun source result batch => (result,(List.length (task_history source),batch)))
+   (fun source result batch => (result,(task_history_length source,batch)))
    (ignored value,(0%nat,([],[]))).
 Definition context_diagnostic (diagnostic : string) (history : list message) :=
  (* DEFENSE: A persistently unreadable source is observed before every generation;
@@ -147,7 +147,7 @@ Definition reasoning_completed (id ticket : N) (outcome : Reasoning.outcome) (va
  RequestReceiver.deliver id value (RequestReceiver.pending_phase RequestReceiver.ReasoningReceiver ticket)
    (fun target source_length => let task := TaskScope.selected target in
     (* DEFENSE: The evaluator lease belongs to its captured history revision. *)
-    let changes := if Nat.eqb source_length (List.length (task_history task))
+    let changes := if Nat.eqb source_length (task_history_length task)
       then Reasoning.complete_changes id outcome task
       else TaskChange.ChangePhase ReadyForModel :: TaskWake.promote_changes (with_activity ReadyForModel task) in
     acknowledged (TaskChange.interpret (TaskChange.Plan value target changes))).

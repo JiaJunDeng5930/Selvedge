@@ -1,5 +1,6 @@
 From Stdlib Require Import List NArith.
 From Selvedge.Foundation Require Import RegistryProofs.
+From Selvedge.Foundation Require ChunkedSequenceProofs.
 From Selvedge.Kernel Require Import Domain State.
 From Selvedge.Kernel Require Import TaskScope TaskChange.
 Import ListNotations.
@@ -33,7 +34,7 @@ Proof.
  cbn [TaskChange.task_focus Focus.split TaskChange.task_parts transition
    task_lifecycle task_history task_queued task_model_cursor fst snd].
  destruct (step (Mutable lifecycle queued consumed)) as [next [messages|]].
- - exists messages; reflexivity.
+ - exists messages; apply ChunkedSequenceProofs.contents_extend.
  - exists []; rewrite app_nil_r; reflexivity.
 Qed.
 

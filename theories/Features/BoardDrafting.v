@@ -49,8 +49,7 @@ Definition prompt card retitle before := Titles.board_prompt
  (F.draft_title (F.card_contents card)) (F.draft_description (F.card_contents card)) retitle.
 Definition fresh_card draft now := F.Card 0 draft None false now now F.NoEnrichment "" false.
 Definition fresh_id before := IndexedRegistry.next (F.board_card_registry (F.feature_board (world_features before))).
-Definition live_count before := List.length (filter (fun card => match card with
- Some _ => true | None => false end) (F.board_cards (F.feature_board (world_features before)))).
+Definition live_count before := BoardFacts.CardIds.cardinal (BoardFacts.retained_cards (BoardFacts.dependencies before)).
 
 (** New and revised drafts retain only their distinct admission observations.
     Identity, retitle mode and receiver position are interpretations

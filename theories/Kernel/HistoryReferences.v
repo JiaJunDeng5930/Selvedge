@@ -1,5 +1,6 @@
 From Stdlib Require Import String List.
 From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Kernel Require Import Domain State.
 From Selvedge.Kernel Require Codec Conversation.
 Import ListNotations.
@@ -9,18 +10,20 @@ Definition resolve (value : world) (reference : output_reference) :=
  let owner := referenced_task reference in
  match find_task owner value with
  | Some source =>
-   match nth_error (task_history source) (referenced_position reference) with
+   match task_history_at (referenced_position reference) source with
    | Some entry => Conversation.authored_output owner entry
    | None => None end
  | None => None end.
 
 Definition valid (value : world) :=
  forallb (fun task =>
-  forallb (fun item => match item with
+  let rejects item := match item with
    | MonitoredOutput reference => match resolve value reference with
-     | Some (origin,_) => match origin_assistant_phase origin with Some _ => true | None => false end
-     | None => false end
-   | _ => true end) (task_history task)) (world_tasks value).
+     | Some (origin,_) => match origin_assistant_phase origin with Some _ => None | None => Some tt end
+     | None => Some tt end
+   | _ => None end in
+  match ChunkedSequence.find_map rejects (task_messages task) with
+  | Some _ => false | None => true end) (world_tasks value).
 
 Definition monitored_json value reference :=
  match resolve value reference with

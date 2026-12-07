@@ -15,7 +15,7 @@ Definition parent_phase (parent : task) : text_value true.
 Proof. refine (exist _ (Domain.activity_name (task_activity parent)) _); destruct (task_activity parent); reflexivity. Defined.
 Definition observe_parent (id : N) (parent value : task) :=
  let current := Snapshot (parent_key id)
-   (counter_revision (N.succ (N.of_nat (List.length (task_history value)))))
+   (counter_revision (N.succ (N.of_nat (task_history_length value))))
    (exist _ (tt,(parent_status parent,(parent_phase parent,tt))) eq_refl) in
  match ContextUpdates.replace_snapshot current (ContextUpdates.bindings (task_history value)) with
  | Some change => Some (append_history [ContextObservation change] value) | None => None end.

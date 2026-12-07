@@ -1,4 +1,4 @@
-From Stdlib Require Import String List Bool NArith PeanoNat Lia.
+From Stdlib Require Import String List Bool NArith PeanoNat Ascii Lia.
 From Selvedge.Foundation Require Import Json TextJson.
 From Selvedge.Adapters Require Import Common WebStream.
 Import ListNotations.
@@ -104,15 +104,13 @@ Proof.
  - intros _;exact within.
 Qed.
 
-(** The host starts with empty pending text, retains only successful states and
-    keeps one maximum for the stream. The step preserves that established bound. *)
-Theorem production_successful_sse_step_preserves_line_byte_limit : forall state chunk maximum value,
+Local Lemma character_step_preserves_line_byte_limit : forall state chunk maximum value,
  N.of_nat (String.length (WebStream.pending state)) <= maximum ->
- WebStream.sse_step state chunk maximum = success value -> get value "error" = JNull ->
+ WebStream.sse_step_characters state chunk maximum = success value -> get value "error" = JNull ->
  N.of_nat (String.length (str (get value "state") "pending")) <= maximum.
 Proof.
  intros state chunk maximum value within accepted no_error.
- unfold WebStream.sse_step in accepted.
+ unfold WebStream.sse_step_characters in accepted.
  destruct (Utf8.chunks chunk) as [characters|] eqn:characters_valid;[|discriminate].
  pose proof (sse_initial_line_budget state maximum within) as initial.
  pose proof (sse_scan_preserves_line_budget characters _ _ _ _ initial) as scanned.
@@ -129,4 +127,85 @@ Proof.
    rewrite decoded_string_length,rev_append_rev,List.app_nil_r,length_rev,consistent.
    now apply bounded.
  - inversion accepted;subst value;discriminate no_error.
+Qed.
+
+Local Definition line_within maximum (work : WebStream.stream_work) :=
+ WebStream.stream_error work = "" ->
+ N.of_nat (String.length (WebStream.pending (WebStream.current work))) <= maximum.
+
+Local Lemma accepted_line_clears_pending : forall maximum line work,
+ WebStream.stream_error (WebStream.process_line line work maximum) = "" ->
+ WebStream.pending (WebStream.current (WebStream.process_line line work maximum)) = "".
+Proof.
+ intros maximum line work.
+ unfold WebStream.process_line.
+ destruct (String.eqb line ""); [reflexivity|].
+ destruct (WebStream.field_parts line) as [name part].
+ destruct (String.eqb name "event").
+ - destruct (_ <=? maximum); [reflexivity|discriminate].
+ - destruct (String.eqb name "data"); [|reflexivity].
+   destruct (_ <=? maximum); [reflexivity|discriminate].
+Qed.
+
+Local Lemma end_line_within : forall maximum work separator,
+ line_within maximum work -> line_within maximum (WebStream.end_line maximum work separator).
+Proof.
+ intros maximum work separator within.
+ unfold WebStream.end_line, line_within, WebStream.set_after_cr.
+ destruct (WebStream.after_cr (WebStream.current work) && Ascii.eqb separator "010"%char);
+   cbn; [exact within|].
+ intro accepted. rewrite (accepted_line_clears_pending _ _ _ accepted). apply N.le_0_l.
+Qed.
+
+Local Lemma append_span_within : forall maximum work span next,
+ line_within maximum work ->
+ WebStream.append_span maximum work span = Some next ->
+ line_within maximum next.
+Proof.
+ intros maximum work span next within.
+ unfold WebStream.append_span.
+ destruct (String.eqb span ""); [now intros [= <-]|].
+ destruct (_ <=? maximum) eqn:within_limit; [|discriminate].
+ intros [= <-] _. now apply N.leb_le in within_limit.
+Qed.
+
+Local Definition result_within maximum result :=
+ match result with None => True | Some work => line_within maximum work end.
+
+Local Lemma scan_piece_within : forall maximum result piece,
+ result_within maximum result -> result_within maximum (WebStream.scan_piece maximum result piece).
+Proof.
+ intros maximum [work|] [span [separator|]] within; cbn [WebStream.scan_piece fst snd]; try exact I;
+ destruct (String.eqb (WebStream.stream_error work) ""); try exact within;
+ destruct (WebStream.append_span maximum work span) as [next|] eqn:appended; try exact I.
+ - apply end_line_within. exact (append_span_within maximum work span next within appended).
+ - exact (append_span_within maximum work span next within appended).
+Qed.
+
+Local Lemma scan_pieces_within : forall pieces maximum result,
+ result_within maximum result ->
+ result_within maximum (fold_left (WebStream.scan_piece maximum) pieces result).
+Proof.
+ induction pieces as [|piece pieces IH]; intros maximum result within; cbn [fold_left];
+ [exact within|]. apply IH. now apply scan_piece_within.
+Qed.
+
+(** The host retains successful states and keeps one maximum for the stream. *)
+Theorem production_successful_sse_step_preserves_line_byte_limit : forall state chunk maximum value,
+ N.of_nat (String.length (WebStream.pending state)) <= maximum ->
+ WebStream.sse_step state chunk maximum = success value -> get value "error" = JNull ->
+ N.of_nat (String.length (str (get value "state") "pending")) <= maximum.
+Proof.
+ intros state chunk maximum value initial accepted no_error.
+ unfold WebStream.sse_step in accepted.
+ destruct (Utf8.well_formed chunk); [|discriminate].
+ pose proof (scan_pieces_within (WebStream.line_pieces chunk) maximum
+   (Some (WebStream.StreamWork state [] "")) (fun _ => initial)) as within.
+ destruct (fold_left (WebStream.scan_piece maximum) (WebStream.line_pieces chunk)
+   (Some (WebStream.StreamWork state [] ""))) as [work|].
+ - unfold WebStream.work_json in accepted.
+   destruct (String.eqb (WebStream.stream_error work) "") eqn:no_failure.
+   + apply String.eqb_eq in no_failure. inversion accepted; subst value. now apply within.
+   + inversion accepted; subst value. discriminate no_error.
+ - exact (character_step_preserves_line_byte_limit state chunk maximum value initial accepted no_error).
 Qed.

@@ -20,8 +20,22 @@ let from_source initial transition number_text number source =
 let from_value initial transition number_text number =
   controller transition number_text number initial
 
+let prepare_provider_effect number_text number source =
+  let effect = read_input source number_text in
+  let profile value = "profile", read_input value number_text in
+  let call operation fields =
+    Json.to_js number (Model.@ENTRY@ operation (Model.JObject (("effect", effect) :: fields))) in
+  Js.Unsafe.obj [|
+    "support", Js.Unsafe.inject (Js.wrap_callback (fun value -> call "backend.support" [profile value]));
+    "request", Js.Unsafe.inject (Js.wrap_callback (fun value realtime ->
+      call "backend.request" [profile value; "realtime", read_input realtime number_text]));
+    "measure", Js.Unsafe.inject (Js.wrap_callback (fun value -> call "backend.compaction_model_request" [profile value]));
+    "echo", Js.Unsafe.inject (Js.wrap_callback (fun () -> call "backend.echo" []))
+  |]
+
 let () =
   let runtime = Js.Unsafe.get Js.Unsafe.global "@GLOBAL@" in
+  Js.Unsafe.set runtime "prepareProviderEffect" (Js.wrap_callback prepare_provider_effect);
   Js.Unsafe.set runtime "createDispatch" (Js.wrap_callback
     (from_value Model.selvedge_host_dispatch_initial Model.selvedge_host_dispatch_step));
   Js.Unsafe.set runtime "createRpc" (Js.wrap_callback
@@ -39,4 +53,10 @@ let () =
   Js.Unsafe.set runtime "createLocalResource" (Js.wrap_callback
     (from_source Model.selvedge_host_local_resource_initial Model.selvedge_host_local_resource_step));
   Js.Unsafe.set runtime "createCloudResource" (Js.wrap_callback
-    (from_source Model.selvedge_host_cloud_resource_initial Model.selvedge_host_cloud_resource_step))
+    (from_source Model.selvedge_host_cloud_resource_initial Model.selvedge_host_cloud_resource_step));
+  Js.Unsafe.set runtime "createProviderStream" (Js.wrap_callback
+    (from_source Model.selvedge_host_provider_stream_initial
+      (fun _ state event -> Model.selvedge_host_provider_stream_step state event)));
+  Js.Unsafe.set runtime "createHostStream" (Js.wrap_callback
+    (from_value (Model.selvedge_host_browser_live_stream_initial, Model.JNull)
+      Model.selvedge_host_browser_live_stream_step))

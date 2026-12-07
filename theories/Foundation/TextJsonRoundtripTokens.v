@@ -36,7 +36,8 @@ Proof.
 Qed.
 
 Lemma escape_string_spec : forall text, escape_string text = escaped text.
-Proof. intro text. unfold escape_string. rewrite escape_acc_spec. reflexivity. Qed.
+Proof. intro text. change (escape_acc text [] = escaped text).
+ rewrite escape_acc_spec. reflexivity. Qed.
 
 Lemma quoted_acc_character : forall character fuel rest reversed,
  quoted_acc (S fuel) (escape_char character ++ rest) reversed =

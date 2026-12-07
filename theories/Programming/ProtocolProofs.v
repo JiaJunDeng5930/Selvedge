@@ -1,5 +1,6 @@
 From Stdlib Require Import String List Bool NArith Numbers.DecimalString Numbers.DecimalN.
 From Selvedge.Foundation Require Import Json Numbers NumbersProofs.
+From Selvedge.Foundation Require OptionListProofs.
 From Selvedge.Programming Require Import Schema SchemaProofs.
 Import ListNotations.
 
@@ -9,10 +10,18 @@ Lemma array_wire_roundtrip : forall (A : Type) (encode : A -> json) (decode : js
  forall values, exists canonical,
  decode_list decode (map encode values) = Some canonical /\ map encode canonical = map encode values.
 Proof.
- intros A encode decode Each values; induction values as [|value rest IH].
- - exists []; split; reflexivity.
- - destruct (Each value) as [head [Head Wire]], IH as [tail [Tail Wires]].
-   exists (head :: tail). cbn. rewrite Head, Tail, Wire, Wires; split; reflexivity.
+ intros A encode decode Each values.
+ assert (Admission : exists canonical, Forall2 (fun value decoded =>
+   decode (encode value) = Some decoded /\ encode decoded = encode value) values canonical).
+ { induction values as [|value rest IH].
+   - exists []; constructor.
+   - destruct (Each value) as [head Decoded], IH as [tail Tail].
+     exists (head :: tail). now constructor. }
+ destruct Admission as [canonical Admission]. exists canonical. split.
+ - apply OptionListProofs.traverse_accepts_in_order.
+   induction Admission as [|value decoded rest suffix [Decoded Wire] Tail IH]; cbn [map]; now constructor.
+ - induction Admission as [|value decoded rest suffix [Decoded Wire] Tail IH]; cbn [map];
+     [reflexivity|now rewrite Wire, IH].
 Qed.
 Fixpoint protocol_kinds (description : kind) := match description with
  | KInteger | KDecimal => false | KArray element | KOptional element => protocol_kinds element | _ => true end.

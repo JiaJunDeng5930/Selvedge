@@ -133,8 +133,7 @@ Definition speech_transcript (id : N) (session_value item_value : D.denote D.non
  match find_task id value with
  | None => reject "task_not_found" "The target task does not exist" value
  | Some task =>
-   match find (fun message => match message with SpeechTranscript owner actual_session actual_item _ _ _ =>
-     N.eqb owner id && String.eqb session actual_session && String.eqb item actual_item | _ => false end) (task_history task) with
+   match task_speech_receipt (transcript_address id session item) task with
    | Some message => if Json.equal (message_json id message) (message_json id (SpeechTranscript id session item speaker completion text))
      then accept JNull value [] else reject "speech_conflict" "A transcript identity already has different committed content" value
    | None => match task_lifecycle task with
@@ -151,8 +150,7 @@ Definition speech_delegation (id : N) (session_value identity_value : D.denote D
  | None => reject "task_not_found" "The target task does not exist" value
  | Some task =>
    let result replayed := JObject [("replayed",JBool replayed)] in
-   match find (fun message => match message with SpeechDelegation owner actual_session actual_identity _ _ =>
-     N.eqb owner id && String.eqb session actual_session && String.eqb identity actual_identity | _ => false end) (task_history task) with
+   match task_speech_receipt (delegation_address id session identity) task with
    | Some message => if Json.equal (message_json id message) (message_json id (SpeechDelegation id session identity mode text))
      then accept (result true) value [] else reject "speech_conflict" "A delegation identity already has different committed content" value
    | None =>
@@ -175,7 +173,7 @@ Definition return_side (id : N) (value : world) :=
    | None => reject "not_side_conversation" "The task has no side conversation parent" value
    | Some handoff =>
      let parent := handoff_parent handoff in
-     let through := N.of_nat (List.length (task_history side)) in
+     let through := N.of_nat (task_history_length side) in
      (* Side history only grows; birth initializes this cursor, and accepted
         return is the only operation that advances it. *)
      let after := handoff_through handoff in

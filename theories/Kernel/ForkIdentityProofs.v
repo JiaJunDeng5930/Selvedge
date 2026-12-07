@@ -1,9 +1,11 @@
-From Stdlib Require Import String List Bool NArith.
+From Stdlib Require Import String List Bool NArith MSetFacts OrdersEx.
 From Selvedge.Foundation Require Import FreshNames FreshNamesProofs.
+From Selvedge.Foundation Require ModelWire.
 From Selvedge.Kernel Require Import Domain History ContextSelection Tasks.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
+Module CallFacts := MSetFacts.WFactsOn String_as_OT ModelWire.Calls.
 
 Theorem manual_fork_identity_fresh : forall ticket task identity,
  In identity (Tasks.fork_call_ids task) ->
@@ -51,10 +53,9 @@ Lemma fork_receipt_preserves_other_output : forall history invocation owner bran
  ContextSelection.has_output history identity.
 Proof.
  intros history invocation owner branch identity Different.
- unfold ContextSelection.has_output; rewrite existsb_app.
- destruct invocation as [call_identity name arguments attempt]; cbn in *.
- apply String.eqb_neq in Different; rewrite Different; cbn.
- apply orb_false_r.
+ unfold ContextSelection.has_output, ContextSelection.call_outputs. rewrite fold_left_app.
+ destruct invocation. cbn [fold_left ContextSelection.record_call_output].
+ now apply CallFacts.add_neq_b.
 Qed.
 
 Theorem manual_fork_receipt_preserves_operation_output :

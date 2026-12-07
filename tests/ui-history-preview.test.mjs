@@ -160,7 +160,9 @@ test('Search groups an interleaved title and message hits and returns to each se
     }), 'An icon in the conversation header returns to search');
     await back.click();
     await hit.and(page.locator(':focus')).waitFor();
-    assert.equal(await query.inputValue(), '发布前');
+    const keyword = main.locator('[data-semantic-key="history-query-keyword"]');
+    if (await keyword.isVisible()) assert.equal(await keyword.textContent(), '关键词 · 发布前');
+    else assert.equal(await query.inputValue(), '发布前');
   };
   await openAndReturn(titleHit, () => main.getByText(firstReply, { exact: true }).waitFor());
   await page.setViewportSize({ width: 320, height: 740 });

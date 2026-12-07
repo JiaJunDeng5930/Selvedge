@@ -68,8 +68,7 @@ Definition same_description (input : C.capture) (current : task) (before : world
 Definition capture_compatible (input : C.capture) (current : task) (before : world) :=
  same_description input current before && ContextSelection.history_extends (C.captured_history input) (task_history current).
 Definition compaction_entry (owner : N) (before : world) :=
- option_map (@snd N C.entry) (find (fun pair => N.eqb owner (fst pair))
-   (C.maintenance_entries (F.feature_compaction (world_features before)))).
+ C.maintenance_at owner (F.feature_compaction (world_features before)).
 (* A provider request consumes an observation from the actual registry. A
    caller's proposed entry or captured history cannot create that capability. *)
 Definition maintenance_ready_from (input : C.capture) (current : task) (entry : C.entry) (before : world) :=
@@ -131,8 +130,7 @@ Definition maintenance_selected owner request before current
    (fun entry Stored => maintenance_observed owner request before current Found entry Stored) (fun _ => None).
 Definition compaction_entries owner (before : C.state) :=
  Receiver.At.field before C.maintenance_entries
-   (Receiver.At.inject (@pair N C.entry owner)
-     (Receiver.At.keyed (C.maintenance_entries before) (@fst N C.entry))).
+   (Receiver.At.mapped (C.maintenance_entries before) owner).
 Definition compaction_slot owner (before : F.state) :=
  Receiver.At.field before F.feature_compaction (compaction_entries owner (F.feature_compaction before)).
 Definition put_compaction owner entry before :=
@@ -169,7 +167,7 @@ Definition maintenance_observe {before} (request : maintenance_context_plan befo
     (set C.entry_job (fun _ => C.NoJob) (maintenance_context_entry request))) in
  accept JNull
   (put_compaction (owner target) entry
-    (put_task (owner target) (with_activity (ObservingContext ticket (List.length (task_history current))
+    (put_task (owner target) (with_activity (ObservingContext ticket (task_history_length current)
       (ForMaintenance (maintenance_context_purpose request) resume_model)) current) allocated))
   [ObserveContext (owner target) ticket (ModelRequest.Source.read current)].
 Definition purpose_data purpose : Type := match purpose with

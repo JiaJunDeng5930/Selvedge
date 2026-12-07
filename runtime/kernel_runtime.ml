@@ -11,22 +11,41 @@ let shared_writes before next =
   |> Array.of_list |> Js.array
 let initial_shared () = shared_writes None (initial ())
 
-let restore_state sequence shared tasks titles entities =
+let restore_state sequence shared tasks titles entities contracts receipts =
   let number row key = Js.float_of_number (Js.Unsafe.get row key) in
   let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
-  let decode_task row =
-    let length, reversed =
-      Array.fold_left (fun (cursor, reversed) chunk ->
+  let decode_task contracts inherited row =
+    let history =
+      Array.fold_left (fun history chunk ->
         let messages = Stored_state.decode_history_exn (bytes chunk) in
         (* DEFENSE: Stored history must be contiguous and each chunk must add messages. *)
-        if number chunk "start" <> float_of_int cursor || messages = [] then raise State_wire.Invalid_state;
-        cursor + List.length messages, List.rev_append messages reversed)
-      (0, []) (Js.to_array (Js.Unsafe.get row "history")) in
+        if number chunk "start" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
+          || messages = [] then raise State_wire.Invalid_state;
+        Model.selvedge_kernel_extend_history messages history)
+      inherited (Js.to_array (Js.Unsafe.get row "history")) in
     (* DEFENSE: The task record retains its expected length even if its last chunk is missing. *)
-    if number row "length" <> float_of_int length then raise State_wire.Invalid_state;
-    Stored_state.decode_task_exn (bytes row) (Js.to_bytestring (Js.Unsafe.get row "contract")) (List.rev reversed) in
+    if number row "length" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
+      then raise State_wire.Invalid_state;
+    Stored_state.decode_task_exn (bytes row) contracts.(int_of_float (number row "contract")) history in
   try
-    let tasks = Array.to_list (Array.map decode_task (Js.to_array tasks)) in
+    let contracts = Array.map (fun contract -> Stored_state.decode_task_contract_exn (Js.to_bytestring contract))
+      (Js.to_array contracts) in
+    let rows = Js.to_array tasks in
+    let restored = Array.make (Array.length rows) None in
+    let tasks = Array.to_list (Array.mapi (fun id row ->
+      let inherited = match Js.Opt.to_option (Js.Unsafe.get row "inherited") with
+        | None -> Model.selvedge_kernel_empty_history
+        | Some reference ->
+            let owner = int_of_float (number reference "parent") in
+            let count = Big_int_Z.big_int_of_int (int_of_float (number reference "length")) in
+            (* DEFENSE: A stored prefix must be owned by an earlier restored Task. *)
+            if owner < 0 || owner >= id then raise State_wire.Invalid_state;
+            match restored.(owner) with
+            | Some task -> Model.selvedge_kernel_history_prefix count (Stored_state.task_messages task)
+            | None -> raise State_wire.Invalid_state in
+      let task = decode_task contracts inherited row in
+      restored.(id) <- Some task;
+      task) rows) in
     let sequence = Big_int_Z.big_int_of_string (Js.to_string sequence) in
     let sections = Array.map Js.to_bytestring (Js.to_array shared) in
     let titles = Model.selvedge_kernel_title_registry_restore
@@ -40,7 +59,21 @@ let restore_state sequence shared tasks titles entities =
     let projects = Model.selvedge_kernel_project_registry_restore (rows 0 Stored_state.decode_project_exn) in
     let cards = Model.selvedge_kernel_card_registry_restore (rows 1 Stored_state.decode_card_exn) in
     let workflows = Model.selvedge_kernel_workflow_registry_restore (rows 2 Stored_state.decode_workflow_exn) in
-    let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows in
+    let work_definitions = Model.selvedge_kernel_work_registry_restore (rows 3 Stored_state.decode_work_exn) in
+    let workflow_definitions = Model.selvedge_kernel_workflow_definition_registry_restore
+      (rows 4 Stored_state.decode_workflow_definition_exn) in
+    let sparse_rows kind decode = Array.to_list (Array.map (fun row ->
+        Big_int_Z.big_int_of_string (Printf.sprintf "%.0f" (number row "id")),
+        decode (bytes row)) (Js.to_array entities.(kind))) in
+    let work_owners = Model.selvedge_kernel_work_ownership_restore
+      (sparse_rows 5 Stored_state.decode_work_owner_exn) in
+    let compaction_entries = Model.selvedge_kernel_compaction_registry_restore
+      (sparse_rows 6 Stored_state.decode_compaction_entry_exn) in
+    let remote_receipts = Array.to_list (Array.map (fun row ->
+      Stored_state.decode_receipt_exn (Js.to_bytestring (Js.Unsafe.get row "key")) (bytes row))
+      (Js.to_array receipts)) in
+    let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows
+      ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries ~remote_receipts in
     if Model.selvedge_kernel_history_references_valid restored then Js.Unsafe.inject restored
     else Js.Unsafe.inject Js.null
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
@@ -49,31 +82,50 @@ type ('task, 'message) task_change = {
   id : int;
   previous : 'task option;
   task : 'task;
+  inherited : (Big_int_Z.big_int * Big_int_Z.big_int) option;
   history : (int * 'message list) option;
 }
 
-let changed_task id previous task =
-  let history = Stored_state.task_history task in
+let changed_task before id previous task =
+  let history = Stored_state.task_messages task in
+  let inherited = match previous, Model.selvedge_kernel_history_parent task with
+    | None, Some parent ->
+        (match Model.selvedge_kernel_task_for_history parent before with
+         | None -> None
+         | Some source ->
+             let count = Model.selvedge_kernel_inherited_history_length (Stored_state.task_messages source) history in
+             if Big_int_Z.eq_big_int count Big_int_Z.zero_big_int then None else Some (parent,count))
+    | _, _ -> None in
   let appended = match previous with
-    | Some old when Stored_state.task_history old == history -> None
+    | Some old when Stored_state.task_messages old == history -> None
     | _ ->
-        (* A committed task only extends its history. Born tasks record their initial prefix. *)
-        let start = match previous with None -> 0 | Some old -> List.length (Stored_state.task_history old) in
-        let messages = Model.selvedge_kernel_task_history_since (Big_int_Z.big_int_of_int start) task in
+        (* The immutable prefix is already durable, including on the Task that originated it. *)
+        let start = match previous, inherited with
+          | Some old, _ -> Model.selvedge_kernel_history_length (Stored_state.task_messages old)
+          | None, Some (_, count) -> count
+          | None, None -> Big_int_Z.zero_big_int in
+        let messages = Model.selvedge_kernel_task_history_since start task in
         match messages with
         | [] ->
             (* DEFENSE: A shortened committed history cannot be written as an append. *)
-            if List.length history <> start then invalid_arg "The committed task history cannot shrink";
+            if not (Big_int_Z.eq_big_int (Model.selvedge_kernel_history_length history) start)
+              then invalid_arg "The committed task history cannot shrink";
             None
-        | _ -> Some (start, messages) in
-  {id; previous; task; history = appended}
+        | _ -> Some (Big_int_Z.int_of_big_int start, messages) in
+  {id; previous; task; inherited; history = appended}
 
-let changed_tasks impact =
+let changed_tasks before impact =
   List.map (fun change ->
-    changed_task (Big_int_Z.int_of_big_int change.IndexedRegistry.difference_id)
+    changed_task before (Big_int_Z.int_of_big_int change.IndexedRegistry.difference_id)
       change.IndexedRegistry.difference_before change.IndexedRegistry.difference_after)
     impact.Publication.changed_task_rows
-  |> List.sort (fun left right -> Int.compare left.id right.id)
+  |> List.sort (fun left right -> Stdlib.Int.compare left.id right.id)
+
+let inherited_row = function
+  | None -> Js.Unsafe.inject Js.null
+  | Some (parent,count) -> Js.Unsafe.inject (Js.Unsafe.obj [|
+      "parent", Js.Unsafe.inject (Js.number_of_float (Big_int_Z.float_of_big_int parent));
+      "length", Js.Unsafe.inject (Js.number_of_float (Big_int_Z.float_of_big_int count)) |])
 
 let task_writes changes =
   let number value = Js.Unsafe.inject (Js.number_of_float (float_of_int value)) in
@@ -87,6 +139,7 @@ let task_writes changes =
       | Some before when Stored_state.same_task_contract before change.task -> Js.Unsafe.inject Js.null
       | _ -> Js.Unsafe.inject (Js.bytestring (Stored_state.encode_task_contract change.task)) in
     Js.Unsafe.obj [| "id", number change.id; "history", history; "contract", contract;
+      "inherited", inherited_row change.inherited;
       "born", Js.Unsafe.inject (Js.bool (Option.is_none change.previous));
       "data", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_task_metadata change.task)) |]) changes
   |> Array.of_list |> Js.array
@@ -105,7 +158,11 @@ let entity_writes impact =
       "data", Js.Unsafe.inject (Js.bytestring (encode change.IndexedRegistry.difference_after)) |]) changes in
   rows 0 Stored_state.encode_project impact.Publication.project_changes @
   rows 1 Stored_state.encode_card impact.Publication.card_changes @
-  rows 2 Stored_state.encode_workflow impact.Publication.instance_changes
+  rows 2 Stored_state.encode_workflow impact.Publication.instance_changes @
+  rows 3 Stored_state.encode_work impact.Publication.work_changes @
+  rows 4 Stored_state.encode_workflow_definition impact.Publication.workflow_changes @
+  rows 5 Stored_state.encode_work_owner impact.Publication.task_changes.Publication.changed_work_owners @
+  rows 6 Stored_state.encode_compaction_entry impact.Publication.compaction_changes
   |> Array.of_list |> Js.array
 
 let row id text =
@@ -114,22 +171,63 @@ let row id text =
 let publish_ids ids project value =
   List.map (fun id -> row (Big_int_Z.int_of_big_int id) (Json.stringify (project id value))) ids
 
+let receipt_writes before next =
+  let previous = Stored_state.world_receipts before in
+  let current = Stored_state.world_receipts next in
+  let key receipt = Js.bytestring (Stored_state.encode_receipt_key receipt) in
+  if previous == current then Js.Unsafe.inject Js.null
+  else match current with
+    | receipt :: tail when tail == previous ->
+        Js.Unsafe.inject (Js.Unsafe.obj [|
+          "append", Js.Unsafe.inject (Js.Unsafe.obj [|
+            "key", Js.Unsafe.inject (key receipt);
+            "data", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_receipt_payload receipt)) |])
+        |])
+    | _ ->
+        (* Removing receipts preserves the identity and order of retained records. *)
+        let rec removed keys previous current =
+          if previous == current then keys else
+          match previous, current with
+          | item :: rest, retained :: tail when item == retained -> removed keys rest tail
+          | item :: rest, _ -> removed (key item :: keys) rest current
+          | [], [] -> keys
+          (* DEFENSE: A non-append change must not publish unknown receipt rows. *)
+          | [], _ :: _ -> invalid_arg "Persisting a remote receipt requires an append" in
+        match removed [] previous current with
+        | [] -> Js.Unsafe.inject Js.null
+        | keys -> Js.Unsafe.inject (Js.Unsafe.obj [|
+            "remove", Js.Unsafe.inject (Js.array (Array.of_list keys)) |])
+
 let storage before next impact changes =
   Js.Unsafe.obj [| "shared", Js.Unsafe.inject (shared_writes (Some before) next);
     "tasks", Js.Unsafe.inject (task_writes changes);
     "entities", Js.Unsafe.inject (entity_writes impact);
-    "titles", Js.Unsafe.inject (title_writes impact.Publication.task_changes) |]
-let input_error name message =
-  Js.Unsafe.obj [| "inputError", Js.Unsafe.inject (Js.Unsafe.obj [|
-    "name", Js.Unsafe.inject (Js.string name);
-    "message", Js.Unsafe.inject (Js.string message)
-  |]) |]
-let with_input source apply =
-  match Model.selvedge_parse_input_json (Js.to_string source) with
-  | TextJson.InputAccepted value -> apply value
-  | TextJson.InputInvalid -> input_error "TypeError" "Invalid domain JSON input"
-  | TextJson.InputNestingExceeded -> input_error "RangeError" Model.selvedge_input_nesting_error
-let observe world = Js.string (Json.stringify (Model.selvedge_kernel_world_json world))
+    "titles", Js.Unsafe.inject (title_writes impact.Publication.task_changes);
+    "receipts", receipt_writes before next |]
+let decode_input source number_text =
+  Json.of_js_exn source ~number_text:(fun value ->
+    Js.Unsafe.fun_call number_text [| value |])
+let observe world =
+  let program, task_tools = Model.selvedge_kernel_world_observation world in
+  let catalogs = Js.Unsafe.new_obj (Js.Unsafe.pure_js_expr "Map") [||] in
+  let texts = ref [] in
+  let next = ref 0 in
+  let catalog_id tools =
+    let key = Js.Unsafe.inject tools in
+    match Js.Optdef.to_option (Js.Unsafe.meth_call catalogs "get" [| key |]) with
+    | Some id -> id
+    | None ->
+        let id = Js.number_of_float (float_of_int !next) in
+        incr next;
+        texts := Js.string (Json.stringify (Model.selvedge_kernel_tool_catalog_json tools)) :: !texts;
+        ignore (Js.Unsafe.meth_call catalogs "set" [| key; Js.Unsafe.inject id |]);
+        id in
+  let references = List.map catalog_id task_tools in
+  Js.Unsafe.obj [|
+    "programText", Js.Unsafe.inject (Js.string (Json.stringify program));
+    "toolCatalogs", Js.Unsafe.inject (Js.array (Array.of_list (List.rev !texts)));
+    "taskToolCatalogs", Js.Unsafe.inject (Js.array (Array.of_list references))
+  |]
 
 let observe_patch next impact changes =
   let task_impact = impact.Publication.task_changes in
@@ -147,6 +245,7 @@ let observe_patch next impact changes =
       | Some (_, messages) -> Json.stringify
           (Model.selvedge_kernel_history_publication next (Big_int_Z.big_int_of_int change.id) messages) in
     Js.Unsafe.set result "appended" (Js.string appended);
+    Js.Unsafe.set result "inherited" (inherited_row change.inherited);
     result) changes in
   let references = List.map (fun change ->
     let id = Big_int_Z.int_of_big_int change.Publication.reference_id in
@@ -162,10 +261,18 @@ let observe_patch next impact changes =
       (publish_ids impact.Publication.publish_cards Model.selvedge_kernel_card_publication_at next)));
     "workflowInstances", Js.Unsafe.inject (Js.array (Array.of_list
       (publish_ids impact.Publication.publish_instances Model.selvedge_kernel_workflow_instance_at next)));
+    "works", Js.Unsafe.inject (Js.array (Array.of_list
+      (publish_ids (List.map (fun change -> change.IndexedRegistry.difference_id) impact.Publication.work_changes)
+        Model.selvedge_kernel_work_publication_at next)));
+    "workflowDefinitions", Js.Unsafe.inject (Js.array (Array.of_list
+      (publish_ids (List.map (fun change -> change.IndexedRegistry.difference_id) impact.Publication.workflow_changes)
+        Model.selvedge_kernel_workflow_definition_at next)));
+    "compactionTasks", Js.Unsafe.inject (Js.array (Array.of_list
+      (publish_ids impact.Publication.publish_compaction Model.selvedge_kernel_compaction_publication_at next)));
     "tasks", Js.Unsafe.inject (Js.array (Array.of_list tasks));
     "references", Js.Unsafe.inject (Js.array (Array.of_list references))
   |]
-let packet source world = with_input source (fun input ->
+let packet input world =
   match Model.selvedge_kernel_journal_publication Stored_state.same_world Stored_state.same_task input world with
   (* DEFENSE: Archival retains task and title identities; deletion cannot publish a partial commit. *)
   | None -> invalid_arg "The committed task or title registry cannot lose an identity"
@@ -173,7 +280,7 @@ let packet source world = with_input source (fun input ->
     let records, update = match impact with
       | None -> Js.Unsafe.inject Js.null, Js.Unsafe.inject Js.null
       | Some impact ->
-        let changes = changed_tasks impact.Publication.task_changes in
+        let changes = changed_tasks world impact.Publication.task_changes in
         Js.Unsafe.inject (storage world next impact changes),
         Js.Unsafe.inject (observe_patch next impact changes) in
     Js.Unsafe.obj [|
@@ -182,12 +289,13 @@ let packet source world = with_input source (fun input ->
       "programUpdate", update;
       "reconcileRemote", Js.Unsafe.inject (Js.bool (world != next && Model.selvedge_kernel_remote_reconciliation_needed world next));
       "envelope", Js.Unsafe.inject (Js.string (Json.stringify envelope))
-    |])
-let assess source world = with_input source (fun input ->
+    |]
+let assess input world =
   Js.Unsafe.obj [| "envelope", Js.Unsafe.inject
-    (Js.string (Json.stringify (Model.selvedge_kernel_assess input world))) |])
+    (Js.string (Json.stringify (Model.selvedge_kernel_assess input world))) |]
 let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeKernel" (Js.Unsafe.obj [|
   "initial", Js.Unsafe.inject (Js.wrap_callback initial);
+  "decodeInput", Js.Unsafe.inject (Js.wrap_callback decode_input);
   "packet", Js.Unsafe.inject (Js.wrap_callback packet);
   "initialShared", Js.Unsafe.inject (Js.wrap_callback initial_shared);
   "restoreState", Js.Unsafe.inject (Js.wrap_callback restore_state);

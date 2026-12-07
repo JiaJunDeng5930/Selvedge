@@ -180,6 +180,36 @@ let schema_text = function
   | Variant (_, cases) -> "variant " ^ String.concat "," (List.map (fun (name, items) -> name ^ shape_text (Tuple items)) cases)
   | Adapter (version, shape) -> "adapter " ^ version ^ " " ^ shape_text shape
 
+let persisted_manifest roots nodes =
+  let indices = Hashtbl.create 128 and pending = Queue.create () in
+  let rec reference = function
+    | Primitive _ as value -> value
+    | List item -> List (reference item)
+    | Option item -> Option (reference item)
+    | Tuple items -> Tuple (List.map reference items)
+    | Ref old ->
+        match Hashtbl.find_opt indices old with
+        | Some id -> Ref id
+        | None ->
+            let id = Hashtbl.length indices in
+            Hashtbl.add indices old id;
+            Queue.add (id, old) pending;
+            Ref id
+  in
+  let shape = function
+    | Record (owner, fields) -> Record (owner, List.map (fun (name, item) -> name, reference item) fields)
+    | Variant (owner, cases) -> Variant (owner, List.map (fun (name, items) -> name, List.map reference items) cases)
+    | Adapter (version, wire) -> Adapter (version, reference wire)
+  in
+  let roots = List.map (fun (name, item) -> name ^ " " ^ shape_text (reference item)) roots in
+  let definitions = ref [] in
+  while not (Queue.is_empty pending) do
+    let id, previous = Queue.take pending in
+    let definition = string_of_int id ^ " " ^ schema_text (shape nodes.(previous)) in
+    definitions := definition :: !definitions
+  done;
+  roots @ List.rev !definitions
+
 let write_file filename write =
   let output = open_out filename in
   Fun.protect ~finally:(fun () -> close_out output) (fun () -> write output)
@@ -199,32 +229,56 @@ let () =
   let root, nodes = derive env (lookup env (Sys.argv.(3) ^ ".selvedge_kernel_initial")) in
   let owner, fields = world_fields root nodes in
   let task = match Array.to_list (Array.mapi (fun index node -> match node with
-    | Record (_, fields) when List.mem_assoc "task_history" fields -> Some (Ref index)
+    | Record (_, fields) when List.mem_assoc "task_messages" fields -> Some (Ref index)
     | _ -> None) nodes) |> List.filter_map Fun.id with
     | [task] -> task
     | _ -> fail "kernel state must contain one task record declaration" in
   let task_owner, task_fields = world_fields task nodes in
-  let history = List.assoc "task_history" task_fields in
+  let history_field = "task_messages" in
+  let _, history_fields = world_fields (List.assoc history_field task_fields) nodes in
+  let history = List.assoc "pending" history_fields in
   let contract = List.assoc "task_contract" task_fields in
   let contract_field = qualified task_owner "task_contract" in
-  let metadata = List.filter (fun (field, _) -> not (List.mem field ["task_history"; "task_contract"])) task_fields in
+  let metadata = List.filter (fun (field, _) -> not (List.mem field [history_field; "task_contract"])) task_fields in
   let feature_owner, feature_fields = world_fields (List.assoc "world_features" fields) nodes in
+  let compaction_owner, compaction_fields = world_fields (List.assoc "feature_compaction" feature_fields) nodes in
+  let compaction_controls = List.remove_assoc "maintenance_entries" compaction_fields in
+  let remote = List.assoc "feature_remote" feature_fields in
+  let remote_owner, remote_fields = world_fields remote nodes in
+  let remote_controls = List.remove_assoc "remote_receipts" remote_fields in
+  let receipt = match List.assoc "remote_receipts" remote_fields with
+    | List item -> item
+    | _ -> fail "kernel remote receipts must be a list" in
+  let receipt_owner, receipt_fields = world_fields receipt nodes in
+  let receipt_key, receipt_payload = List.partition (fun (name, _) ->
+    List.mem name ["remote_controller"; "remote_epoch"; "remote_request"]) receipt_fields in
+  let graphs = List.assoc "feature_graphs" feature_fields in
+  let graphs_owner, graphs_fields = world_fields graphs nodes in
+  let graph = match List.assoc "graph_entries" graphs_fields with
+    | List (Tuple [_; row]) -> row
+    | _ -> fail "kernel graphs must have identified rows" in
   let _, project_fields = world_fields (List.assoc "world_project_registry" fields) nodes in
   let board_owner, board_fields = world_fields (List.assoc "feature_board" feature_fields) nodes in
   let _, workflow_fields = world_fields (List.assoc "feature_instances" feature_fields) nodes in
-  let dense_row registry =
-    let _, registry_fields = world_fields registry nodes in
-    match List.assoc "entries" registry_fields with
+  let sparse_row slots =
+    match slots with
     | Ref ref_id -> (match nodes.(ref_id) with
       | Variant (_, cases) -> (match List.assoc "Node" cases with
         | [_; Option row; _] -> row
         | _ -> fail "unexpected stored registry node")
       | _ -> fail "unexpected stored registry table")
     | _ -> fail "unexpected stored registry entries" in
+  let dense_row registry =
+    let _, registry_fields = world_fields registry nodes in
+    sparse_row (List.assoc "entries" registry_fields) in
   let entities = [
     "project", dense_row (List.assoc "rows" project_fields);
     "card", dense_row (List.assoc "board_card_registry" board_fields);
-    "workflow", dense_row (List.assoc "rows" workflow_fields)
+    "workflow", dense_row (List.assoc "rows" workflow_fields);
+    "work", dense_row (List.assoc "feature_works" feature_fields);
+    "workflow_definition", dense_row (List.assoc "feature_workflows" feature_fields);
+    "work_owner", Primitive "big_int";
+    "compaction_entry", sparse_row (List.assoc "maintenance_entries" compaction_fields)
   ] in
   let title = match Array.to_list (Array.mapi (fun index node -> match node with
     | Variant (_, cases) when List.mem_assoc "TitlePending" cases -> Some (Ref index)
@@ -232,25 +286,29 @@ let () =
     | [title] -> title
     | _ -> fail "kernel state must contain one title state declaration" in
   let shared_features = List.filter (fun (name, _) ->
-    not (List.mem name ["feature_titles"; "feature_instances"; "feature_board"])) feature_fields in
+    not (List.mem name ["feature_titles"; "feature_instances"; "feature_board"; "feature_works";
+      "feature_workflows"; "feature_task_owners"; "feature_compaction"; "feature_remote"])) feature_fields in
   let board_metadata = List.remove_assoc "board_card_registry" board_fields in
   let feature_prefix = qualified owner "world_features" ^ "." in
   let board_prefix = feature_prefix ^ qualified feature_owner "feature_board" ^ "." in
+  let compaction_prefix = feature_prefix ^ qualified feature_owner "feature_compaction" ^ "." in
+  let remote_path = feature_prefix ^ qualified feature_owner "feature_remote" in
   let shared = List.filter (fun (name, _) ->
     not (List.mem name ["world_task_registry"; "world_project_registry"; "world_sequence"; "world_features"])) fields in
   let sections = List.map (fun (name, shape) -> qualified owner name, shape) shared
     @ List.map (fun (name, shape) -> feature_prefix ^ qualified feature_owner name, shape) shared_features
-    @ List.map (fun (name, shape) -> board_prefix ^ qualified board_owner name, shape) board_metadata in
+    @ List.map (fun (name, shape) -> board_prefix ^ qualified board_owner name, shape) board_metadata
+    @ List.map (fun (name, shape) -> remote_path ^ "." ^ qualified remote_owner name, shape) remote_controls
+    @ List.map (fun (name, shape) -> compaction_prefix ^ qualified compaction_owner name, shape) compaction_controls in
   write_file (Filename.concat directory "state-shape.txt") (fun output ->
-    (* Resource absence now records a completed unmanaged selection. Older records
-       may have used the same bytes for selection deferred to execution. *)
-    Printf.fprintf output "selvedge-state-wire-5 %s\n" (shape_text root);
-    Printf.fprintf output "task metadata %s\ntask contract %s\ntask history %s\n"
-      (schema_text (Record (task_owner, metadata))) (shape_text contract) (shape_text history);
-    Printf.fprintf output "task title %s\n" (shape_text title);
-    List.iter (fun (name, shape) -> Printf.fprintf output "section %s %s\n" name (shape_text shape)) sections;
-    List.iter (fun (name, shape) -> Printf.fprintf output "entity %s %s\n" name (shape_text shape)) entities;
-    Array.iteri (fun index node -> Printf.fprintf output "%d %s\n" index (schema_text node)) nodes);
+    let roots = List.map (fun (name, shape) -> "task metadata " ^ name, shape) metadata
+      @ ["task contract", contract; "task history", history; "task title", title;
+         "receipt key", Tuple (List.map snd receipt_key);
+         "receipt payload", Tuple (List.map snd receipt_payload)]
+      @ List.map (fun (name, shape) -> "section " ^ name, shape) sections
+      @ List.map (fun (name, shape) -> "entity " ^ name, shape) entities in
+    Printf.fprintf output "selvedge-state-wire-6\nordered task history prefixes\n";
+    List.iter (Printf.fprintf output "%s\n") (persisted_manifest roots nodes));
   write_file (Filename.concat directory "stored_state.ml") (fun output ->
     Printf.fprintf output "(* Generated from the extracted kernel world. *)\nmodule Wire = State_wire\n";
     let emit direction arguments body = Array.iteri (fun index node ->
@@ -259,7 +317,7 @@ let () =
     emit "read" "reader" read_body;
     emit "same" "left right" same_body;
     Printf.fprintf output "let same_world = %s\nlet same_task = %s\n" (comparison root) (comparison task);
-    Printf.fprintf output "let task_history value = value.%s\n" (qualified task_owner "task_history");
+    Printf.fprintf output "let task_messages value = value.%s\n" (qualified task_owner history_field);
     Printf.fprintf output "let encode write value = let output = Buffer.create 4_096 in write output value; Buffer.contents output\n";
     Printf.fprintf output "let decode_exn read bytes =\n  let reader = Wire.start bytes in\n  let value = read reader in\n  (* DEFENSE: Trailing bytes cannot belong to the stored record. *)\n  if Wire.remaining reader = 0 then value else raise Wire.Invalid_state\n";
     Printf.fprintf output "let encode_task_metadata = encode (fun output value -> %s)\n"
@@ -268,28 +326,52 @@ let () =
       (comparison contract) contract_field contract_field;
     Printf.fprintf output "let encode_task_contract = encode (fun output value -> %s output value.%s)\n"
       (codec_name "write" contract) contract_field;
+    Printf.fprintf output "let decode_task_contract_exn = decode_exn %s\n" (codec_name "read" contract);
     Printf.fprintf output "let encode_history = encode %s\nlet decode_history_exn = decode_exn %s\n"
       (codec_name "write" history) (codec_name "read" history);
     Printf.fprintf output "let encode_title = encode %s\nlet decode_title_exn = decode_exn %s\n"
       (codec_name "write" title) (codec_name "read" title);
     List.iter (fun (name, shape) ->
       Printf.fprintf output
-        "let encode_%s = encode %s\nlet decode_%s_exn = decode_exn %s\n"
-        name (codec_name "write" shape) name (codec_name "read" shape)) entities;
+        "let encode_%s = encode %s\nlet read_%s = %s\nlet decode_%s_exn = decode_exn read_%s\n"
+        name (codec_name "write" shape) name (codec_name "read" shape) name name) entities;
+    let policy = List.assoc "maintenance_policy" compaction_controls in
+    Printf.fprintf output "let read_compaction_policy = %s\nlet encode_compaction_policy = encode %s\n"
+      (codec_name "read" policy) (codec_name "write" policy);
+    Printf.fprintf output "let read_graph = %s\nlet encode_graphs next entries = encode %s { %s = next; %s = entries }\n"
+      (codec_name "read" graph) (codec_name "write" graphs) (qualified graphs_owner "graph_next")
+      (qualified graphs_owner "graph_entries");
+    Printf.fprintf output "let read_remote = %s\n" (codec_name "read" remote);
+    Printf.fprintf output "let remote_receipts state = state.%s\nlet world_receipts value = remote_receipts value.%s\n"
+      (qualified remote_owner "remote_receipts") remote_path;
+    Printf.fprintf output "let encode_remote_controls value = [ %s ]\n"
+      (String.concat "; " (List.map (fun (name, shape) ->
+        "encode " ^ codec_name "write" shape ^ " value." ^ qualified remote_owner name) remote_controls));
+    let receipt_parts name fields =
+      Printf.fprintf output "let encode_receipt_%s = encode (fun output value -> %s)\n"
+        name (write_body (Record (receipt_owner, fields)));
+      Printf.fprintf output "let decode_receipt_%s = decode_exn %s\n" name
+        (codec_name "read" (Tuple (List.map snd fields))) in
+    receipt_parts "key" receipt_key;
+    receipt_parts "payload" receipt_payload;
+    let field_names fields = tuple (List.map fst fields) in
+    Printf.fprintf output "let decode_receipt_exn key data =\n  let %s = decode_receipt_key key in\n  let %s = decode_receipt_payload data in\n  { %s }\n"
+      (field_names receipt_key) (field_names receipt_payload)
+      (String.concat "; " (List.map (fun (name, _) -> qualified receipt_owner name ^ " = " ^ name) receipt_fields));
     let items = variables (List.map snd metadata) in
     let assignments = List.map2 (fun (field, _) (name, _) -> qualified task_owner field ^ " = " ^ name)
       metadata items in
-    let assignments = (qualified task_owner "task_history" ^ " = history") ::
+    let assignments = (qualified task_owner history_field ^ " = history") ::
       (contract_field ^ " = contract") :: assignments in
-    Printf.fprintf output "let decode_task_exn bytes frozen history =\n  let contract = decode_exn %s frozen in\n  decode_exn (fun reader -> %s) bytes\n"
-      (codec_name "read" contract) (read_values items ("{ " ^ String.concat "; " assignments ^ " }"));
+    Printf.fprintf output "let decode_task_exn bytes contract history =\n  decode_exn (fun reader -> %s) bytes\n"
+      (read_values items ("{ " ^ String.concat "; " assignments ^ " }"));
     Printf.fprintf output "let shared_writes before value =\n  let updates = ref [] in\n";
     List.iteri (fun id (name, shape) ->
       Printf.fprintf output
         "  (match before with Some previous when %s previous.%s value.%s -> ()\n   | _ -> updates := (%d, encode %s value.%s) :: !updates);\n"
         (comparison shape) name name id (codec_name "write" shape) name) sections;
     Printf.fprintf output "  List.rev !updates\n";
-    Printf.fprintf output "let restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows =\n";
+    Printf.fprintf output "let restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries ~remote_receipts =\n";
     Printf.fprintf output "  (* DEFENSE: A truncated or additional section cannot reconstruct this world. *)\n";
     Printf.fprintf output "  if Array.length sections <> %d then raise Wire.Invalid_state;\n" (List.length sections);
     List.iteri (fun id (_, shape) -> Printf.fprintf output "  let value%d = decode_exn %s sections.(%d) in\n"
@@ -299,9 +381,20 @@ let () =
     let board_assignments = (qualified board_owner "board_card_registry" ^ " = cards") ::
       assignments_for board_owner (List.length shared + List.length shared_features) board_metadata in
     let board = "{ " ^ String.concat "; " board_assignments ^ " }" in
+    let remote_assignments = (qualified remote_owner "remote_receipts" ^ " = remote_receipts") ::
+      assignments_for remote_owner (List.length shared + List.length shared_features + List.length board_metadata) remote_controls in
+    let remote = "{ " ^ String.concat "; " remote_assignments ^ " }" in
+    let compaction_assignments = (qualified compaction_owner "maintenance_entries" ^ " = compaction_entries") ::
+      assignments_for compaction_owner (List.length sections - List.length compaction_controls) compaction_controls in
+    let compaction = "{ " ^ String.concat "; " compaction_assignments ^ " }" in
     let feature_assignments = (qualified feature_owner "feature_titles" ^ " = titles") ::
       (qualified feature_owner "feature_board" ^ " = " ^ board) ::
       (qualified feature_owner "feature_instances" ^ " = workflows") ::
+      (qualified feature_owner "feature_works" ^ " = work_definitions") ::
+      (qualified feature_owner "feature_workflows" ^ " = workflow_definitions") ::
+      (qualified feature_owner "feature_task_owners" ^ " = work_owners") ::
+      (qualified feature_owner "feature_compaction" ^ " = " ^ compaction) ::
+      (qualified feature_owner "feature_remote" ^ " = " ^ remote) ::
       assignments_for feature_owner (List.length shared) shared_features in
     let features = "{ " ^ String.concat "; " feature_assignments ^ " }" in
     let assignments = (qualified owner "world_task_registry" ^ " = tasks") ::

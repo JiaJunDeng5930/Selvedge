@@ -94,34 +94,34 @@ Definition card_json_in_world (value:world) (id:N) (card:Selvedge.Features.Domai
    else BoardFacts.activity card value));("capabilities",JObject [
  ("edit",JBool (BoardFacts.editable card));("metadata",JBool (BoardFacts.editable card));("regenerate",JBool (BoardFacts.request_available card));("drag",JBool (BoardFacts.editable card));
  ("run",JBool (BoardFacts.runnable card value));("archive",JBool (negb (Selvedge.Features.Domain.card_archived card)));("restore",JBool (Selvedge.Features.Domain.card_archived card));("delete",JBool (BoardFacts.deletable id card value))])]) | other=>other end.
-Definition board_json_in_world (value:world) :=
- let board:=Selvedge.Features.Domain.feature_board (world_features value) in JObject [
- ("cards", JArray (present_values (card_json_in_world value) (Selvedge.Features.Domain.board_cards board)));
+Definition board_properties (value:world) :=
+ let board:=Selvedge.Features.Domain.feature_board (world_features value) in [
  ("order", JArray (map number (Selvedge.Features.Domain.board_order board)));
  ("automatic", JBool (Selvedge.Features.Domain.board_automatic board));
  ("draft_profile", JString (Selvedge.Features.Domain.board_draft_profile board))].
+Definition board_json_in_world (value:world) := JObject
+ (("cards", JArray (map (fun '(id,card) => card_json_in_world value id card) (BoardFacts.retained_rows value)))
+  :: board_properties value).
 
-Definition first_request := Selvedge.Kernel.Domain.first_request.
 Definition named_title (item:Selvedge.Features.Domain.title_state) :=
  match item with
  | Selvedge.Features.Domain.Named title=>Some title | _=>None end.
-Fixpoint first_spoken_title (messages : list message) : option string :=
- match messages with
- | [] => None
- | SpeechTranscript _ _ _ UserSpeaker _ text :: rest =>
+Definition spoken_title (entry : message) : option string :=
+ match entry with
+ | SpeechTranscript _ _ _ UserSpeaker _ text =>
    let title := Titles.spoken_preview text in
-   if String.eqb title "" then first_spoken_title rest else Some title
- | _ :: rest => first_spoken_title rest
+   if String.eqb title "" then None else Some title
+ | _ => None
  end.
 Definition task_title (id:N) (task:task) (features:Selvedge.Features.Domain.state) :=
  let named:=match IndexedRegistry.Slots.find (IndexedRegistry.key id)
    (Selvedge.Features.Domain.feature_titles features) with
    | Some item=>named_title item | None=>None end in
  match named with Some title=>title | None=>
- let request:=Titles.preview (first_request (task_history task)) in
+ let request:=Titles.preview (task_first_request task) in
  if String.eqb request "" then
    let number := Selvedge.Features.Domain.decimal_text id in
-   match first_spoken_title (task_history task) with
+   match Selvedge.Foundation.ChunkedSequence.find_map spoken_title (task_messages task) with
    | Some title => ("语音 · " ++ title ++ " · #" ++ number)%string
    | None => ("Task #" ++ number)%string
    end

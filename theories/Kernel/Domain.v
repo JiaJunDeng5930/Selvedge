@@ -1,6 +1,7 @@
 From Stdlib Require Import String List Bool NArith.
+From Stdlib Require FSets.FMapAVL Structures.OrdersEx Structures.OrdersAlt.
 From Selvedge.Foundation Require Import Json.
-From Selvedge.Foundation Require TextJson.
+From Selvedge.Foundation Require ChunkedSequence TextJson.
 From Selvedge.Foundation Require Comparison.
 From Selvedge.Programming Require Import Arguments JsonSchema Schema.
 From Selvedge.Foundation Require Import Utf8.
@@ -267,11 +268,95 @@ Inductive message :=
 | InheritedCall (parent : N) (id tool : string) (operation : option (N * result_route))
 | MonitoredOutput (source : output_reference).
 
-Fixpoint first_request (messages : list message) : string := match messages with
- | [] => ""
- | UserMessage parts :: rest => let text := content_text parts in
-   if Utf8.nonblank text then text else first_request rest
- | _ :: rest => first_request rest end.
+Definition provider_value (value : json) :=
+ match string_field "type" value with
+ | Some "provider_receipt" => match field "item" value with Some item => item | None => JNull end
+ | _ => value end.
+Definition provider_assistant (value : json) :=
+ match string_field "role" (provider_value value) with Some "assistant" => true | _ => false end.
+Definition provider_assistant_message (value : json) :=
+ let kind := match string_field "type" (provider_value value) with Some text => text | None => "" end in
+ String.eqb kind "message" && provider_assistant value.
+Definition json_message_assistant (message : json) :=
+ match string_field "role" message with
+ | Some "assistant" => true
+ | Some "model_context" => provider_assistant_message
+   (match field "content" message with Some item => item | None => JNull end)
+ | _ => false end.
+Definition message_has_assistant_reply (value : message) :=
+ match value with
+ | InstructionMessage role provider => json_message_assistant (JObject [("role", JString role); ("content", provider)])
+ | AssistantMessage _ _ => true
+ | ModelContext _ provider => provider_assistant_message provider
+ | _ => false
+ end.
+
+Inductive user_interruption := ContextInterrupted | ModelInterrupted | ReasoningInterrupted.
+Definition user_interruption_message interruption :=
+ match interruption with
+ | ContextInterrupted => "Context observation interrupted by the user; no model request was sent"
+ | ModelInterrupted => "Model request interrupted by the user"
+ | ReasoningInterrupted => "Reasoning evaluation interrupted by the user; no model request was sent"
+ end.
+(* These receipts keep the existing conversation history representation. *)
+Definition read_user_interruption message :=
+ find (fun interruption => String.eqb message (user_interruption_message interruption))
+   [ContextInterrupted; ModelInterrupted; ReasoningInterrupted].
+
+Module SpeechReceiptOwner := OrdersEx.PairOrderedType OrdersEx.N_as_OT OrdersEx.Bool_as_OT.
+Module SpeechReceiptItem := OrdersEx.PairOrderedType OrdersEx.String_as_OT OrdersEx.String_as_OT.
+Module SpeechReceiptKey := OrdersEx.PairOrderedType SpeechReceiptOwner SpeechReceiptItem.
+Module SpeechReceiptAddress := OrdersAlt.Backport_OT SpeechReceiptKey.
+Module SpeechReceipts := FMapAVL.Make SpeechReceiptAddress.
+Definition transcript_address owner session item : SpeechReceiptAddress.t :=
+ ((owner,false),(session,item)).
+Definition delegation_address owner session item : SpeechReceiptAddress.t :=
+ ((owner,true),(session,item)).
+Definition speech_receipt_address entry :=
+ match entry with
+ | SpeechTranscript owner session item _ _ _ => Some (transcript_address owner session item)
+ | SpeechDelegation owner session item _ _ => Some (delegation_address owner session item)
+ | _ => None end.
+Definition remember_speech_receipt (receipts : SpeechReceipts.t message) entry :=
+ match speech_receipt_address entry with
+ | Some address => match SpeechReceipts.find address receipts with
+   | Some _ => receipts
+   | None => SpeechReceipts.add address entry receipts end
+ | None => receipts end.
+
+Record history_observation := HistoryObservation {
+ observed_speech_receipts : SpeechReceipts.t message;
+ history_has_assistant_reply : bool;
+ history_execution_failed : bool
+}.
+Definition empty_history_observation := HistoryObservation (SpeechReceipts.empty message) false false.
+Definition observe_history_entry previous entry :=
+ let failed := match entry with
+ | FailureMessage message => match read_user_interruption message with Some _ => false | None => true end
+ | UserMessage _ | AssistantMessage _ _ | ModelContext _ _ => false
+ | _ => history_execution_failed previous end in
+ HistoryObservation (remember_speech_receipt (observed_speech_receipts previous) entry)
+   (history_has_assistant_reply previous || message_has_assistant_reply entry) failed.
+(* Keep the observation across appends to the immutable sequence. The
+   chunked history remains the source for reads and recovery. *)
+Definition observe_messages := @reuse_transition (ChunkedSequence.t message) _
+ (ChunkedSequence.t message * history_observation) (fun history =>
+   fold_left observe_history_entry (ChunkedSequence.contents history) empty_history_observation).
+Definition extend_messages (entries : list message) (history : ChunkedSequence.t message) :=
+ let next := ChunkedSequence.extend entries history in
+ fst (observe_messages history next (fun previous =>
+   let observed := fold_left observe_history_entry entries previous in
+   (observed,(next,observed)))).
+Definition messages_from_list entries := extend_messages entries ChunkedSequence.empty.
+Definition history_observation_at history :=
+ snd (observe_messages history history (fun observed => (observed,(history,observed)))).
+
+Definition request_text (entry : message) :=
+ match entry with
+ | UserMessage parts => let text := content_text parts in
+   if Utf8.nonblank text then Some text else None
+ | _ => None
+ end.
 
 Inductive operation_state :=
 | Executing (ticket : N)
@@ -330,7 +415,7 @@ Record task := Task {
   task_current_profile : profile;
   task_current_settings : task_settings;
   task_lifecycle : lifecycle;
-  task_history : list message;
+  task_messages : ChunkedSequence.t message;
   task_queued : list content;
   task_lineage : list N;
   task_side_handoff : option side_handoff;
@@ -382,20 +467,37 @@ Definition lifecycle_operations (state : lifecycle) :=
   | Running _ ops | Frozen _ ops | Stopped _ ops | Archived ops => ops end.
 Definition task_operations (value : task) := lifecycle_operations (task_lifecycle value).
 Definition with_lifecycle (state : lifecycle) (value : task) := set task_lifecycle (fun _ => state) value.
-Definition with_history (history : list message) (value : task) := set task_history (fun _ => history) value.
+Definition chronological_history : ChunkedSequence.t message -> list message :=
+ reuse_observation ChunkedSequence.contents.
+Definition task_history (value : task) := chronological_history (task_messages value).
+Definition task_history_length (value : task) := ChunkedSequence.length (task_messages value).
+Definition task_history_range (start count : nat) (value : task) :=
+ ChunkedSequence.range start count (task_messages value).
+Definition task_history_after (start : nat) (value : task) :=
+ ChunkedSequence.after start (task_messages value).
+Definition task_history_at (position : nat) (value : task) :=
+ ChunkedSequence.item_at position (task_messages value).
+Definition task_history_observation (value : task) := history_observation_at (task_messages value).
+Definition task_speech_receipt address (value : task) :=
+ SpeechReceipts.find address (observed_speech_receipts (task_history_observation value)).
+Definition task_first_request (value : task) :=
+ match ChunkedSequence.find_map request_text (task_messages value) with
+ | Some text => text | None => "" end.
+Definition with_history (history : list message) (value : task) :=
+ set task_messages (fun _ => messages_from_list history) value.
 Definition with_model_cursor (cursor : nat) (value : task) := set task_model_cursor (fun _ => cursor) value.
 (* Only committed input not included in the latest actual model request can
    demand a later inference; model output and administrative receipts do not. *)
 Definition unseen_model_input (value : task) := existsb (fun item => match item with
  | UserMessage _ | MonitoredOutput _ | FunctionOutput _ _ _ | FunctionProgress _ _ _ _ | InheritedCall _ _ _ _
  | OperationResult _ _ _ _ | ApprovalReceipt _ _ _ _ => true | _ => false end)
- (skipn (task_model_cursor value) (task_history value)).
+ (task_history_after (task_model_cursor value) value).
 Definition waiting_input_available (value : task) :=
  unseen_model_input value || match task_queued value with [] => false | _ => true end.
 Definition with_execution (chosen : profile) (settings : task_settings) (value : task) :=
  set task_current_settings (fun _ => settings) (set task_current_profile (fun _ => chosen) value).
 Definition append_history (messages : list message) (value : task) :=
-  with_history (task_history value ++ messages) value.
+ set task_messages (extend_messages messages) value.
 Definition change_activity (phase : activity) (state : lifecycle) :=
   match state with
   | Running _ ops => Running phase ops

@@ -39,8 +39,6 @@ Definition side_tasks (value : world) :=
  TaskRegistry.selected_entries (TaskRegistry.side_conversations (world_task_registry value)).
 Definition plugin_tasks (value : world) :=
  TaskRegistry.selected_entries (TaskRegistry.notification_recipients (world_task_registry value)).
-Definition title_tasks (value : world) :=
- TaskRegistry.selected_entries (TaskRegistry.title_requests (world_task_registry value)).
 Definition with_sequence (replacement : N) (value : world) :=
  set world_sequence (fun _ => replacement) value.
 Definition with_task_registry (replacement : TaskRegistry.t) (value : world) :=
@@ -94,6 +92,11 @@ Definition find_task (id : N) (value : world) := IndexedRegistry.lookup id (task
 Definition put_task (id : N) (replacement : task) (value : world) :=
  with_task_registry (TaskRegistry.replace_if_present (title_unissued (Feature.feature_titles (world_features value)) id)
    id replacement (world_task_registry value)) value.
+Definition edit_active_tasks (edit : N -> task -> option task) (value : world) :=
+ IndexedRegistry.Slots.fold (fun address task current =>
+   let id := N.pred (N.pos address) in
+   match edit id task with Some replacement => put_task id replacement current | None => current end)
+  (TaskRegistry.active (world_task_registry value)) value.
 Definition next_task (value : world) := IndexedRegistry.next (task_rows value).
 Definition append_task (task : task) (value : world) :=
  with_task_registry (TaskRegistry.append (title_unissued (Feature.feature_titles (world_features value)) (next_task value))
@@ -110,9 +113,8 @@ Lemma next_task_as_list value :
 Proof. symmetry; apply IndexedRegistryProofs.contents_length. Qed.
 Lemma world_tasks_replaced tasks value : world_tasks (with_tasks tasks value) = tasks.
 Proof.
- change (IndexedRegistry.contents (TaskRegistry.rows (TaskRegistry.extend
-   (title_unissued (Feature.feature_titles (world_features value))) tasks TaskRegistry.empty)) = tasks).
- rewrite TaskRegistry.rows_extend. apply IndexedRegistryProofs.contents_from_list.
+ change (IndexedRegistry.contents (IndexedRegistry.from_list tasks) = tasks).
+ apply IndexedRegistryProofs.contents_from_list.
 Qed.
 Lemma world_tasks_updated id task value :
  world_tasks (put_task id task value) = replace id task (world_tasks value).

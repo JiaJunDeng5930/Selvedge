@@ -55,3 +55,47 @@ test('assisted cards trim the saved title and provider request before applying t
   assert.equal(invalid.reply.ok, false);
   assert.ok(invalid.reply.error?.code);
 });
+
+test('creating a card stays responsive with many deleted or retained cards', { timeout: 120000 }, async t => {
+  const directory = await home(t);
+  const config = validateConfig({ ...defaultConfig, chatgpt: false });
+  const service = await Service.open({ home: directory, cwd: directory, config });
+  t.after(() => service.close());
+  async function command(input) {
+    const { reply } = await service.command(input);
+    assert.equal(reply.ok, true, JSON.stringify(reply));
+    return reply.result;
+  }
+
+  const kept = await command({ op: 'create_card', title: 'Keep this board card' });
+  let removed = 0;
+  async function sample() {
+    const title = `Temporary card ${removed}`;
+    const started = performance.now();
+    const card = await command({ op: 'create_card', title });
+    const elapsed = performance.now() - started;
+    await command({ op: 'delete_card', card_id: card.card_id, revision: card.revision });
+    removed++;
+    return elapsed;
+  }
+
+  async function latency(size) {
+    while (removed < size) await sample();
+    const times = [];
+    for (let index = 0; index < 23; index++) times.push(await sample());
+    const samples = times.slice(5).sort((a, b) => a - b);
+    return samples[Math.ceil(samples.length * 0.9) - 1];
+  }
+
+  const small = await latency(16);
+  const large = await latency(2048);
+  assert.ok(large < small + 4,
+    `P90 card creation latency went from ${small.toFixed(1)} ms to ${large.toFixed(1)} ms`);
+  for (let index = 1; index < 480; index++) {
+    await command({ op: 'create_card', title: `Retained card ${index}` });
+  }
+  const populated = await latency(removed);
+  assert.ok(populated < large + 6,
+    `P90 card creation latency with retained cards went from ${large.toFixed(1)} ms to ${populated.toFixed(1)} ms`);
+  assert.equal((await command({ op: 'read_card', card_id: kept.card_id })).title, 'Keep this board card');
+});

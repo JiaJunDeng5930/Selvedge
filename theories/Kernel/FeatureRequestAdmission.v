@@ -111,23 +111,25 @@ Definition account_prefix (key : string) := match split_slash key "" with
 Definition capable_profile (selected : profile) := negb (String.eqb (profile_provider selected) "echo").
 Definition explicit_title_profile key configured :=
  find (fun selected => String.eqb key (profile_key selected) && ordinary_profile selected) configured.
-Definition selected_title_profile (current : task) (before : world) :=
- let configured := environment_profiles (world_environment before) in
- match F.title_agent_profile (F.feature_title_settings (world_features before)) with
+Definition title_profile_for (current : profile) (agent : option string) (configured : list profile) :=
+ match agent with
  | Some key => explicit_title_profile key configured
  | None =>
-   let profile := task_current_profile current in
-   let fallback := find (fun selected => String.eqb (profile_key profile) (profile_key selected) && capable_profile selected) configured in
-   let prefix := account_prefix (profile_key profile) in
-   match find (fun selected => String.eqb (profile_provider profile) "chatgpt" &&
+   let fallback := find (fun selected => String.eqb (profile_key current) (profile_key selected) && capable_profile selected) configured in
+   let prefix := account_prefix (profile_key current) in
+   match find (fun selected => String.eqb (profile_provider current) "chatgpt" &&
      negb (String.eqb prefix "") && String.prefix prefix (profile_key selected) &&
      String.eqb (profile_provider selected) "chatgpt" && String.eqb (profile_model selected) "gpt-5.6-luna" &&
      ordinary_profile selected) configured with
    | Some selected => Some selected | None => fallback end end.
+Definition selected_title_profile (current : task) (before : world) :=
+ title_profile_for (task_current_profile current)
+  (F.title_agent_profile (F.feature_title_settings (world_features before)))
+  (environment_profiles (world_environment before)).
 Definition title_accepts (current : task) := negb (task_archived current).
 Definition title_prompt (current : task) (before : world) :=
  Titles.prompt_with (F.title_agent_instructions (F.feature_title_settings (world_features before)))
-   (Observation.first_request (task_history current)).
+   (task_first_request current).
 
 (** The plan keeps the observed task and profile. Eligibility proofs erase;
     issuing the request consumes these values without looking them up again. *)
@@ -136,7 +138,7 @@ Record resolved_title (before : world) := ResolvedTitle {
  title_profile : profile;
  title_absent : title_entry (TaskScope.owner title_reference) before = None;
  title_eligible : title_accepts (TaskScope.selected title_reference) &&
-   Utf8.nonblank (Observation.first_request (task_history (TaskScope.selected title_reference))) = true;
+   Utf8.nonblank (task_first_request (TaskScope.selected title_reference)) = true;
  title_chosen : selected_title_profile (TaskScope.selected title_reference) before = Some title_profile
 }.
 Arguments title_reference {before}.
@@ -147,7 +149,7 @@ Arguments title_chosen {before}.
 Definition resolve_title_at {before} (target : TaskScope.task_reference before) : option (resolved_title before) :=
  let current := TaskScope.selected target in
  observe (title_entry (TaskScope.owner target) before) (fun _ _ => None) (fun Absent =>
- match Bool.bool_dec (title_accepts current && Utf8.nonblank (Observation.first_request (task_history current))) true with
+ match Bool.bool_dec (title_accepts current && Utf8.nonblank (task_first_request current)) true with
  | left Eligible => observe (selected_title_profile current before)
    (fun selected Chosen => Some (ResolvedTitle before target selected Absent Eligible Chosen)) (fun _ => None)
  | right _ => None end).

@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskChange.
 From Selvedge.Kernel Require Import CallbackChangesProofs.
 From Selvedge.Kernel Require Import TaskWakeProofs.
@@ -9,32 +10,34 @@ Open Scope string_scope.
 Open Scope list_scope.
 
 Theorem summary_assistant_reply_matches_published_message viewer event :
- Conversation.message_has_assistant_reply event =
- Conversation.json_message_assistant (Codec.conversation_message_json viewer event).
+ Selvedge.Kernel.Domain.message_has_assistant_reply event =
+ Selvedge.Kernel.Domain.json_message_assistant (Codec.conversation_message_json viewer event).
 Proof. destruct event; reflexivity. Qed.
 
 Theorem nonmessage_provider_data_has_no_interactive_output_authority :
  forall owner ticket part mode phase value,
- text_default "type" (Conversation.provider_value value) "" <> "message" ->
+ text_default "type" (Selvedge.Kernel.Domain.provider_value value) "" <> "message" ->
  Callbacks.item_messages owner ticket mode phase [ContextItem part value] =
  [ModelContext (OutputOrigin owner ticket part PlainOutput None) value].
 Proof.
  intros owner ticket part mode phase value NotMessage.
- unfold Callbacks.item_messages; cbn [List.map]. unfold Conversation.context_origin, Conversation.provider_assistant_message.
+ unfold Callbacks.item_messages; cbn [List.map]. unfold Conversation.context_origin, Selvedge.Kernel.Domain.provider_assistant_message.
+ cbn zeta. fold (text_default "type" (provider_value value) "").
  destruct (String.eqb (text_default "type" (provider_value value) "") "message") eqn:Kind.
  - apply String.eqb_eq in Kind; contradiction.
  - reflexivity.
 Qed.
 Theorem assistant_messages_inherit_the_frozen_output_mode :
  forall owner ticket part mode phase value,
- string_field "role" (Conversation.provider_value value) = Some "assistant" ->
- text_default "type" (Conversation.provider_value value) "" = "message" ->
+ string_field "role" (Selvedge.Kernel.Domain.provider_value value) = Some "assistant" ->
+ text_default "type" (Selvedge.Kernel.Domain.provider_value value) "" = "message" ->
  Callbacks.item_messages owner ticket mode phase [ContextItem part value] =
  [ModelContext (OutputOrigin owner ticket part mode (Some (Conversation.provider_assistant_phase value phase))) value].
 Proof.
  intros owner ticket part mode phase value Assistant Message.
  unfold Callbacks.item_messages; cbn [List.map].
- unfold Conversation.context_origin, Conversation.provider_assistant_message, Conversation.provider_assistant.
+ unfold Conversation.context_origin, Selvedge.Kernel.Domain.provider_assistant_message, Selvedge.Kernel.Domain.provider_assistant.
+ cbn zeta. fold (text_default "type" (provider_value value) "").
  rewrite Assistant, Message, String.eqb_refl. reflexivity.
 Qed.
 
@@ -76,9 +79,7 @@ Proof.
        (append_history [FailureMessage duplicate_model_identity] task))) as [suffix Promoted].
    exists suffix; split; [|reflexivity].
    rewrite Promoted, changing_activity_preserves_history.
-   change ((task_history task ++ [FailureMessage duplicate_model_identity]) ++ suffix =
-     task_history task ++ [FailureMessage duplicate_model_identity] ++ suffix).
-   symmetry; apply app_assoc.
+   now rewrite task_history_append, app_assoc.
 Qed.
 
 (** Acceptance fixes provenance from the pending request, before queued input is
@@ -114,10 +115,9 @@ Proof.
        (if unseen_model_input (append_history messages task) then WantsModel else Idle)
        (append_history messages task))) as [suffix Promoted].
    exists suffix; rewrite Promoted, changing_activity_preserves_history.
-   change ((task_history task ++ messages) ++ suffix = task_history task ++ messages ++ suffix).
-   symmetry; apply app_assoc.
+   now rewrite task_history_append, app_assoc.
  - cbn [TaskChange.apply TaskChange.apply_edit fold_left].
-   exists []; rewrite app_nil_r; reflexivity.
+   exists []; rewrite app_nil_r; destruct task; simplify_history; reflexivity.
 Qed.
 
 Local Lemma model_call_is_collected : forall items invocation,
@@ -179,8 +179,8 @@ Theorem actual_assistant_context_retains_its_native_data_and_frozen_mode :
  forall id ticket allowed mode part members task value operations,
  find_task id value = Some task ->
  task_lifecycle task = Running (AskingModel ticket allowed mode) operations ->
- string_field "role" (Conversation.provider_value (JObject members)) = Some "assistant" ->
- text_default "type" (Conversation.provider_value (JObject members)) "" = "message" ->
+ string_field "role" (Selvedge.Kernel.Domain.provider_value (JObject members)) = Some "assistant" ->
+ text_default "type" (Selvedge.Kernel.Domain.provider_value (JObject members)) "" = "message" ->
  exists updated,
  decision_world (Callbacks.model_completed id ticket
    (ModelSuccess (ModelWire.singleton (ModelWire.context part members))) value) = put_task id updated value /\
@@ -206,14 +206,15 @@ Qed.
     evidence into assistant speech. The native payload remains in history. *)
 Theorem nonmessage_context_is_not_presented_as_assistant_speech :
  forall viewer origin content,
- text_default "type" (Conversation.provider_value content) "" <> "message" ->
+ text_default "type" (Selvedge.Kernel.Domain.provider_value content) "" <> "message" ->
  Conversation.json_message_role (Codec.message_json viewer (ModelContext origin content)) = None /\
- Conversation.json_message_assistant (Codec.message_json viewer (ModelContext origin content)) = false.
+ Selvedge.Kernel.Domain.json_message_assistant (Codec.message_json viewer (ModelContext origin content)) = false.
 Proof.
  intros viewer origin content Nonmessage.
  change ((if provider_assistant_message content then Some "assistant" else None) = None /\
    provider_assistant_message content = false).
- unfold Conversation.provider_assistant_message.
+ unfold Selvedge.Kernel.Domain.provider_assistant_message.
+ cbn zeta. fold (text_default "type" (provider_value content) "").
  destruct (String.eqb (text_default "type" (provider_value content) "") "message") eqn:Kind.
  - apply String.eqb_eq in Kind; contradiction.
  - split; reflexivity.

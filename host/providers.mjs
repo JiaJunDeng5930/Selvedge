@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { parseJson, stringifyJson } from './codec.mjs';
 import { events, readText } from './network.mjs';
 import { authorize } from './chatgpt-account.mjs';
-import { boundary } from './public/model-boundary.mjs';
+import { boundary, prepareProviderEffect, providerStream } from './public/model-boundary.mjs';
 import { requestHeaders } from './model-request.mjs';
 import { imageDataURL } from './files.mjs';
 import { requestChatGPTWeb, cancelChatGPTWeb } from './chatgpt-web.mjs';
@@ -27,7 +27,7 @@ export class ContextLimitError extends Error {
   }
 }
 
-function providerOutput(output, profile, output_indices) {
+function providerOutput(output, profile, output_indices, receipt_scope) {
   const markdown_observations = Array.isArray(output) ? output.map(item => {
     if (item?.type !== 'message' || item.role !== 'assistant' || !Array.isArray(item.content)) return [];
     const text = item.content.map(part => {
@@ -37,11 +37,7 @@ function providerOutput(output, profile, output_indices) {
     }).join('');
     return observeMarkdownFences(text);
   }) : [];
-  return boundary('backend.output', { output, profile, output_indices, markdown_observations });
-}
-
-export function responseBody(effect, profile, realtime) {
-  return boundary('backend.request', { effect, profile, ...(realtime === undefined ? {} : { realtime }) });
+  return boundary('backend.output', { output, profile, output_indices, markdown_observations, receipt_scope });
 }
 
 // Native plans retain asset identities. Only this transport interpreter creates data URLs.
@@ -59,8 +55,10 @@ export async function prepareModelRequest(request, home, limits) {
     }
   }
   const planned = stringifyJson(request);
+  const plannedBytes = Buffer.byteLength(planned);
   // The ordinary frame budget still bounds every non-image byte in the plan.
-  boundary('backend.request_size', { bytes: Buffer.byteLength(planned), limits });
+  const fitsEitherBudget = boundary('backend.request_size', { bytes: plannedBytes, limits });
+  if (!slots.length && fitsEitherBudget) return { request, body: planned, bytes: plannedBytes };
   boundary('backend.image_request_budget', { assets });
   const urls = await Promise.all(assets.map(asset => imageDataURL(home, asset)));
   const images = new Map(slots.map((slot, index) => [slot, urls[index]]));
@@ -87,8 +85,9 @@ export async function prepareModelRequest(request, home, limits) {
 // invalidates its old receipts without sending credential bytes into the domain state.
 export async function providerSession(effect, config, home, options = {}) {
   const configured = config.profiles[effect.model.profile];
-  const backend = boundary('backend.support', { effect, profile: configured });
-  return createProviderSession(effect, configured, backend, home, options);
+  const preparedEffect = prepareProviderEffect(effect);
+  const backend = preparedEffect.support(configured);
+  return { ...await createProviderSession(effect, configured, backend, home, options), preparedEffect };
 }
 
 async function createProviderSession(effect, configured, backend, home, { signal } = {}) {
@@ -158,13 +157,14 @@ export function observeCompactionScope(effect, scope) {
 export async function requestModel(effect, config, home, limits, { signal, realtime = () => undefined, onDelta = () => {}, onSnapshot = () => {}, onRetry = () => {}, onObservation = () => {} } = {}) {
   signal?.throwIfAborted();
   const configured = config.profiles[effect.model.profile];
-  const support = boundary('backend.support', { effect, profile: configured });
+  const preparedEffect = prepareProviderEffect(effect);
+  const support = preparedEffect.support(configured);
   if (support.transport === 'web') {
     // KNOWN LIMITATION: Web v1 retains prompt text and allows only tool outputs in a tool continuation.
     return requestChatGPTWeb(effect, configured, home, limits, { signal, onSnapshot, onRetry });
   }
   if (support.transport === 'echo') {
-    const items = boundary('backend.echo', { history: effect.history });
+    const items = preparedEffect.echo();
     return boundary('backend.observe_text_output', { items, markdown_observations: observeTextItems(items) });
   }
   const session = await createProviderSession(effect, configured, support, home, { signal });
@@ -172,7 +172,7 @@ export async function requestModel(effect, config, home, limits, { signal, realt
   const consumer = observeCompactionScope(effect, scope);
   // DEFENSE: Credentials can rotate after context selection; old opaque context must not be dispatched to the new consumer.
   if (consumer.scope_changed) throw new Error('The model context consumer changed before dispatch');
-  const prepared = await prepareModelRequest(responseBody(effect, profile, realtime()), home, limits);
+  const prepared = await prepareModelRequest(preparedEffect.request(profile, realtime()), home, limits);
   return requestProviderSSE(session, effect, prepared, limits, { onDelta, onRetry, onObservation });
 }
 
@@ -221,13 +221,10 @@ export async function requestProviderSSE(session, effect, prepared, limits,
     error.provider_code = providerCode;
     throw error;
   }
-  let state = { output_started: false, completed_items: [] };
-  const operation = session.account ? 'backend.codex_stream_step' : 'backend.stream_step';
+  const stream = providerStream({ account: session.account, compaction: effect.kind === 'context_compaction' });
   for await (const data of events(response.body, limits.frame_bytes)) {
     if (data === '[DONE]') break;
-    const event = parseJson(data);
-    const step = boundary(operation, { effect: { kind: effect.kind }, event, state });
-    state = step.state;
+    const step = stream('event', parseJson(data));
     switch (step.action) {
       case 'delta': onDelta(step.text, step.index); break;
       case 'terminal': {
@@ -235,8 +232,7 @@ export async function requestProviderSSE(session, effect, prepared, limits,
         if (compactionWindow !== undefined) return boundary('backend.compaction_native_result', {
           scope, input: prepared.request.input, output: step.output, window_tokens: compactionWindow,
         });
-        const items = providerOutput(step.output, profile, step.output_indices);
-        return effect.kind === 'model' ? boundary('backend.compaction_bind_output', { items, scope }) : items;
+        return providerOutput(step.output, profile, step.output_indices, effect.kind === 'model' ? scope : undefined);
       }
       case 'failure':
         // DEFENSE: A provider failure event permits compaction only for context_length_exceeded before any exposed output.

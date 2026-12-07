@@ -4,12 +4,6 @@ From Selvedge.Kernel Require Import Domain Codec.
 Import ListNotations.
 Open Scope string_scope.
 
-Definition provider_value (value : json) :=
- match string_field "type" value with Some "provider_receipt" => value_or_null "item" value | _ => value end.
-Definition provider_assistant (value : json) :=
- match string_field "role" (provider_value value) with Some "assistant" => true | _ => false end.
-Definition provider_assistant_message (value : json) :=
- String.eqb (text_default "type" (provider_value value) "") "message" && provider_assistant value.
 Definition provider_assistant_phase (value : json) (fallback : assistant_phase) :=
  match assistant_phase_from_json (provider_value value) with
  | Some phase => phase
@@ -78,18 +72,6 @@ Definition side_return_prefix := "The user explicitly returned the following new
 ".
 Definition side_return_suffix := "
 ```".
-Definition json_message_assistant (message : json) :=
- match string_field "role" message with
- | Some "assistant" => true
- | Some "model_context" => provider_assistant_message (value_or_null "content" message)
- | _ => false end.
-Definition message_has_assistant_reply (value : message) :=
- match value with
- | InstructionMessage role provider => json_message_assistant (JObject [("role", JString role); ("content", provider)])
- | AssistantMessage _ _ => true
- | ModelContext _ provider => provider_assistant_message provider
- | _ => false
- end.
 Definition json_message_role (message : json) : option string :=
  match string_field "role" message with
  | Some "speech_transcript" => string_field "speaker" message

@@ -35,6 +35,9 @@ function indexSharedCollections(program) {
     ...program,
     projects: indexRows(program.projects, row => row.id),
     workflow_instances: indexRows(program.workflow_instances, row => row.instance_id),
+    workflows: indexRows(program.workflows, row => row.workflow_id),
+    works: indexRows(program.works, row => row.work_id),
+    compaction: { ...program.compaction, tasks: indexRows(program.compaction.tasks, row => row.task_id) },
     board: board.cards === boardCards ? board : { ...board, cards: boardCards },
     card_save_facts: publishedProjects === undefined && cardSave.cards === cardFacts
       ? cardSave : { ...facts, cards: cardFacts },
@@ -94,6 +97,8 @@ export function programObservation(program) {
   return {
     ...program, projects: projects.rows,
     workflow_instances: workflowInstanceRows(program),
+    workflows: publishValue(program.workflows),
+    works: publishValue(program.works),
     board: publishValue(program.board, board => ({ ...board, cards: publishValue(board.cards) })),
     card_save_facts: { ...program.card_save_facts, cards: publishValue(program.card_save_facts.cards),
       projects: projects.identities },
@@ -101,7 +106,8 @@ export function programObservation(program) {
 }
 
 export function browserSnapshotProgram(program) {
-  return { ...programObservation(program), tasks: publishValue(program.tasks) };
+  return { ...programObservation(program), tasks: publishValue(program.tasks),
+    compaction: { ...program.compaction, tasks: publishValue(program.compaction.tasks) } };
 }
 
 export function installBrowserHistory(task, history) {
@@ -163,14 +169,24 @@ export function applyProgramUpdates(program, updates) {
   if (!updates.length) return program;
   let shared = { ...program };
   for (const update of updates) {
-    Object.assign(shared, update.shared);
-    if (update.shared.board || update.shared.card_save_facts) shared = indexSharedCollections(shared);
+    const { board, compaction, card_save_facts: cardSave, ...fields } = update.shared;
+    Object.assign(shared, fields);
+    if (board) shared.board = { ...shared.board, ...board };
+    if (compaction) shared.compaction = { ...shared.compaction, ...compaction };
+    if (update.compactionTasks?.length)
+      shared.compaction = { ...shared.compaction, tasks: mergeRows(shared.compaction.tasks,
+        update.compactionTasks, value => value) };
+    if (cardSave) shared.card_save_facts = { ...shared.card_save_facts, ...cardSave };
     if (update.projects?.length) shared.projects = mergeRows(shared.projects, update.projects, value => value);
     if (update.cards?.length) {
       shared.board = { ...shared.board,
         cards: mergeRows(shared.board.cards, update.cards, value => value.card) };
       shared.card_save_facts = { ...shared.card_save_facts,
         cards: mergeRows(shared.card_save_facts.cards, update.cards, value => value.facts) };
+    }
+    if (update.works?.length) shared.works = mergeRows(shared.works, update.works, value => value);
+    if (update.workflowDefinitions?.length) {
+      shared.workflows = mergeRows(shared.workflows, update.workflowDefinitions, value => value);
     }
     if (update.workflowInstances?.length) {
       shared.workflow_instances = mergeRows(shared.workflow_instances, update.workflowInstances, value => value);

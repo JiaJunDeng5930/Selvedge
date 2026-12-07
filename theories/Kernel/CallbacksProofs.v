@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require TaskChange TaskResult.
 From Selvedge.Kernel Require OperationEvent.
@@ -33,7 +34,8 @@ Proof.
  all: try reflexivity.
  all: first
    [ solve [exists []; rewrite app_nil_r; auto]
-   | solve [exists (first :: rest); split; [reflexivity|right; reflexivity]] ].
+   | solve [exists (first :: rest); split;
+      [simplify_history; reflexivity|right; reflexivity]] ].
 Qed.
 
 Theorem tool_completion_without_after_hooks_settles_the_exact_owned_result :
@@ -77,7 +79,7 @@ Proof.
    cbn [task_operations task_history task_queued change_operations append_history
      with_lifecycle with_history] in Operations, History, Released |- *;
    rewrite Operations, History; repeat split; try assumption; try reflexivity;
-   cbn; rewrite <- app_assoc; reflexivity.
+   simplify_history; now repeat rewrite <- app_assoc.
 Qed.
 
 Definition distinct_ticket_prefix_and_suffix := SequenceProofs.distinct_app_parts N.

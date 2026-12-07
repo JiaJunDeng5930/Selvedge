@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startServer } from '../host/server.mjs';
 import { defaultConfig, validateConfig } from '../host/config.mjs';
-import { home, responsesServer } from './support.mjs';
+import { interactiveMarkdownFixture } from './fixtures/interactive-markdown.mjs';
+import { home, responsesServer, taskIdle } from './support.mjs';
 
 const done = [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Observed.' }] }];
+const observer = fileURLToPath(new URL('./fixtures/core-migration-hooks.mjs', import.meta.url));
 
 test('post-commit plugin events keep their order and replay never redelivers the saved batch', { timeout: 30000 }, async t => {
   const directory = await home(t);
@@ -28,7 +30,7 @@ test('post-commit plugin events keep their order and replay never redelivers the
   const config = validateConfig({ ...defaultConfig, chatgpt: false, port: 0,
     profiles: { fixture: { provider: 'responses', model: 'notification-fixture', endpoint: upstream.endpoint, api_key_env: apiKey } },
     plugins: { observer: { command: process.execPath,
-      args: [fileURLToPath(new URL('./fixtures/core-migration-hooks.mjs', import.meta.url)), 'observer', log] } },
+      args: [observer, 'observer', log] } },
   });
   const options = { home: path.join(directory, 'state'), cwd: directory, config };
   let running = await startServer(options);
@@ -101,4 +103,102 @@ test('post-commit plugin events keep their order and replay never redelivers the
     value.sequence > delivered.at(-1).sequence));
   for (const identity of identities) assert.equal(recovered.filter(value =>
     `${value.sequence}:${value.ordinal}` === identity).length, 1, 'Journal replay preserves receipts without repeating observer IO');
+});
+
+test('a plugin receives tool results promptly after a long conversation history', { timeout: 120000 }, async t => {
+  const log = path.join(await home(t), 'scale-events.jsonl');
+  await writeFile(log, '');
+  const receipt = await open(log, 'r');
+  t.after(() => receipt.close());
+  const fixture = await interactiveMarkdownFixture({ plugins: {
+    observer: { command: process.execPath, args: [observer, 'observer', log] },
+  } });
+  t.after(() => fixture.close());
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  async function providerRequest(index) {
+    const deadline = performance.now() + 15000;
+    while (!fixture.requests[index] && performance.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[index], `Missing provider request ${index}`);
+    return fixture.requests[index];
+  }
+  let offset = 0;
+  async function receive(matches) {
+    const deadline = performance.now() + 15000;
+    do {
+      const bytes = (await receipt.stat()).size - offset;
+      if (bytes > 0) {
+        const data = Buffer.alloc(bytes);
+        const { bytesRead } = await receipt.read(data, 0, bytes, offset);
+        const end = data.subarray(0, bytesRead).lastIndexOf(10) + 1;
+        offset += end;
+        const match = data.subarray(0, end).toString('utf8').split('\n').filter(Boolean).map(JSON.parse).find(matches);
+        if (match) return match;
+      }
+      await delay(5);
+    } while (performance.now() < deadline);
+    assert.fail('The plugin did not receive the expected notification');
+  }
+  const call = id => ({ id: `fc_${id}`, type: 'function_call', name: 'list_works', call_id: id, arguments: '{}' });
+  async function measure(count) {
+    let index = fixture.requests.length;
+    const { task_id: task } = await command({ op: 'create', profile: 'interactive', message: 'Check the available Work.' });
+    await providerRequest(index);
+    for (let start = 0; start < count; start += 64) {
+      fixture.finish(index, { output: Array.from({ length: Math.min(count - start, 64) },
+        (_, item) => call(`prior_${task}_${start + item}`)) });
+      await providerRequest(++index);
+    }
+    fixture.finish(index, { text: 'The prior Work checks are complete.' });
+    await taskIdle(fixture.running.service, task, 30000);
+    await receive(event => event.type === 'task_changed' && event.task_id === task && event.payload?.phase === 'idle');
+    const summary = 'The previous Work checks completed.';
+    await command({ op: 'compact', task_id: task, summary });
+    await fixture.restart();
+
+    const samples = [];
+    for (let trial = 0; trial < 8; trial++) {
+      index = fixture.requests.length;
+      const identity = `measured_${task}_${trial}`;
+      const started = performance.now();
+      await command({ op: 'send', task_id: task, message: 'Check the available Work again.' });
+      const model = await providerRequest(index);
+      assert.ok(model.input.input.some(item => JSON.stringify(item).includes(summary)));
+      assert.ok(model.input.input.every(item => !item.call_id?.startsWith('prior_')));
+      const completed = performance.now();
+      fixture.finish(index, { output: [call(identity)] });
+      const event = await receive(event => event.type === 'tool_completed' && event.payload?.call_id === identity);
+      const notified = performance.now();
+      assert.equal(event.task_id, task);
+      assert.equal(event.payload.requested.id, identity);
+      assert.equal(event.payload.authorized.id, identity);
+      assert.equal(event.payload.error, false);
+      const next = await providerRequest(index + 1);
+      assert.ok(next.input.input.some(item => item.type === 'function_call_output' && item.call_id === identity));
+      fixture.finish(index + 1, { text: 'The Work check is complete.' });
+      await taskIdle(fixture.running.service, task, 30000);
+      samples.push({ notice: notified - completed, turn: performance.now() - started });
+    }
+    const median = name => samples.slice(1).map(sample => sample[name]).sort((a, b) => a - b)[3];
+    return { notice: median('notice'), turn: median('turn'), firstTurn: samples[0].turn };
+  }
+  const smallCount = 16;
+  const largeCount = 4096;
+  const small = await measure(smallCount);
+  const large = await measure(largeCount);
+  assert.ok(large.notice < 3 * small.notice + 20,
+    `Tool result notification took ${small.notice.toFixed(1)} ms with ${smallCount} older calls and ${large.notice.toFixed(1)} ms with ${largeCount}`);
+  assert.ok(large.turn < small.turn + 75,
+    `The complete turn took ${small.turn.toFixed(1)} ms with ${smallCount} older calls and ${large.turn.toFixed(1)} ms with ${largeCount}`);
+  assert.ok(large.firstTurn < 2 * small.firstTurn + 70,
+    `The first turn after restart grew from ${small.firstTurn.toFixed(1)} ms to ${large.firstTurn.toFixed(1)} ms`);
 });

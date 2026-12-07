@@ -19,11 +19,11 @@ Module D := Selvedge.Programming.ArgumentDeclaration.
 Definition graph := @definition F.graph_message.
 Definition edge := @connection F.graph_message.
 Definition execution := @instance F.graph_message.
-Definition graphs v := F.feature_workflows (world_features v).
+Definition definition_registry v := F.feature_workflows (world_features v).
 Definition instance_registry v := F.feature_instances (world_features v).
 Definition instances v := IndexedRegistry.contents (ScopedRegistry.rows (instance_registry v)).
 Definition active_instances v := ScopedRegistry.selected_entries (instance_registry v).
-Definition lookup_graph id v := match registry_at id (graphs v) with Some g => g | None => None end.
+Definition lookup_graph id v := match IndexedRegistry.lookup id (definition_registry v) with Some g => g | None => None end.
 Definition lookup_instance id v := IndexedRegistry.lookup id (ScopedRegistry.rows (instance_registry v)).
 Definition store_graphs graphs v :=
  with_features (set F.feature_workflows (fun _ => graphs) (world_features v)) v.
@@ -112,9 +112,9 @@ Definition save_graph id owner name nodes edges v :=
    if valid_graph g v &&
       (match owner with None => true | Some work => match Work.lookup work v with Some _ => true | None => false end end)
    then let updated := match id with
-       | None => graphs v ++ [Some g]
-       | Some id => replace id (Some g) (graphs v) end in
-     let key := match id with Some id => id | None => N.of_nat (List.length (graphs v)) end in
+       | None => IndexedRegistry.append (Some g) (definition_registry v)
+       | Some id => IndexedRegistry.put id (Some g) (definition_registry v) end in
+     let key := match id with Some id => id | None => IndexedRegistry.next (definition_registry v) end in
      accept (JObject [("workflow_id", number key)]) (store_graphs updated v) []
    else match find (fun e => match lookup_node (connection_source e) g with
      | Some n => negb (outgoing_allowed n) | None => false end) edges with
@@ -129,7 +129,7 @@ Definition set_archived id archived v :=
  match lookup_graph id v with
  |None=>reject "workflow_not_found" "The workflow does not exist." v
  |Some graph=>accept JNull (store_graphs
-    (replace id (Some (set workflow_archived (fun _=>archived) graph)) (graphs v)) v) []
+    (IndexedRegistry.put id (Some (set workflow_archived (fun _=>archived) graph)) (definition_registry v)) v) []
  end.
 Definition arrived p := match path_value p with Arrived _ _ _ => true | _ => false end.
 Definition complete (i : execution) :=
@@ -333,7 +333,7 @@ Definition settle_path before (answers : option (N * list string)) instance_id (
          end
        end
      | [] =>
-       let added := skipn (List.length (task_history previous)) (task_history current) in
+       let added := task_history_after (task_history_length previous) current in
        if task_archived current || existsb (fun entry => match entry with FailureMessage _ => true | _ => false end) added
        then block "Task execution failed before it reached the next connection."
        else if existsb (fun entry => match entry with UserMessage _ => true | _ => false end) added
@@ -520,7 +520,7 @@ Definition instance_json v id (i : execution) := JObject [("instance_id", number
  ("tasks", JArray (map (fun '(path, node, task) =>
   JObject [("path_id", number path); ("node", JString node); ("task_id", number task)]) (instance_history i)))].
 Definition definitions_json v := JArray (flat_map (fun '(id, entry) =>
- match entry with Some g => [graph_json id g] | None => [] end) (indexed (fun id entry => (id, entry)) 0 (graphs v))).
+ match entry with Some g => [graph_json id g] | None => [] end) (indexed (fun id entry => (id, entry)) 0 (IndexedRegistry.contents (definition_registry v)))).
 Definition instances_json v := JArray (indexed (instance_json v) 0 (instances v)).
 Definition ticket_bindings_json v := JArray (map (fun '(id, invocation) =>
  JObject [("card_id", number id); ("workflow_id", number (invocation_graph invocation));

@@ -1,7 +1,9 @@
-From Stdlib Require Import String List Bool NArith Lia.
-From Selvedge.Foundation Require Import Json ListCountProofs.
+From Stdlib Require Import String List Bool NArith Lia Sorting.Permutation Sorting.Sorted Sorting.SetoidList.
+From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require DependencyIndex IndexedRegistry IndexedRegistryProofs Registry RegistryProofs.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Kernel Require Import Numbers Domain State Codec Workspace CommandExecution Queries LifecycleProofs Observation.
+From Selvedge.Kernel Require ProjectRegistry TaskRegistry WorkspaceUses.
 From Selvedge.Features Require Import WorkspaceBinding.
 From Selvedge.Interaction.Experience Require Publication.
 Import ListNotations.
@@ -107,61 +109,33 @@ Proof.
  do 2 eexists; reflexivity.
 Qed.
 
-Lemma next_project_order_is_newer : forall projects previous,
- In previous projects ->
- (project_order previous < Workspace.next_project_order projects)%N.
-Proof.
- intros projects; induction projects as [|first rest IH]; intros previous Present; [contradiction|].
- unfold Workspace.next_project_order in *; cbn.
- destruct Present as [<-|Present].
- - apply N.lt_succ_r; apply N.le_max_l.
- - specialize (IH previous Present).
-   pose proof (N.le_max_r (project_order first)
-    (fold_right (fun value order => N.max (project_order value) order) 0%N rest)); lia.
-Qed.
-
-Lemma inserting_a_project_retains_entries : forall entry entries item,
- In item (Workspace.insert_project entry entries) <-> item = entry \/ In item entries.
-Proof.
- intros entry entries; induction entries as [|first rest IH]; intro item; cbn.
- - intuition congruence.
- - destruct (N.leb (project_order (snd first)) (project_order (snd entry))); cbn;
-   [intuition congruence|rewrite IH; intuition congruence].
-Qed.
-Lemma ordering_projects_retains_entries : forall entries item,
- In item (fold_right Workspace.insert_project [] entries) <-> In item entries.
-Proof.
- induction entries as [|first rest IH]; intro item; cbn; [tauto|].
- rewrite inserting_a_project_retains_entries, IH; intuition congruence.
-Qed.
-
-(* Every registry edit obtains a strictly newer position, so the same operation
-   that updates birth defaults moves that project to the first displayed row. *)
-Theorem newest_project_is_presented_first : forall entries newest,
- In newest entries ->
- (forall item, In item entries -> item = newest \/
+(* An edit with the newest display position appears first in the project list. *)
+Theorem newest_project_is_presented_first table newest :
+ let candidates := map (fun '(address, value) => (N.pred (N.pos address), value))
+   (IndexedRegistry.Slots.elements (ProjectRegistry.live_rows (ProjectRegistry.rows table))) in
+ In newest candidates ->
+ (forall item, In item candidates -> item = newest \/
    (project_order (snd item) < project_order (snd newest))%N) ->
- exists rest, fold_right Workspace.insert_project [] entries = newest :: rest.
+ exists rest, ProjectRegistry.ordered table = newest :: rest.
 Proof.
- induction entries as [|first entries IH]; intros newest Present Newest; [contradiction|].
- destruct Present as [<-|Present].
- - cbn. remember (fold_right Workspace.insert_project [] entries) as ordered eqn:Ordered.
-   destruct ordered as [|head rest]; [exists []; reflexivity|].
-   assert (Inside : In head entries).
-   { apply ordering_projects_retains_entries. rewrite <- Ordered; left; reflexivity. }
-   destruct (Newest head (or_intror Inside)) as [Same|Earlier].
-   + subst head; cbn; rewrite N.leb_refl; eexists; reflexivity.
-   + cbn. assert (Before : N.leb (project_order (snd head)) (project_order (snd first)) = true).
-     { apply N.leb_le; apply N.lt_le_incl; exact Earlier. }
-     rewrite Before; eexists; reflexivity.
- - destruct (IH newest Present) as [tail Ordered].
-   { intros item Inside; apply Newest; right; exact Inside. }
-   cbn; rewrite Ordered; cbn.
-   destruct (Newest first (or_introl eq_refl)) as [Same|Earlier].
-   + subst first; rewrite N.leb_refl; eexists; reflexivity.
-   + assert (Before : N.leb (project_order (snd newest)) (project_order (snd first)) = false).
-     { apply N.leb_gt; exact Earlier. }
-     rewrite Before; eexists; reflexivity.
+ cbn zeta. set (entries := map _ _). intros Present Newest.
+ unfold ProjectRegistry.ordered, ProjectRegistry.arrange_live_rows, reuse_observation.
+ change (exists rest, ProjectRegistry.Ordered.sort entries = newest :: rest).
+ pose proof (ProjectRegistry.Ordered.Permuted_sort entries) as Preserved.
+ assert (Transitive : forall left middle right,
+   ProjectRegistry.DisplayOrder.leb left middle = true ->
+   ProjectRegistry.DisplayOrder.leb middle right = true ->
+   ProjectRegistry.DisplayOrder.leb left right = true).
+ { intros left middle right. rewrite !ProjectRegistry.DisplayOrder.leb_spec. lia. }
+ pose proof (ProjectRegistry.Ordered.StronglySorted_sort entries Transitive) as Ordered.
+ apply (Permutation_in newest Preserved) in Present.
+ destruct (ProjectRegistry.Ordered.sort entries) as [|head tail]; [contradiction|].
+ destruct (Newest head (Permutation_in head (Permutation_sym Preserved) (or_introl eq_refl))) as [->|Earlier].
+ - now exists tail.
+ - destruct Present as [Same|Present]; [now rewrite Same in Earlier; lia|].
+   inversion Ordered as [|? ? _ All]; subst.
+   apply Forall_forall with (x:=newest) in All; [|exact Present].
+   apply ProjectRegistry.DisplayOrder.leb_spec in All. lia.
 Qed.
 
 Theorem query_and_snapshot_use_the_same_project_order : forall value,
@@ -184,12 +158,139 @@ Proof.
  rewrite Ready; split; reflexivity.
 Qed.
 
+Local Definition belongs_to project current :=
+ match settings_project (task_current_settings current) with
+ | Some owner => N.eqb owner project | None => false end.
+
+Local Lemma project_address_matches project current :
+ existsb (Pos.eqb (WorkspaceUses.project_key project)) (WorkspaceUses.task_addresses current) =
+ belongs_to project current.
+Proof.
+ apply eq_true_iff_eq. rewrite existsb_exists.
+ assert (Other : ~ In (WorkspaceUses.project_key project)
+   ((if task_archived current then [] else WorkspaceUses.addresses
+       (settings_workspace (contract_settings (task_contract current)))
+       (settings_resource (contract_settings (task_contract current)))) ++
+     map WorkspaceUses.ancestor_key (task_lineage current))%list).
+ { intros Present; apply in_app_or in Present as [Workspace|Lineage].
+   - destruct (task_archived current); [contradiction|].
+     unfold WorkspaceUses.addresses, WorkspaceUses.directory_addresses, reuse_observation in Workspace.
+     destruct (settings_resource (contract_settings (task_contract current))); cbn [In] in Workspace.
+     + destruct Workspace as [Resource|Directory]; [discriminate|].
+       apply in_map_iff in Directory as [path [Different _]]; discriminate.
+     + apply in_map_iff in Workspace as [path [Different _]]; discriminate.
+   - apply in_map_iff in Lineage as [ancestor [Different _]]; discriminate. }
+ unfold WorkspaceUses.task_addresses, belongs_to.
+ destruct (settings_project (task_current_settings current)) as [owner|]; cbn [In].
+ - rewrite N.eqb_eq. split.
+   + intros [address [[Same|Present] Match]]; apply Pos.eqb_eq in Match; rewrite <- Match in *.
+     * unfold WorkspaceUses.project_key in Same. injection Same as Same.
+       now apply IndexedRegistry.key_injective in Same.
+     * contradiction.
+   + intros ->. exists (WorkspaceUses.project_key project). split; [now left|apply Pos.eqb_refl].
+ - split; [intros [address [Present Match]]; apply Pos.eqb_eq in Match; subst address; contradiction|discriminate].
+Qed.
+
+Local Lemma lookup_project_conversation value project id :
+ DependencyIndex.lookup (WorkspaceUses.project_key project) id
+   (TaskRegistry.workspace_uses (world_task_registry value)) =
+ match IndexedRegistry.lookup id (task_rows value) with
+ | Some current => if belongs_to project current then Some id else None
+ | None => None end.
+Proof.
+ unfold task_rows. rewrite (TaskRegistry.workspace_uses_agree (world_task_registry value)).
+ destruct (IndexedRegistry.lookup id (TaskRegistry.rows (world_task_registry value)));
+  [now rewrite project_address_matches|reflexivity].
+Qed.
+
+Module ProjectSlots := IndexedRegistry.Slots.
+
+Local Lemma project_scope_entry value project scope address id :
+ ProjectSlots.find (WorkspaceUses.project_key project) (TaskRegistry.workspace_uses (world_task_registry value)) = Some scope ->
+ In (address, id) (ProjectSlots.elements scope) ->
+ address = IndexedRegistry.key id /\
+ exists current, IndexedRegistry.lookup id (task_rows value) = Some current /\ belongs_to project current = true.
+Proof.
+ intros Scope Present.
+ set (position := N.pred (N.pos address)).
+ assert (Address : IndexedRegistry.key position = address).
+ { assert (Encoded : N.pos (IndexedRegistry.key position) = N.pos address).
+   { unfold position, IndexedRegistry.key. rewrite N.succ_pos_spec, N.succ_pred; [reflexivity|discriminate]. }
+   now injection Encoded. }
+ pose proof (lookup_project_conversation value project position) as Found.
+ unfold DependencyIndex.lookup in Found. rewrite Scope, Address, (ProjectSlots.elements_complete _ _ _ Present) in Found.
+ destruct (IndexedRegistry.lookup position (task_rows value)) as [current|] eqn:Current; [|discriminate].
+ destruct (belongs_to project current) eqn:Selected; [|discriminate].
+ inversion Found; subst id; eauto.
+Qed.
+
+Local Lemma project_conversations_are_distinct value project : NoDup (project_conversations project value).
+Proof.
+ unfold project_conversations, WorkspaceUses.project_tasks, DependencyIndex.members, DependencyIndex.values.
+ destruct (ProjectSlots.find _ _) as [scope|] eqn:Scope; [|constructor].
+ pose proof (ProjectSlots.elements_3w scope) as Distinct.
+ assert (Entries : forall address id, In (address,id) (ProjectSlots.elements scope) -> address = IndexedRegistry.key id).
+ { intros address id Present. exact (proj1 (project_scope_entry value project scope address id Scope Present)). }
+ clear Scope. induction Distinct as [|[address id] rest Absent Distinct IH]; cbn; constructor.
+ - intros [item [Same Present]]%in_map_iff. destruct item as [other current]; cbn in Same; subst current.
+   apply Absent. apply InA_alt. exists (other,id); split; [|exact Present].
+   change (address = other). rewrite (Entries address id), (Entries other id); simpl; auto.
+ - apply IH. intros address' id' Present. apply Entries. now right.
+Qed.
+
+Local Lemma project_conversation_membership value project id :
+ In id (project_conversations project value) <->
+ exists current, IndexedRegistry.lookup id (task_rows value) = Some current /\ belongs_to project current = true.
+Proof.
+ split.
+ - unfold project_conversations, WorkspaceUses.project_tasks, DependencyIndex.members, DependencyIndex.values.
+   destruct (ProjectSlots.find _ _) as [scope|] eqn:Scope; [|contradiction].
+   intros [[address current] [Same Present]]%in_map_iff. cbn in Same; subst current.
+   exact (proj2 (project_scope_entry value project scope address id Scope Present)).
+ - intros [current [Found Selected]]. unfold project_conversations, WorkspaceUses.project_tasks.
+   apply DependencyIndex.lookup_in_members with (source:=id).
+   now rewrite lookup_project_conversation, Found, Selected.
+Qed.
+
+Local Definition selected_positions select start (tasks : list task) :=
+ map fst (filter (fun entry => select (snd entry)) (Registry.indexed pair start tasks)).
+
+Local Lemma selected_positions_membership select values start id :
+ In id (selected_positions select start values) <->
+ exists offset current, Registry.registry_at offset values = Some current /\
+   select current = true /\ id = (start + offset)%N.
+Proof.
+ unfold selected_positions. rewrite in_map_iff. split.
+ - intros [[identity current] [Same [Present Selected]%filter_In]]. cbn in *. subst identity.
+   apply RegistryProofs.indexed_members_have_actual_positions in Present as [offset [item [Found Entry]]].
+   injection Entry as Identity Current. subst item. exists offset,current. now repeat split.
+ - intros [offset [current [Found [Selected ->]]]]. exists ((start + offset)%N,current); split; [reflexivity|].
+   apply filter_In. split; [|exact Selected].
+   eapply RegistryProofs.registry_lookup_is_member.
+   now apply RegistryProofs.registry_lookup_at_numbered_map.
+Qed.
+
+Local Lemma selected_positions_are_distinct select values start : NoDup (selected_positions select start values).
+Proof.
+ revert start. induction values as [|current values IH]; intros start; [constructor|].
+ unfold selected_positions at 1. cbn [Registry.indexed filter snd]. destruct (select current); [|apply IH].
+ cbn [map fst]. constructor; [|apply IH].
+ intro Present. apply selected_positions_membership in Present as [offset [item [Found [Selected Same]]]]. lia.
+Qed.
+
+Local Lemma selected_positions_count select values start :
+ List.length (selected_positions select start values) = List.length (filter select values).
+Proof.
+ revert start. induction values as [|current values IH]; intro start; [reflexivity|].
+ unfold selected_positions at 1. cbn [Registry.indexed filter snd].
+ destruct (select current); cbn [map length];
+  fold (selected_positions select (N.succ start) values); now rewrite IH.
+Qed.
+
 Theorem project_query_reports_current_bindings : forall value id project,
- In (id, project) (Workspace.ordered_projects (world_projects value)) ->
+ In (id, project) (ProjectRegistry.ordered (world_project_registry value)) ->
  exists summary, In summary (Queries.projects_json value) /\
- field "task_count" summary = Some (number (N.of_nat (List.length
-  (filter (fun task => match settings_project (task_current_settings task) with
-   | Some selected => N.eqb selected id | None => false end) (world_tasks value))))) /\
+ field "task_count" summary = Some (number (N.of_nat (List.length (filter (belongs_to id) (world_tasks value))))) /\
  field "root_count" summary = Some (number (N.of_nat
   (List.length (workspace_roots (project_workspace project))))) /\
  field "primary_root" summary = Some (optional_string (workspace_primary (project_workspace project))).
@@ -199,8 +300,14 @@ Proof.
  - unfold Queries.projects_json, Publication.projects_json.
    apply in_map_iff; exists (id,project); split; [reflexivity|exact Present].
  - split; [|split; reflexivity].
-   unfold Publication.project_summary_json, Publication.project_task_count.
-   now rewrite count_selected.
+   assert (Selected : Permutation (project_conversations id value) (selected_positions (belongs_to id) 0 (world_tasks value))).
+   { apply NoDup_Permutation; [apply project_conversations_are_distinct|apply selected_positions_are_distinct|].
+     intros task. rewrite project_conversation_membership, selected_positions_membership. split.
+     - intros [current [Found Within]]. exists task,current. rewrite N.add_0_l.
+       unfold world_tasks. rewrite IndexedRegistryProofs.contents_lookup. auto.
+     - intros [offset [current [Found [Within At]]]]. rewrite N.add_0_l in At; subst offset.
+       exists current. unfold world_tasks in Found. now rewrite IndexedRegistryProofs.contents_lookup in Found. }
+   unfold Publication.project_summary_json. rewrite (Permutation_length Selected), selected_positions_count; reflexivity.
 Qed.
 
 Theorem reviewer_delegation_ignores_display_metadata : forall child parent other_child other_parent,

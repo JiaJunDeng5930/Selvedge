@@ -1,8 +1,10 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require Import Json OptionListProofs.
 From Selvedge.Programming Require Import Schema.
 From Selvedge.Interaction Require Import Codec CommandAssessment.
 From Selvedge.Browser Require Import Application.
+From Selvedge.Kernel Require Streams.
+From Selvedge.Interaction Require Origin.
 From Selvedge.Interaction.Submission Require Draft.
 From Selvedge.Browser.Session Require State Authoring Navigation.
 From Selvedge.Browser Require AuditReading DocumentState.
@@ -131,4 +133,34 @@ Theorem rebasing_a_canonical_prepared_state_agrees_with_prepare request context 
 Proof.
  intros Same Canonical. unfold Application.rebase, Application.prepare.
  destruct (field "world" request); cbn [bind]; [rewrite Same, Canonical|]; reflexivity.
+Qed.
+
+Local Lemma matching_delta_texts namespace key index notices texts :
+ let decode := Streams.decode_event_in_namespace (Origin.valid_namespace namespace) namespace in
+ Forall2 (fun notice text =>
+  decode notice = Some (Streams.Delta key index text) /\ String.eqb text "" = false) notices texts ->
+ Streams.traverse (fun notice=>match decode notice with
+  |Some (Streams.Delta received part text)=>
+    if Streams.key_equal key received && N.eqb index part && negb (String.eqb text "")
+    then Some text else None
+  |_=>None end) notices = Some texts.
+Proof.
+ cbn zeta. intro Matching. apply OptionListProofs.traverse_accepts_in_order.
+ induction Matching as [|notice text notices texts [Decoded Nonempty] Matching IH]; constructor.
+ - rewrite Decoded, Nonempty, N.eqb_refl.
+   destruct key; unfold Streams.key_equal; cbn. now rewrite !N.eqb_refl.
+ - exact IH.
+Qed.
+
+Theorem stream_delta_batch_preserves_every_notice_in_order namespace key index first second rest texts :
+ Forall2 (fun notice text =>
+  Streams.decode_event_in_namespace (Origin.valid_namespace namespace) namespace notice =
+   Some (Streams.Delta key index text) /\ String.eqb text "" = false) (first::second::rest) texts ->
+ decode_stream_deltas namespace (first::second::rest) =
+ Some (Streams.Delta key index (String.concat "" texts)).
+Proof.
+ intro Matching; inversion Matching as [|? text ? suffix [Decoded Nonempty] More]; subst.
+ unfold decode_stream_deltas. rewrite Decoded, Nonempty.
+ pose proof (matching_delta_texts _ _ _ _ _ More) as Rest.
+ cbn zeta in Rest. now rewrite Rest.
 Qed.

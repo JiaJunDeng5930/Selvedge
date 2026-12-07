@@ -80,7 +80,7 @@ test('an interactive fill reports its own refusal, preserves the draft, and can 
   assert.equal(await composer.inputValue(), '', 'An attachment alone still occupies the draft');
   assert.equal(await image.isVisible(), true, 'The attachment survives a blocked fill');
   assert.equal(await sibling.evaluate(button => button === document.activeElement), true);
-  await main.getByRole('button', { name: 'Remove', exact: true }).click();
+  await main.getByRole('button', { name: '移除', exact: true }).click();
   await image.waitFor({ state: 'hidden' });
 
   await pressAuthoredAction(page, fill);

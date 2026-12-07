@@ -12,7 +12,10 @@ Theorem constructed_children_have_the_requested_count :
  forall count owner parent messages settings entry start next invocation,
  List.length (Tasks.constructed_children count owner parent messages settings entry start next invocation) = count.
 Proof.
- induction count; intros; cbn [Tasks.constructed_children List.length]; auto.
+ intros count owner parent messages settings entry start next invocation.
+ unfold Tasks.constructed_children.
+ generalize (Tasks.fork_child_history next owner parent settings false).
+ revert messages next. induction count; intros; cbn [Tasks.children_from_snapshot List.length]; auto.
 Qed.
 
 Theorem constructed_children_have_the_parent_lineage :
@@ -20,7 +23,11 @@ Theorem constructed_children_have_the_parent_lineage :
  Forall (fun child => task_lineage child = owner :: task_lineage parent)
    (Tasks.constructed_children count owner parent messages settings entry start next invocation).
 Proof.
- induction count; intros; cbn [Tasks.constructed_children]; constructor; [reflexivity|apply IHcount].
+ intros count owner parent messages settings entry start next invocation.
+ unfold Tasks.constructed_children.
+ generalize (Tasks.fork_child_history next owner parent settings false).
+ revert messages next. induction count; intros; cbn [Tasks.children_from_snapshot]; constructor;
+   [reflexivity|apply IHcount].
 Qed.
 
 Definition registry_lookup_preserved_by_append := @Selvedge.Foundation.RegistryProofs.registry_lookup_preserved_by_append.

@@ -1,6 +1,8 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import List String NArith.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require TaskScope.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Foundation Require Import Json JsonObjectsProofs.
 From Selvedge.Kernel Require Import Numbers Domain State.
 From Selvedge.Kernel Require Import TaskScopeProofs.
@@ -21,11 +23,11 @@ Theorem successful_open_side_records_private_birth_guidance : forall parent_id c
  exists parent, find_task parent_id value = Some parent /\
    let inherited := Tasks.selected_context_history (task_current_settings parent) parent
      (History.snapshot_history parent_id parent) in
-   let start := N.succ (N.of_nat (List.length inherited)) in
+   let start := N.succ (N.of_nat (ChunkedSequence.length inherited)) in
    let birth := SideConversationBirth (next_task value) parent_id start in
    let child := Tasks.fork_child (next_task value) parent_id parent (Tasks.side_input contents) (task_current_settings parent) true in
    In child (world_tasks (decision_world (Tasks.open_side parent_id contents value))) /\
-   task_side_handoff child = Some (SideHandoff parent_id (N.of_nat (List.length
+   task_side_handoff child = Some (SideHandoff parent_id (N.of_nat (ChunkedSequence.length
      (Tasks.fork_child_history (next_task value) parent_id parent (task_current_settings parent) true)))) /\
    In birth (task_history child) /\
    (exists context, In context (map (Codec.message_json (next_task value)) (task_history child)) /\
@@ -54,18 +56,20 @@ Proof.
      * apply in_or_app. right. simpl. left. reflexivity.
      * split; [reflexivity|].
        split.
-       -- unfold Tasks.fork_child, Tasks.fork_child_history.
-          simpl. apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
+       -- unfold Tasks.fork_child, Tasks.fork_child_history, Tasks.fork_task, task_history.
+          cbn [task_messages]. repeat rewrite chronological_history_extend.
+          apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
        -- split.
           ++ exists (Codec.message_json (next_task value)
                (SideConversationBirth (next_task value) parent_id
-                 (N.succ (N.of_nat (List.length
+                 (N.succ (N.of_nat (ChunkedSequence.length
                    (Tasks.selected_context_history (task_current_settings parent) parent
                      (History.snapshot_history parent_id parent))))))).
              split.
              ** apply in_map.
-                unfold Tasks.fork_child, Tasks.fork_child_history.
-                simpl. apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
+                unfold Tasks.fork_child, Tasks.fork_child_history, Tasks.fork_task, task_history.
+                cbn [task_messages]. repeat rewrite chronological_history_extend.
+                apply in_or_app. left. apply in_or_app. right. simpl. left. reflexivity.
              ** apply side_birth_serializes_as_provider_context.
           ++ reflexivity.
  - intros Missing successful. discriminate.
@@ -114,6 +118,7 @@ Proof.
  destruct (task_lifecycle side) eqn:Life;
    try (rewrite Computed in Successful; discriminate).
  all: rewrite Handoff in Computed; cbn zeta in Computed.
+ all: rewrite task_history_suffix, task_history_count in Computed.
  all: destruct (filter History.returned_content
    (skipn (N.to_nat (handoff_through handoff)) (task_history side)))
    as [|first rest] eqn:Content in Computed;
@@ -139,8 +144,10 @@ Proof.
  all: split; [exact Installed|].
  all: unfold CommandExecution.return_side, History.side_return_messages; rewrite Installed.
  all: destruct side; cbn in Life, Handoff |- *.
- all: rewrite Life; unfold next; cbn -[N.to_nat N.of_nat advance_side_handoff];
-   rewrite Through,Nat2N.id,skipn_all; repeat split; reflexivity.
+ all: rewrite Life; unfold next;
+   cbn -[N.to_nat N.of_nat advance_side_handoff task_history_after];
+   rewrite Through; try rewrite task_history_suffix;
+   rewrite Nat2N.id,skipn_all; repeat split; reflexivity.
 Qed.
 
 Theorem a_refused_side_return_keeps_the_world_and_effects : forall id value,
@@ -153,7 +160,7 @@ Proof.
  destruct (find_task id value) as [side|]; [|intros; split; reflexivity].
  destruct (task_lifecycle side); try (intros; split; reflexivity).
  all: destruct (task_side_handoff side) as [handoff|]; try (intros; split; reflexivity).
- all: cbn zeta; destruct (filter History.returned_content
+ all: cbn zeta; rewrite task_history_suffix; destruct (filter History.returned_content
    (skipn (N.to_nat (handoff_through handoff)) (task_history side)));
    try (intros; split; reflexivity).
  all: apply CommandResult.a_failed_commit_is_atomic.

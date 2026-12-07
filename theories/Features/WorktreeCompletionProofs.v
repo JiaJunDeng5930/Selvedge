@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Kernel Require TaskResult TaskScope.
@@ -29,8 +30,8 @@ Proof.
  cbn [task_contract task_current_profile task_current_settings task_lifecycle
   task_history task_queued task_lineage task_side_handoff task_model_cursor
   Selvedge.Kernel.TaskWake.promote];
- unfold with_lifecycle, append_history, with_history; cbv [set]; cbn;
- split; try reflexivity; now rewrite <- app_assoc.
+ unfold with_lifecycle, append_history, with_history; cbv [set];
+ split; try reflexivity; simplify_history; now repeat rewrite <- app_assoc.
 Qed.
 
 Lemma failed_task_stops_live_owner : forall message task,

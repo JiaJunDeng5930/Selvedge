@@ -60,9 +60,13 @@ Definition credentials source :=
   else err ("Set " ++ display_field (get source "profile") "api_key_env" ++ " to use this provider").
 Definition request_size source :=
   (* DEFENSE: Encoded history can exceed the host request budget before network IO. *)
-  if num source "bytes" <=? (if wire_content_has_images (items (get (get source "request") "input"))
-      then 33554432 else num (get source "limits") "frame_bytes")
-  then success JNull else range_error "Provider request exceeds the configured limit".
+  let bytes := num source "bytes" in
+  let ordinary := num (get source "limits") "frame_bytes" in
+  let with_images := 33554432 in
+  let fits_either := bytes <=? N.min ordinary with_images in
+  if fits_either || (bytes <=? (if wire_content_has_images (items (get (get source "request") "input"))
+      then with_images else ordinary))
+  then success (JBool fits_either) else range_error "Provider request exceeds the configured limit".
 Definition http_headers source :=
   if JsonObjects.equivalent (get source "status") (number 401) && boolean_field source "authorization" &&
     negb (boolean_field source "refreshed") then action "refresh"
@@ -95,7 +99,7 @@ Definition support source :=
 Definition echo source :=
   let last := fold_left (fun fallback item => if String.eqb (str item "role") "user" then
     default (get item "content") (JString "Task resumed.") else fallback)
-    (items (get source "history")) (JString "Task resumed.") in
+    (items (get (get source "effect") "history")) (JString "Task resumed.") in
   success (JArray [JObject [("type",JString "text");("part",number 0);
     ("text",JString ("[Offline demo] " ++ content_text_value last))]]).
 Definition profile_catalog_entry key profile :=
@@ -121,8 +125,6 @@ Definition call (select_history : list json -> string -> list json) operation so
   else if String.eqb operation "backend.request_size" then request_size source
   else if String.eqb operation "backend.http_headers" then http_headers source
   else if String.eqb operation "backend.http_failure" then http_failure source
-  else if String.eqb operation "backend.stream_step" then BackendResponses.stream_step source
-  else if String.eqb operation "backend.codex_stream_step" then BackendResponses.codex_stream_step source
   else if String.eqb operation "backend.retry" then BackendRetry.retry source
   else if String.eqb operation "backend.support" then support source
   else if String.eqb operation "backend.echo" then echo source

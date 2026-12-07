@@ -1,4 +1,6 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Runnable.
+From Selvedge.Kernel Require StateProofs TaskRegistry.
 From Selvedge.Kernel Require TaskWake.
 From Stdlib Require Import String List Bool NArith Lia.
 From Selvedge.Programming Require CommandResult DecisionComposition.
@@ -25,33 +27,6 @@ Module CC := Selvedge.Features.CompactionCodec.
 Module A := Selvedge.Features.Compaction.
 Module P := Selvedge.Kernel.CompactionPlan.
 Module G := Selvedge.Generated.Commands.
-
-Lemma inserted_maintenance_owner_membership selected owner candidates :
- In selected (A.insert_maintenance_owner owner candidates) <->
- selected = owner \/ In selected candidates.
-Proof.
- induction candidates as [|first rest IH]; cbn; [intuition congruence|].
- destruct (N.compare owner first) eqn:Order; cbn.
- - apply N.compare_eq in Order. intuition congruence.
- - intuition congruence.
- - rewrite IH. intuition congruence.
-Qed.
-
-Theorem maintenance_only_visits_known_entries_and_active_tasks owner value :
- In owner (A.maintenance_candidates value) <->
- In owner (map fst (maintenance_entries (A.registry value))) \/
- ((policy_enabled (maintenance_policy (A.registry value)) &&
-   match policy_targets (maintenance_policy (A.registry value)) with [] => false | _ => true end) = true /\
-  In owner (map fst (K.active_tasks value))).
-Proof.
- unfold A.maintenance_candidates.
- generalize (maintenance_entries (A.registry value)) as entries.
- destruct (policy_enabled (maintenance_policy (A.registry value)) &&
-   match policy_targets (maintenance_policy (A.registry value)) with [] => false | _ => true end);
-   intro entries;
-   induction entries as [|[id entry] rest IH]; cbn; try solve [intuition congruence];
-   rewrite inserted_maintenance_owner_membership, IH; intuition congruence.
-Qed.
 
 Lemma admitted_maintenance_runs_its_resolved_plan : forall id request before,
  maintenance_admission id request before = true ->
@@ -152,9 +127,7 @@ Proof.
  intros. unfold A.supplied_change,A.commit_change.
  cbn -[A.store K.put_task ContextSelection.adopt]. rewrite storing_maintenance_preserves_tasks.
  eexists. split; [eapply find_put_task;exact H|].
- change (ContextSelection.adopt (task_history task) (ContextSelection.portable (Selvedge.Kernel.Compaction.summary_text summary)) (task_history task) =
- (task_history task ++ [ContextSelection.record (task_history task) (ContextSelection.portable (Selvedge.Kernel.Compaction.summary_text summary))])%list).
- apply a_current_snapshot_can_be_adopted.
+ apply task_history_append.
 Qed.
 (** This positive contract constrains the actual typed command entry, excluding
     implementations that reject every checkpoint or discard its source history. *)
@@ -256,9 +229,9 @@ Theorem an_open_manual_wait_preserves_all_task_state : forall id current before,
 Proof.
  intros; split; [reflexivity|].
  unfold manual_waiting_world, manual_waiting_entry,
-   A.current_entry, A.find_entry, A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.inject, Receiver.keyed, A.with_observation,
+   A.current_entry, A.find_entry, C.maintenance_at, A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.mapped, A.with_observation,
    A.with_measurement, A.with_job, K.with_features, Selvedge.Features.State.with_compaction, set;
- cbn. now rewrite N.eqb_refl.
+ cbn. now rewrite Entries.gss.
 Qed.
 
 (** Results, cancellations and running announcements may close the source.
@@ -455,12 +428,12 @@ Theorem recovery_of_pending_operations_creates_the_retained_frozen_demand :
  forall id current ticket revision purpose operations,
  task_lifecycle current = Frozen (ObservingContext ticket revision (ForMaintenance purpose false)) operations ->
  operations <> [] ->
- task_activity (Recovery.recover_task id (A.retire_context_task current)) = WantsModel.
+ task_activity (Recovery.recover_task id (match A.context_retirement current with Some updated => updated | None => current end)) = WantsModel.
 Proof.
  intros id current ticket revision purpose operations Lifecycle Pending.
  assert (Phase : task_activity current = ObservingContext ticket revision (ForMaintenance purpose false))
    by (unfold task_activity; now rewrite Lifecycle).
- unfold A.retire_context_task; rewrite Phase.
+ unfold A.context_retirement; rewrite Phase.
  destruct current as [contract profile settings lifecycle history queued lineage handoff consumed].
  cbn in Lifecycle; subst lifecycle; destruct operations; [contradiction|reflexivity].
 Qed.
@@ -468,8 +441,8 @@ Qed.
 Theorem manual_context_recovery_does_not_invent_model_demand :
  forall task ticket revision,
  task_activity task = ObservingContext ticket revision (ForMaintenance (Some Manual) false) ->
- A.retire_context_task task = with_activity Idle task.
-Proof. intros; unfold A.retire_context_task; now rewrite H. Qed.
+ A.context_retirement task = Some (with_activity Idle task).
+Proof. intros; unfold A.context_retirement; now rewrite H. Qed.
 
 Lemma cancellations_name_exact_pending_tickets : forall owner id ticket entry,
  In (Cancel owner ticket) (A.cancellations id entry) <->
@@ -483,7 +456,7 @@ Qed.
 
 Theorem live_reconfiguration_cancels_exactly_the_retired_requests : forall value id ticket,
  In (K.MaintainContext (Cancel id ticket)) (K.decision_effects (A.reconfigure value)) <->
- exists entry, In (id,entry) (maintenance_entries (A.registry value)) /\
+ exists entry, In (id,entry) (maintenance_rows (A.registry value)) /\
    (A.measurement_ticket (entry_measurement entry) = Some ticket \/
     A.job_ticket (entry_job entry) = Some ticket \/
     exists task, K.find_task id value = Some task /\
@@ -540,13 +513,20 @@ Qed.
 Lemma live_reconfiguration_recovers_the_selected_task : forall value id task,
  K.find_task id value = Some task ->
  K.find_task id (K.decision_world (A.reconfigure value)) =
- Some (A.retire_context_task task).
+ Some (match A.context_retirement task with Some updated => updated | None => task end).
 Proof.
  intros value id task Found; rewrite live_reconfiguration_uses_the_existing_recovery_state.
  unfold A.recover; rewrite storing_maintenance_preserves_tasks.
- unfold A.retire_context_tasks. rewrite K.find_task_as_list in Found |- *.
- rewrite K.world_tasks_replaced.
- rewrite registry_lookup_commutes_with_mapping, Found; reflexivity.
+ unfold A.retire_context_tasks.
+ rewrite (StateProofs.active_task_edits_reach_the_selected_task (fun _ => A.context_retirement) value id task Found).
+ cbn beta.
+ destruct (A.context_retirement task) as [updated|] eqn:Retired.
+ - assert (Active : TaskRegistry.active_candidate task = true).
+   { unfold A.context_retirement in Retired.
+     destruct (task_activity task) eqn:Phase; try discriminate.
+     unfold TaskRegistry.active_candidate, task_busy. now rewrite Phase. }
+   now rewrite Active.
+ - now destruct (TaskRegistry.active_candidate task).
 Qed.
 
 Theorem live_reconfiguration_retains_the_saved_inference_demand :
@@ -557,7 +537,7 @@ Theorem live_reconfiguration_retains_the_saved_inference_demand :
  Some (with_activity (if resume_model then WantsModel else Idle) task).
 Proof.
  intros; rewrite (live_reconfiguration_recovers_the_selected_task value id task H).
- unfold A.retire_context_task; now rewrite H0.
+ unfold A.context_retirement; now rewrite H0.
 Qed.
 
 Theorem live_reconfiguration_preserves_an_unrelated_context_receiver :
@@ -568,7 +548,7 @@ Theorem live_reconfiguration_preserves_an_unrelated_context_receiver :
 Proof.
  intros value id task ticket revision Found Phase.
  rewrite (live_reconfiguration_recovers_the_selected_task value id task Found).
- unfold A.retire_context_task; now rewrite Phase.
+ unfold A.context_retirement; now rewrite Phase.
 Qed.
 
 Theorem manual_compaction_waits_without_resource_io : forall value
@@ -592,9 +572,9 @@ Proof.
  split.
  - cbn [A.commit A.commit_change CommandResult.accept CommandResult.change_value CommandResult.change_world CommandResult.change_effects A.acknowledged K.accept K.decision_effects]. apply app_nil_r.
  - cbn [A.commit A.commit_change CommandResult.accept CommandResult.change_value CommandResult.change_world CommandResult.change_effects A.acknowledged K.accept K.decision_world].
-   unfold A.current_entry,A.find_entry,A.registry,A.store,A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.inject, Receiver.keyed,A.with_observation,
+   unfold A.current_entry,A.find_entry,C.maintenance_at,A.registry,A.store,A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.mapped,A.with_observation,
      A.with_measurement,A.with_job,K.with_features,Selvedge.Features.State.with_compaction,set;
-   cbn; now rewrite N.eqb_refl.
+   cbn; now rewrite Entries.gss.
 Qed.
 
 Theorem captured_images_select_structured_summary :
@@ -766,14 +746,14 @@ Qed.
 Lemma the_committed_compaction_entry_is_current : forall id entry value effects,
  A.current_entry id (A.registry (K.decision_world (A.commit id entry value effects))) = entry.
 Proof.
- intros. unfold A.commit, A.commit_change, CommandResult.accept, A.acknowledged, A.current_entry, A.find_entry,
-   A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.inject, Receiver.keyed, K.accept, K.with_features,
-   Selvedge.Features.State.with_compaction, set; cbn. now rewrite N.eqb_refl.
+ intros. unfold A.commit, A.commit_change, CommandResult.accept, A.acknowledged, A.current_entry, A.find_entry, C.maintenance_at,
+   A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.mapped, K.accept, K.with_features,
+   Selvedge.Features.State.with_compaction, set; cbn. now rewrite Entries.gss.
 Qed.
 
 Definition compaction_failure_task (current : task) (message : string) :=
  with_activity (match task_activity current with ReadyForModel => Idle | phase => phase end)
-   (set task_history (fun history => (history ++ [FailureMessage message])%list) current).
+   (append_history [FailureMessage message] current).
 
 Theorem validated_compaction_extends_the_committed_history :
  forall id task input purpose candidate preview scope tokens budget entry value,
@@ -797,7 +777,7 @@ Proof.
  split.
  - unfold A.commit, A.acknowledged. cbn -[A.store K.put_task].
    rewrite storing_maintenance_preserves_tasks. eapply find_put_task; exact Found.
- - destruct task; exact History.
+ - now rewrite task_history_with_history.
 Qed.
 
 Theorem compaction_failure_preserves_history_and_retires_its_receivers :
@@ -830,7 +810,9 @@ Proof.
  - rewrite Saved. repeat split; try reflexivity.
    + unfold stopped, compaction_failure_task.
      destruct current as [contract profile settings lifecycle history queued lineage handoff consumed];
-       destruct lifecycle; reflexivity.
+       destruct lifecycle; simplify_history; reflexivity.
+   + unfold stopped, compaction_failure_task.
+     destruct current; destruct task_lifecycle; reflexivity.
 Qed.
 
 Lemma a_failed_capture_is_fresh_for_its_unchanged_input : forall current value,
@@ -874,8 +856,11 @@ Proof.
    + destruct (A.running current); [|discriminate].
      destruct (task_activity current); try discriminate; rewrite Job in Outcome;
        (destruct (A.enabled_target current (A.registry value));
-        [ rewrite NotPending, NotDue, Fresh in Outcome; inversion Outcome; reflexivity
-        | destruct (A.find_entry id (A.registry value)); inversion Outcome; reflexivity ]).
+        [rewrite NotPending, NotDue, Fresh in Outcome | destruct (A.find_entry id (A.registry value))]);
+       repeat match type of Outcome with
+       | context [if ?revision then _ else _] => destruct revision in Outcome
+       end;
+       inversion Outcome; reflexivity.
 Qed.
 
 (** This applies the ordinary post-transition synchronizer to the actual failed

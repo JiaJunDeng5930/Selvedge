@@ -1,9 +1,9 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Programming Require DecisionComposition.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require TaskBirth.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Selvedge.Foundation Require Import RegistryProofs.
-From Selvedge.Programming Require Import ReceiverProofs.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Stdlib Require Import String List Bool NArith PeanoNat Lia.
 From Selvedge.Foundation Require Import Json.
@@ -17,7 +17,7 @@ Theorem empty_model_batch_dispatches_no_graph_output : forall value id effects,
  TaskGraph.after_model_output id [] value effects = DecisionComposition.unchanged value.
 Proof.
  intros. unfold TaskGraph.after_model_output.
- destruct (existsb TaskGraph.has_delivery_rules (TaskGraph.registry value)); reflexivity.
+ destruct (TaskGraph.plan_deliveries id value); reflexivity.
 Qed.
 
 (** A rule only reacts to the Task identified by its declared source. *)
@@ -26,7 +26,7 @@ Theorem different_source_never_dispatches : forall source graph nodes rule outpu
  TaskGraph.pending_rule source graph nodes rule output=[].
 Proof.
  intros source graph nodes rule output expected resolved other.
- unfold TaskGraph.pending_rule. rewrite resolved.
+ unfold TaskGraph.pending_rule,TaskGraph.plan_rule. rewrite resolved.
  apply N.eqb_neq in other. now rewrite other.
 Qed.
 
@@ -124,7 +124,8 @@ Theorem pending_rule_obeys_declaration : forall source graph nodes rule output,
  rule_meaning source graph nodes rule output
    (TaskGraph.pending_rule source graph nodes rule output).
 Proof.
- intros source graph nodes rule output. unfold TaskGraph.pending_rule.
+ intros source graph nodes rule output.
+ unfold TaskGraph.pending_rule,TaskGraph.prepare_deliveries,TaskGraph.plan_rule.
  destruct (TaskGraph.resolve (F.rule_source rule) nodes) as [expected|] eqn:resolved.
  - destruct (N.eqb source expected) eqn:selected.
    + apply N.eqb_eq in selected. subst expected. apply matching_source;
@@ -147,7 +148,8 @@ Proof.
  cbn in *. subst actual_graph actual_rule.
  apply declared_binding_is_resolved in source_bound.
  apply declared_binding_is_resolved in target_bound.
- unfold TaskGraph.pending_rule. rewrite source_bound, N.eqb_refl.
+ unfold TaskGraph.pending_rule,TaskGraph.prepare_deliveries,TaskGraph.plan_rule.
+ rewrite source_bound, N.eqb_refl.
  induction (F.rule_actions rule) as [|head tail IH]; cbn in *; [contradiction|].
  destruct member as [<-|member].
  - rewrite target_bound. left. f_equal. now apply declared_meaning_is_the_expansion.
@@ -155,17 +157,20 @@ Proof.
 Qed.
 
 Theorem registered_handoff_is_pending : forall source graph value declaration rule output item,
- In (graph,Some declaration)
-   (indexed (fun id entry=>(id,entry)) 0 (TaskGraph.registry value)) ->
+ In (graph,declaration) (TaskGraph.entries value) ->
  In rule (F.graph_rules declaration) ->
  declared_handoff source graph (F.graph_nodes declaration) rule output item ->
  In item (TaskGraph.pending_deliveries source output value).
 Proof.
  intros source graph value declaration rule output item registered member handoff.
- unfold TaskGraph.pending_deliveries. apply in_flat_map.
- exists (graph,Some declaration). split; [exact registered|]. cbn.
- apply in_flat_map. exists rule. split; [exact member|].
- now apply every_declared_handoff_is_delivered.
+ apply every_declared_handoff_is_delivered in handoff.
+ unfold TaskGraph.pending_rule,TaskGraph.prepare_deliveries in handoff.
+ apply in_map_iff in handoff as [route [actual planned]].
+ unfold TaskGraph.pending_deliveries,TaskGraph.prepare_deliveries.
+ apply in_map_iff. exists route. split; [exact actual|].
+ unfold TaskGraph.plan_deliveries. apply in_flat_map.
+ exists (graph,declaration); split; [exact registered|].
+ cbn. apply in_flat_map. now exists rule.
 Qed.
 
 (** A newly appended nonempty assistant reply is observable by the real reaction
@@ -190,12 +195,12 @@ Local Lemma string_append_empty : forall text, String.append text ""=text.
 Proof. intro text; induction text as [|character rest IH]; simpl; [reflexivity|now rewrite IH]. Qed.
 
 Theorem provider_empty_output_text_is_still_an_assistant_reply :
- Conversation.provider_assistant_message provider_reply_with_empty_output_text = true /\
+ Selvedge.Kernel.Domain.provider_assistant_message provider_reply_with_empty_output_text = true /\
  Conversation.provider_text provider_reply_with_empty_output_text = "".
 Proof. split; reflexivity. Qed.
 
 Theorem nonassistant_provider_context_is_not_a_graph_output : forall origin content,
- Conversation.provider_assistant_message content=false ->
+ Selvedge.Kernel.Domain.provider_assistant_message content=false ->
  Conversation.assistant_output (ModelContext origin content)=None.
 Proof. intros; cbn [Conversation.assistant_output]; now rewrite H. Qed.
 
@@ -236,8 +241,8 @@ Proof.
    [ModelContext (OutputOrigin source ticket part InteractiveOutput (Some FinalAnswer)) (observed_provider_reply text)]).
  { unfold Callbacks.item_messages; cbn [List.map].
    unfold Conversation.context_origin.
-   assert (Assistant : Conversation.provider_assistant_message (observed_provider_reply text)=true)
-     by (cbn [Conversation.provider_assistant_message Conversation.provider_value Conversation.provider_assistant]; reflexivity).
+   assert (Assistant : Selvedge.Kernel.Domain.provider_assistant_message (observed_provider_reply text)=true)
+     by (cbn [Selvedge.Kernel.Domain.provider_assistant_message Selvedge.Kernel.Domain.provider_value Selvedge.Kernel.Domain.provider_assistant]; reflexivity).
    rewrite Assistant. reflexivity.
  }
  rewrite Message.
@@ -293,7 +298,7 @@ Proof.
  all: exists (TaskChange.apply (Tasks.receive_changes [TextPart (delivery_text item)] task) task); split.
  all: try solve [now apply find_put_task with task].
  all: destruct task as [contract profile settings lifecycle history queued lineage handoff consumed];
-   cbn [task_lifecycle] in idle; subst lifecycle; split; reflexivity.
+   cbn [task_lifecycle] in idle; subst lifecycle; split; try reflexivity; simplify_history; reflexivity.
 Qed.
 
 (** Preparation is different from failure: a live binding can accept its next
@@ -320,38 +325,61 @@ Qed.
 
 
 
-Lemma graph_birth_frame_keeps_registry : forall original current
- (frame : Worktree.birth_frame original current),
- TaskGraph.registry current = TaskGraph.registry original.
+Local Lemma stored_graph_is_readable id graph value :
+ TaskGraph.lookup id (TaskGraph.store id graph value) = Some graph.
 Proof.
- intros original current frame; induction frame as [|current frame IH plan owner works]; [reflexivity|].
- rewrite <- IH. destruct owner;
- change (TaskGraph.registry (Worktree.born_world
-   (Worktree.interpret_planned_birth (Worktree.scoped_plan plan) current)) = TaskGraph.registry current);
- destruct (Worktree.interpret_planned_birth (Worktree.scoped_plan plan) current)
-   as [birth resource]; destruct resource;
- change (F.feature_graphs (world_features (TaskBirth.birth_world birth)) =
-   F.feature_graphs (world_features current));
- now rewrite (TaskBirth.birth_features current birth).
+ change (option_map snd (find (fun entry => N.eqb id (fst entry))
+   (TaskGraph.put_graph id graph (TaskGraph.entries value))) = Some graph).
+ induction (TaskGraph.entries value) as [|[key previous] rest IH].
+ - cbn. now rewrite N.eqb_refl.
+ - cbn [TaskGraph.put_graph]. destruct (N.eqb id key) eqn:Selected;
+   cbn [find fst]; now rewrite Selected.
+Qed.
+
+Local Lemma storing_a_graph_preserves_other_graphs id other graph value :
+ id <> other ->
+ TaskGraph.lookup other (TaskGraph.store id graph value) = TaskGraph.lookup other value.
+Proof.
+ intros Different.
+ change (option_map snd (find (fun entry => N.eqb other (fst entry))
+   (TaskGraph.put_graph id graph (TaskGraph.entries value))) =
+   option_map snd (find (fun entry => N.eqb other (fst entry)) (TaskGraph.entries value))).
+ assert (Unselected : N.eqb other id = false) by (apply N.eqb_neq; congruence).
+ induction (TaskGraph.entries value) as [|[key previous] rest IH].
+ - cbn. now rewrite Unselected.
+ - cbn [TaskGraph.put_graph].
+   destruct (N.eqb_spec id key) as [<-|OtherKey].
+   + cbn [find fst]. now rewrite Unselected.
+   + cbn [find fst]. destruct (N.eqb other key); [reflexivity|exact IH].
+Qed.
+
+Local Lemma lookup_after_graph_removal removed id value :
+ TaskGraph.lookup id (TaskGraph.remove removed value) =
+ if N.eqb id removed then None else TaskGraph.lookup id value.
+Proof.
+ change (option_map snd (find (fun entry => N.eqb id (fst entry))
+   (filter (fun entry => negb (N.eqb removed (fst entry))) (TaskGraph.entries value))) =
+   if N.eqb id removed then None else
+   option_map snd (find (fun entry => N.eqb id (fst entry)) (TaskGraph.entries value))).
+ destruct (N.eqb_spec id removed) as [<-|Different].
+ - induction (TaskGraph.entries value) as [|[key previous] rest IH]; [reflexivity|].
+   cbn [filter fst]. destruct (N.eqb id key) eqn:Selected; [exact IH|].
+   cbn [negb find fst]. now rewrite Selected.
+ - induction (TaskGraph.entries value) as [|[key previous] rest IH]; [reflexivity|].
+   cbn [filter fst]. destruct (N.eqb_spec removed key) as [<-|OtherKey].
+   + cbn [negb find fst]. rewrite (proj2 (N.eqb_neq id removed) Different). exact IH.
+   + cbn [negb find fst]. destruct (N.eqb id key); [reflexivity|exact IH].
 Qed.
 
 Theorem installed_plan_associates_its_work : forall original caller
  (owner : option (Work.owner_scope original)) id (plan : TaskGraph.graph_plan original caller owner),
- Receiver.positioned (TaskGraph.receiver id) original ->
  exists graph,
  TaskGraph.lookup id (decision_world (CommandResult.accept (TaskGraph.install_change id plan))) = Some graph /\
  F.graph_work graph = TaskGraph.scope_identity owner.
 Proof.
- intros original caller owner id plan Position.
+ intros original caller owner id plan.
  unfold TaskGraph.install_change, CommandResult.accept.
- set (progress := fold_left (fun progress node => TaskGraph.birth owner node progress)
-   (TaskGraph.graph_plans plan) (TaskGraph.initial_births original)).
- eexists; split.
- - apply (ReceiverProofs.installed (TaskGraph.receiver id)).
-   change (Receiver.positioned (Receiver.indexed id) (TaskGraph.registry (TaskGraph.born_world progress))).
-   rewrite (graph_birth_frame_keeps_registry _ _ (TaskGraph.born_frame progress)).
-   exact Position.
- - reflexivity.
+ eexists; split; [apply stored_graph_is_readable|reflexivity].
 Qed.
 
 Theorem graph_removal_preserves_other_identities : forall request caller value previous,
@@ -366,21 +394,10 @@ Proof.
  intros request caller value previous Found.
  unfold TaskGraph.handle_delete_task_graph. rewrite Found.
  eexists; split; [reflexivity|].
- pose proof (ReceiverProofs.lookup_has_position
-   (TaskGraph.receiver (Selvedge.Generated.Commands.delete_task_graph_graph_id request))
-   previous value previous Found) as Position.
- split.
- - change (match Receiver.lookup (TaskGraph.slot (Selvedge.Generated.Commands.delete_task_graph_graph_id request)) None
-     (TaskGraph.remove (Selvedge.Generated.Commands.delete_task_graph_graph_id request) value)
-     with Some graph => Constructor.project (@Some F.task_graph) graph | None => None end = None).
-   unfold TaskGraph.remove. rewrite ReceiverProofs.installed by exact Position. reflexivity.
- - intros other Different.
-   change (match Receiver.read_at (TaskGraph.slot (Selvedge.Generated.Commands.delete_task_graph_graph_id request)) other
-     (TaskGraph.remove (Selvedge.Generated.Commands.delete_task_graph_graph_id request) value)
-     with Some graph => Constructor.project (@Some F.task_graph) graph | None => None end =
-     match Receiver.read_at (TaskGraph.slot (Selvedge.Generated.Commands.delete_task_graph_graph_id request)) other value
-     with Some graph => Constructor.project (@Some F.task_graph) graph | None => None end).
-   unfold TaskGraph.remove. rewrite ReceiverProofs.other_address; [reflexivity|exact (not_eq_sym Different)].
+ cbn [K.accept decision_world]. split.
+ - rewrite lookup_after_graph_removal. now rewrite N.eqb_refl.
+ - intros other Different. rewrite lookup_after_graph_removal.
+   rewrite (proj2 (N.eqb_neq _ _) (not_eq_sym Different)). reflexivity.
 Qed.
 
 Theorem recording_a_receipt_retains_the_latest_history : forall id receipt value previous,
@@ -391,8 +408,7 @@ Theorem recording_a_receipt_retains_the_latest_history : forall id receipt value
      (F.graph_receipts previous ++ [receipt]))).
 Proof.
  intros id receipt value previous Found. unfold TaskGraph.record_receipt. rewrite Found.
- apply (ReceiverProofs.installed (TaskGraph.receiver id)).
- exact (ReceiverProofs.lookup_has_position (TaskGraph.receiver id) previous value previous Found).
+ apply stored_graph_is_readable.
 Qed.
 
 Theorem recording_a_receipt_preserves_other_graphs : forall id other receipt value,
@@ -401,7 +417,7 @@ Theorem recording_a_receipt_preserves_other_graphs : forall id other receipt val
 Proof.
  intros id other receipt value Different. unfold TaskGraph.record_receipt.
  destruct (TaskGraph.lookup id value); [|reflexivity].
- apply (ReceiverProofs.other_address (TaskGraph.receiver id)); exact (not_eq_sym Different).
+ now apply storing_a_graph_preserves_other_graphs.
 Qed.
 
 Theorem recording_a_receipt_bounds_the_retained_history : forall id receipt value previous current,
@@ -418,29 +434,26 @@ Proof.
 Qed.
 
 Theorem pending_deliveries_obey_registry_order : forall source output value,
- registry_meaning source output
-   (indexed (fun id entry => (id,entry)) 0 (TaskGraph.registry value))
-   (TaskGraph.pending_deliveries source output value).
+ registry_meaning source output (TaskGraph.entries value) (TaskGraph.pending_deliveries source output value).
 Proof.
- intros source output value. unfold TaskGraph.pending_deliveries.
- generalize (indexed (fun id entry => (id,entry)) 0 (TaskGraph.registry value)).
- intro entries; induction entries as [|[id [graph|]] entries IH]; cbn.
- - constructor.
- - assert (Rules : exists fragments,
-     Forall2 (fun rule parts => rule_meaning source id (F.graph_nodes graph) rule output parts)
-       (F.graph_rules graph) fragments /\
-     flat_map (fun rule => TaskGraph.pending_rule source id (F.graph_nodes graph) rule output)
-       (F.graph_rules graph) = List.concat fragments).
-   { induction (F.graph_rules graph) as [|rule rules [fragments [Meanings Expanded]]].
-     - exists []; split; [constructor|reflexivity].
-     - exists (TaskGraph.pending_rule source id (F.graph_nodes graph) rule output :: fragments).
-       split; [constructor; [apply pending_rule_obeys_declaration|exact Meanings]|].
-       cbn. now rewrite Expanded. }
-   destruct Rules as [fragments [Meanings Expanded]]. rewrite Expanded.
-   econstructor; eauto.
- - now constructor.
+ intros source output value.
+ unfold TaskGraph.pending_deliveries, TaskGraph.plan_deliveries, TaskGraph.prepare_deliveries.
+ generalize (TaskGraph.entries value).
+ intro entries; induction entries as [|[id graph] rest IH]; [constructor|].
+ cbn [flat_map]. rewrite map_app.
+ assert (Rules : forall rules, exists fragments,
+   Forall2 (fun rule parts => rule_meaning source id (F.graph_nodes graph) rule output parts)
+     rules fragments /\
+   map (fun route => route output)
+     (flat_map (TaskGraph.plan_rule source id (F.graph_nodes graph)) rules) = List.concat fragments).
+ { intro rules. induction rules as [|rule rules [fragments [Meanings Expanded]]].
+   - exists []; split; [constructor|reflexivity].
+   - exists (TaskGraph.pending_rule source id (F.graph_nodes graph) rule output :: fragments).
+     split; [constructor; [apply pending_rule_obeys_declaration|exact Meanings]|].
+     cbn. rewrite map_app, Expanded. reflexivity. }
+ destruct (Rules (F.graph_rules graph)) as [fragments [Meanings Expanded]].
+ rewrite Expanded. econstructor; [exact Meanings|exact IH].
 Qed.
-
 
 Theorem installed_plan_preserves_original_task_references : forall original caller
  (owner : option (Work.owner_scope original)) id (plan : TaskGraph.graph_plan original caller owner) task_id task,

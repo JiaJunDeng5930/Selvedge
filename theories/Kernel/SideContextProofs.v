@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import List Bool NArith.
 From Selvedge.Kernel Require Import Domain State Dispatch Context ContextTypes ContextProtocol SideContext.
 Import ListNotations.
@@ -52,7 +53,7 @@ Theorem matching_side_model_capture_uses_full_history : forall value request cur
  (put_task (ModelRequest.owner request) (with_model_cursor (List.length (task_history current)) current) value,
   RequestModel (ModelRequest.capture_history current request)).
 Proof.
- intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl.
+ intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl, task_history_count.
 Qed.
 
 Theorem matching_side_reasoning_capture_uses_full_history : forall value id ticket original current source_length,
@@ -62,7 +63,7 @@ Theorem matching_side_reasoning_capture_uses_full_history : forall value id tick
  (put_task id (with_activity (EvaluatingReasoning ticket (List.length (task_history current))) current) value,
   RequestReasoning id ticket (ModelRequest.Source.refresh original current)).
 Proof.
- intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl.
+ intros; unfold Dispatch.capture_request, RequestReceiver.pending_phase, RequestReceiver.phase_receiver; now rewrite H, H0, N.eqb_refl, task_history_count.
 Qed.
 
 Theorem nonmatching_side_model_capture_preserves_original_history : forall value request current,

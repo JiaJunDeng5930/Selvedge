@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Kernel, isKernelInputRejection } from './kernel.mjs';
 import { integer } from './codec.mjs';
 import { durableDirectory } from './control-records.mjs';
-import { applyProgramUpdates, indexProgram } from './public/program-updates.mjs';
+import { applyProgramUpdates, indexProgram, programTask } from './public/program-updates.mjs';
 
 const retainedProgramUpdates = 16;
 
@@ -18,7 +18,29 @@ function rejected(error, outcome) {
   return error;
 }
 
-export const stateSchemaVersion = 6;
+export const stateSchemaVersion = 7;
+
+export const stateEntitiesSchema = `
+  CREATE TABLE state_entities (
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 6),
+    id INTEGER NOT NULL CHECK (id >= 0), data BLOB NOT NULL,
+    PRIMARY KEY (kind, id)
+  ) STRICT, WITHOUT ROWID;
+`;
+
+export const remoteReceiptsSchema = `
+  CREATE TABLE remote_receipts (
+    id INTEGER PRIMARY KEY, key BLOB NOT NULL UNIQUE, data BLOB NOT NULL
+  ) STRICT;
+`;
+
+export const taskHistoryPrefixesSchema = `
+  CREATE TABLE task_history_prefixes (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    parent INTEGER NOT NULL REFERENCES tasks(id) CHECK (parent < task_id),
+    length INTEGER NOT NULL CHECK (length > 0)
+  ) STRICT;
+`;
 
 const schema = `
   CREATE TABLE state (
@@ -28,11 +50,8 @@ const schema = `
   CREATE TABLE state_sections (
     id INTEGER PRIMARY KEY CHECK (id >= 0), data BLOB NOT NULL
   ) STRICT;
-  CREATE TABLE state_entities (
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2),
-    id INTEGER NOT NULL CHECK (id >= 0), data BLOB NOT NULL,
-    PRIMARY KEY (kind, id)
-  ) STRICT, WITHOUT ROWID;
+  ${stateEntitiesSchema}
+  ${remoteReceiptsSchema}
   CREATE TABLE tasks (
     id INTEGER PRIMARY KEY CHECK (id >= 0), created_at INTEGER NOT NULL, data BLOB NOT NULL,
     history_length INTEGER NOT NULL CHECK (history_length >= 0)
@@ -45,6 +64,7 @@ const schema = `
     start INTEGER NOT NULL CHECK (start >= 0), data BLOB NOT NULL,
     PRIMARY KEY (task_id, start)
   ) STRICT, WITHOUT ROWID;
+  ${taskHistoryPrefixesSchema}
   CREATE TABLE task_titles (
     id INTEGER PRIMARY KEY REFERENCES tasks(id), data BLOB NOT NULL
   ) STRICT;
@@ -59,24 +79,46 @@ function writeStateSections(database, sections) {
   for (const { id, data } of sections) statement.run(id, Buffer.from(data, 'latin1'));
 }
 
-function readState(database) {
+export function readState(database) {
   // DEFENSE: The database can contain an earlier input journal or a newer schema.
   const version = database.prepare('PRAGMA user_version').get().user_version;
   if (version !== stateSchemaVersion) throw new Error(`Unsupported Selvedge SQLite state schema version ${version}`);
   const record = database.prepare('SELECT namespace, schema, sequence FROM state WHERE id = 1').get();
   // DEFENSE: An externally edited database cannot supply missing or invalid service identity.
   if (!record || !/^[0-9a-f]{32}$/.test(record.namespace)) throw new Error('Invalid Selvedge state metadata');
+  const contracts = [];
+  const contractIds = new Map();
   const tasks = database.prepare(`
-    SELECT tasks.id, tasks.data, tasks.history_length, task_contracts.data AS contract
-    FROM tasks LEFT JOIN task_contracts USING (id) ORDER BY tasks.id
+    SELECT tasks.id, tasks.data, tasks.history_length, task_contracts.data AS contract,
+           prefix.parent, prefix.length AS inherited_length
+    FROM tasks LEFT JOIN task_contracts USING (id)
+    LEFT JOIN task_history_prefixes AS prefix ON prefix.task_id = tasks.id
+    ORDER BY tasks.id
   `).all().map((row, index) => {
     // DEFENSE: A missing row must not silently assign the next task a different identity.
     if (row.id !== index) throw new Error('Invalid Selvedge stored task identities');
     // DEFENSE: External edits can remove the frozen contract from an otherwise intact task.
     if (row.contract === null) throw new Error('Invalid Selvedge stored task contract');
-    return { data: Buffer.from(row.data).toString('latin1'), contract: Buffer.from(row.contract).toString('latin1'),
-      length: integer(row.history_length, 'history length'), history: [] };
+    const frozen = Buffer.from(row.contract).toString('latin1');
+    let contract = contractIds.get(frozen);
+    if (contract === undefined) {
+      contract = contracts.length;
+      contractIds.set(frozen, contract);
+      contracts.push(frozen);
+    }
+    return { data: Buffer.from(row.data).toString('latin1'), contract,
+      length: integer(row.history_length, 'history length'), history: [],
+      inherited: row.parent === null ? null : {
+        parent: integer(row.parent, 'history prefix owner'), length: integer(row.inherited_length, 'inherited length'),
+      } };
   });
+  for (const [id, { inherited, length }] of tasks.entries()) {
+    // DEFENSE: A manually edited journal can refer to a missing, later or shorter history.
+    if (inherited !== null && (inherited.parent >= id || inherited.length === 0 ||
+        inherited.length > length || inherited.length > tasks[inherited.parent].length)) {
+      throw new Error('Invalid Selvedge stored task history prefix');
+    }
+  }
   for (const row of database.prepare('SELECT task_id, start, data FROM task_history ORDER BY task_id, start').all()) {
     const task = tasks[row.task_id];
     // DEFENSE: External editing can remove the task owned by a history row.
@@ -93,15 +135,35 @@ function readState(database) {
     if (tasks[id] === undefined) throw new Error('Invalid Selvedge stored title owner');
     return { id, data: Buffer.from(data).toString('latin1') };
   });
-  const entities = [[], [], []];
+  const entities = [[], [], [], [], [], [], []];
   for (const { kind, id, data } of database.prepare('SELECT kind, id, data FROM state_entities ORDER BY kind, id').all()) {
     const records = entities[kind];
+    const keyedByTask = kind === 5 || kind === 6;
     // DEFENSE: Missing rows must not reassign stable identities during restoration.
-    if (records === undefined || id !== records.length) throw new Error('Invalid Selvedge stored entity registry');
-    records.push(Buffer.from(data).toString('latin1'));
+    if (records === undefined || (keyedByTask ? tasks[id] === undefined : id !== records.length)) {
+      throw new Error('Invalid Selvedge stored entity registry');
+    }
+    const bytes = Buffer.from(data).toString('latin1');
+    records.push(keyedByTask ? { id, data: bytes } : bytes);
   }
+  const receipts = database.prepare('SELECT key, data FROM remote_receipts ORDER BY id DESC').all().map(({ key, data }) =>
+    ({ key: Buffer.from(key).toString('latin1'), data: Buffer.from(data).toString('latin1') }));
   return { namespace: record.namespace, schema: record.schema, sequence: integer(record.sequence, 'state sequence'),
-    shared, tasks, titles, entities };
+    shared, tasks, titles, entities, contracts, receipts };
+}
+
+function expandInheritedHistories(program, update) {
+  if (!update.tasks.some(row => row.inherited)) return update;
+  const tasks = update.tasks.map(({ inherited, ...row }) => {
+    if (inherited === undefined) return row;
+    const previous = programTask(program.tasks, inherited.parent)?.history;
+    // DEFENSE: An unpublished parent history cannot supply a committed inherited prefix.
+    if (previous === undefined || previous.length < inherited.length)
+      throw new Error('Missing Selvedge parent history during submission');
+    const prefix = previous.length === inherited.length ? previous : previous.slice(0, inherited.length);
+    return { ...row, appended: prefix.concat(row.appended) };
+  });
+  return { ...update, tasks };
 }
 
 function closeJournalDatabase(database) {
@@ -253,11 +315,13 @@ export class Journal extends EventEmitter {
       }
       const sequence = this.sequence + 1;
       let program;
+      let programUpdate;
       let committing = false;
       try {
-        program = applyProgramUpdates(this.program, [response.programUpdate]);
+        programUpdate = expandInheritedHistories(this.program, response.programUpdate);
+        program = applyProgramUpdates(this.program, [programUpdate]);
         this.#database.exec('BEGIN IMMEDIATE');
-        const { shared, tasks, titles, entities } = response.storage;
+        const { shared, tasks, titles, entities, receipts } = response.storage;
         const insertTask = this.#database.prepare('INSERT INTO tasks (id, created_at, data, history_length) VALUES (?, ?, ?, ?)');
         const updateTask = this.#database.prepare(`
           UPDATE tasks SET data = ?, history_length = history_length + ?
@@ -267,10 +331,14 @@ export class Journal extends EventEmitter {
         const updateContract = this.#database.prepare('UPDATE task_contracts SET data = ? WHERE id = ?');
         const appendHistory = this.#database.prepare('INSERT INTO task_history VALUES (?, ?, ?)');
         for (const task of tasks) {
-          const { history, id } = task;
+          const { history, id, inherited } = task;
           const data = Buffer.from(task.data, 'latin1');
           if (task.born) {
-            insertTask.run(id, observedAt, data, history?.length ?? 0);
+            const length = history ? history.start + history.length : (inherited?.length ?? 0);
+            insertTask.run(id, observedAt, data, length);
+            if (inherited !== null) this.#database.prepare(
+              'INSERT INTO task_history_prefixes (task_id, parent, length) VALUES (?, ?, ?)')
+              .run(id, inherited.parent, inherited.length);
             insertContract.run(id, Buffer.from(task.contract, 'latin1'));
           } else {
             const cursor = history?.start ?? null;
@@ -300,6 +368,15 @@ export class Journal extends EventEmitter {
           `);
           for (const { kind, id, data } of entities) writeEntity.run(kind, id, Buffer.from(data, 'latin1'));
         }
+        if (receipts?.append) {
+          const { key, data } = receipts.append;
+          this.#database.prepare('INSERT INTO remote_receipts (key, data) VALUES (?, ?)')
+            .run(Buffer.from(key, 'latin1'), Buffer.from(data, 'latin1'));
+        }
+        if (receipts?.remove) {
+          const removeReceipt = this.#database.prepare('DELETE FROM remote_receipts WHERE key = ?');
+          for (const key of receipts.remove) removeReceipt.run(Buffer.from(key, 'latin1'));
+        }
         writeStateSections(this.#database, shared);
         this.#database.prepare('UPDATE state SET sequence = ? WHERE id = 1').run(sequence);
         committing = true;
@@ -312,9 +389,9 @@ export class Journal extends EventEmitter {
       this.#kernel.acknowledgeCommit();
       this.program = program;
       this.sequence = sequence;
-      this.#programUpdates.push(response.programUpdate);
+      this.#programUpdates.push(programUpdate);
       if (this.#programUpdates.length > retainedProgramUpdates) this.#programUpdates.shift();
-      const committed = { sequence, program: this.program, programUpdate: response.programUpdate, ...response.value };
+      const committed = { sequence, program: this.program, programUpdate, ...response.value };
       this.#publish('commit', committed, browserRequest);
       return committed;
     });

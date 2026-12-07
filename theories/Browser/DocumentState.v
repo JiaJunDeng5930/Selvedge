@@ -1,6 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
+From Stdlib Require FSets.FMapAVL Structures.OrderedTypeEx.
 From Selvedge.Foundation Require Import Json Numbers.
-From Selvedge.Programming Require Import Schema.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Origin Identity.
 From Selvedge.Interaction Require World.
@@ -18,16 +18,28 @@ Record document_lifetime := DocumentLifetime {
  document_epoch:N; document_source:string; document_ending:Selvedge.Interaction.Interactive.Types.ending;
  document_archived:bool; document_revealed:bool; document_observed_prefix:nat; document_observations:list document_fence }.
 Definition document_fences stamp := map fence_ordinal(document_observations stamp).
-Definition document_identity stamp:=Origin.content_key(document_namespace stamp)(document_viewer stamp)(document_origin stamp).
+Definition document_identity : document_lifetime -> string := Json.reuse_by_reference (fun stamp=>
+ Origin.content_key(document_namespace stamp)(document_viewer stamp)(document_origin stamp)).
+Module DocumentMap := FMapAVL.Make OrderedTypeEx.String_as_OT.
+Definition document_index : list document_lifetime -> DocumentMap.t document_lifetime :=
+ Json.reuse_observation (fold_right (fun stamp => DocumentMap.add (document_identity stamp) stamp)
+   (DocumentMap.empty document_lifetime)).
+Module DocumentEpochs := FMapAVL.Make OrderedTypeEx.N_as_OT.
+Definition document_epochs : list document_lifetime -> DocumentEpochs.t (list document_lifetime) :=
+ Json.reuse_observation (fold_right (fun stamp index =>
+   let epoch := document_epoch stamp in
+   let bucket := match DocumentEpochs.find epoch index with Some stamps => stamps | None => [] end in
+   DocumentEpochs.add epoch (stamp :: bucket) index)
+   (DocumentEpochs.empty (list document_lifetime))).
 Record retention := Retention { retention_namespace:string; retention_next_epoch:N; retention_documents:list document_lifetime; retention_discarded:list(N*N) }.
 
 Definition initial_retention := Retention "" 1 [] [].
 
-Definition encode_document_lifetime d:=JObject[
+Definition encode_document_lifetime : document_lifetime -> json := Json.reuse_by_reference (fun d=>JObject[
  ("key",JString(document_identity d));("viewer",number(document_viewer d));("origin",Origin.encode_origin(document_origin d));
  ("epoch",number(document_epoch d));("source",JString(document_source d));("ending",JString(Selvedge.Interaction.Interactive.Types.ending_name(document_ending d)));
  ("archived",JBool(document_archived d));("revealed",JBool(document_revealed d));("observed_prefix",number(N.of_nat(document_observed_prefix d)));
- ("fences",JArray(map(fun f=>JObject[("ordinal",number(fence_ordinal f));("code",JString(fence_code f));("closed",JBool(fence_closed f))])(document_observations d)))].
+ ("fences",JArray(map(fun f=>JObject[("ordinal",number(fence_ordinal f));("code",JString(fence_code f));("closed",JBool(fence_closed f))])(document_observations d)))]).
 
 Definition decode_document_lifetime namespace j:=key<-string_field "key" j;;viewer<-natural_field "viewer" j;;origin<-bind(field "origin" j)Origin.decode_origin;;
  epoch<-natural_field "epoch" j;;source<-string_field "source" j;;ending<-bind(string_field "ending" j)Selvedge.Interaction.Interactive.Types.decode_ending;;
@@ -53,7 +65,8 @@ Definition valid_document_lifetime namespace next_epoch d:=
 Definition valid_retention r:=
  (Origin.valid_namespace(retention_namespace r)||
   (String.eqb(retention_namespace r)""&&match retention_documents r,retention_discarded r with [],[]=>true|_,_=>false end))&&
- negb(N.eqb(retention_next_epoch r)0)&&Schema.unique_names(map document_identity(retention_documents r))&&
+ negb(N.eqb(retention_next_epoch r)0)&&
+ Nat.eqb(DocumentMap.cardinal(document_index(retention_documents r)))(List.length(retention_documents r))&&
  forallb(valid_document_lifetime(retention_namespace r)(retention_next_epoch r))(retention_documents r).
 
 Definition decode_retention j:=namespace<-string_field "namespace" j;;next_epoch<-natural_field "next_epoch" j;;documents<-list_field(decode_document_lifetime namespace)"documents" j;;

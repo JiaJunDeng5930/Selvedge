@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require Runnable.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require OperationPublication.
@@ -136,13 +137,14 @@ Proof.
    TaskChange.PublishOperations.
  destruct lifecycle; cbn [TaskChange.task_focus Focus.split TaskChange.task_parts fst
    TaskChange.transition TaskChange.current_lifecycle task_lifecycle task_operations lifecycle_operations];
- rewrite collect_publication_preserves_order_and_association; split; reflexivity.
+ rewrite collect_publication_preserves_order_and_association; split;
+   try reflexivity; simplify_history; reflexivity.
 Qed.
 
 Theorem exhausted_schedule_requests_another_step :
  forall advance execute permitted value effects accepted retained,
  existsb Scheduler.effect_requires_commit effects = false ->
- advance (SideContext.reconcile value) effects = Some (accepted,retained) ->
+ advance value (SideContext.reconcile value) effects = Some (accepted,retained) ->
  Scheduler.has_runnable_work permitted accepted = true ->
  Scheduler.schedule_with advance 0 execute permitted value effects =
    (accepted,retained ++ [ContinueScheduling]).
@@ -283,10 +285,10 @@ Qed.
 Theorem a_refused_scheduler_step_keeps_the_complete_accepted_prefix :
  forall advance fuel execute permitted value effects accepted prior step,
  existsb Scheduler.effect_requires_commit effects = false ->
- advance (SideContext.reconcile value) effects = Some (accepted,prior) ->
+ advance value (SideContext.reconcile value) effects = Some (accepted,prior) ->
  Scheduler.first_world_native_fork permitted accepted = None ->
  Scheduler.find_world_step execute permitted accepted = Some step ->
- advance (decision_world step) (prior ++ decision_effects step) = None ->
+ advance accepted (decision_world step) (prior ++ decision_effects step) = None ->
  Scheduler.schedule_with advance (S fuel) execute permitted value effects =
    (accepted,prior ++ [ContinueScheduling]).
 Proof.

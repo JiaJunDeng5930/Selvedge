@@ -37,7 +37,7 @@ Theorem public_resolved_graph_installs_its_exact_typed_plan : forall request bef
  exists plan : TaskGraph.graph_plan before None owner,
  TaskGraph.cached_source (TaskGraph.checked_cache (TaskGraph.graph_checked plan)) = source /\
  TaskGraph.graph_plans plan = plans /\
- let id := N.of_nat (List.length (TaskGraph.registry before)) in
+ let id := F.graph_next (TaskGraph.registry before) in
  TaskGraph.handle_create_task_graph request None before =
    CommandResult.accept (TaskGraph.install_change id plan) /\
  exists graph,
@@ -62,7 +62,7 @@ Proof.
  split; [reflexivity|split; [reflexivity|]].
  split.
  - apply TaskGraphProofs.resolved_installation_follows_the_typed_plan.
- - apply TaskGraphProofs.installed_plan_associates_its_work; left; reflexivity.
+ - apply TaskGraphProofs.installed_plan_associates_its_work.
 Qed.
 
 Theorem every_failed_graph_declaration_is_atomic : forall creating id owner source caller before,

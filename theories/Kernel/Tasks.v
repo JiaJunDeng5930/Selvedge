@@ -5,10 +5,10 @@ From Selvedge.Features Require Import WorkspaceBinding State.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json Utf8 FreshNames.
+From Selvedge.Foundation Require ChunkedSequence.
 From Selvedge.Programming Require Import Refinement.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context ContextUpdates State History ModelCapabilities TaskConstraints.
-From Selvedge.Foundation Require ListCount.
-From Selvedge.Kernel Require TaskMonitoring.
+From Selvedge.Kernel Require TaskMonitoring TaskRegistry WorkspaceUses.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
@@ -92,7 +92,8 @@ Definition make_task (chosen : profile) (settings : task_settings) (contents : c
    (environment_max_fork environment) (environment_max_descendants environment)
    (environment_plugins environment) (environment_profiles environment) in
  Task contract chosen settings (Running (if idle then Idle else WantsModel) [])
-  (initial_history environment chosen settings ++ if idle then [] else [UserMessage contents])
+  (messages_from_list
+    (initial_history environment chosen settings ++ if idle then [] else [UserMessage contents]))
   [] [] None 0.
 (* A start is resolved against one observation of the environment. Feature
    installation may append other tasks before interpreting this immutable plan. *)
@@ -350,11 +351,12 @@ Definition cancel_operation (id operation_id : N) (value : world) :=
    end end.
 Definition quiescent (task : task) :=
  negb (task_busy task) && Nat.eqb (List.length (task_queued task)) 0.
-Definition descendant_count (ancestor : N) (tasks : list task) :=
- N.of_nat (ListCount.count (fun task => existsb (N.eqb ancestor) (task_lineage task)) tasks).
+Definition descendant_count (value : world) (ancestor : N) :=
+ N.of_nat (List.length (WorkspaceUses.ancestor_tasks ancestor
+   (TaskRegistry.workspace_uses (world_task_registry value)))).
 Definition ancestor_capacity (value:world)(ancestor:N):option(N*N):=
  match find_task ancestor value with
- |Some task=>Some(descendant_count ancestor(world_tasks value),contract_max_descendants(task_contract task))
+ |Some task=>Some(descendant_count value ancestor,contract_max_descendants(task_contract task))
  |None=>None end.
 Definition ancestors_fit (parents : list N) (count : N) (value : world) :=
  TaskConstraints.fork_capacities_valid count(map(ancestor_capacity value)parents).
@@ -381,66 +383,75 @@ Definition context_selected (selected : workspace) (key : context_key) :=
        | Some primary => String.eqb root primary | None => false end
      | _ => true end end
  end.
-Definition selected_context_history (settings : task_settings) (parent : task) (history : list message) :=
+Definition selected_context_history (settings : task_settings) (parent : task) (history : ChunkedSequence.t message) :=
  let previous := task_current_settings parent in
  if Json.equal (settings_json settings) (settings_json previous) &&
     Guidance.same (settings_guidance settings) (settings_guidance previous) then history else
+ let previous_entries := chronological_history history in
  let removals := fold_right (fun snapshot rest =>
    if context_selected (settings_workspace settings) (snapshot_key snapshot) then rest
    else ContextObservation (Remove (snapshot_key snapshot) (snapshot_revision snapshot)) :: rest)
-   [] (ContextUpdates.bindings history) in
- let history := (history ++ removals)%list in
- let history := match initial_project_guidance settings with
- | None => history
+   [] (ContextUpdates.bindings previous_entries) in
+ let guidance := match initial_project_guidance settings with
+ | None => []
  | Some snapshot =>
    (* Explicit selection admits the current source. The same workspace identity
       must not hide a newly admitted guidance revision or body. *)
-   let same := match ContextUpdates.find_snapshot (snapshot_key snapshot) (ContextUpdates.bindings history) with
+   let same := match ContextUpdates.find_snapshot (snapshot_key snapshot)
+     (ContextUpdates.bindings (previous_entries ++ removals)) with
    | Some previous => Json.equal (Context.snapshot_json previous) (Context.snapshot_json snapshot)
    | None => false end in
-   if same then history else (history ++ [ContextObservation (Introduce snapshot)])%list end in
- (history ++ [SettingsMessage settings (profile_key (task_current_profile parent))
-   (profile_reasoning (task_current_profile parent))])%list.
+   if same then [] else [ContextObservation (Introduce snapshot)] end in
+ extend_messages (removals ++ guidance ++ [SettingsMessage settings
+   (profile_key (task_current_profile parent)) (profile_reasoning (task_current_profile parent))]) history.
 Definition fork_child_history (owner parent_id : N) (parent : task) (settings : task_settings) (side : bool) :=
  let inherited := selected_context_history settings parent
    (if side then History.snapshot_history parent_id parent else History.snapshot_operations parent_id parent) in
  (* Keep birth guidance in provider history, outside the side return cursor. *)
- if side then inherited ++ [SideConversationBirth owner parent_id
-   (N.succ (N.of_nat (List.length inherited)))] else inherited.
+ if side then extend_messages [SideConversationBirth owner parent_id
+   (N.succ (N.of_nat (ChunkedSequence.length inherited)))] inherited else inherited.
 Definition optional_input (contents : option content) :=
  match contents with Some contents => [UserMessage contents] | None => [] end.
 Definition side_input (contents : content) := if content_nonempty contents then Some contents else None.
-Definition fork_child (owner parent_id : N) (parent : task) (contents : option content) (settings : task_settings)
- (side : bool) :=
+Definition fork_task (parent_id : N) (parent : task) (settings : task_settings)
+ (phase : activity) (history : ChunkedSequence.t message) (side : option side_handoff) :=
  let chosen := task_current_profile parent in
  let contract := Contract chosen (contract_tools (task_contract parent)) settings
   (contract_max_fork (task_contract parent)) (contract_max_descendants (task_contract parent))
   (contract_plugins (task_contract parent)) (contract_reviewers (task_contract parent)) in
+ Task contract chosen settings (Running phase []) history [] (parent_id :: task_lineage parent) side 0.
+Definition fork_child (owner parent_id : N) (parent : task) (contents : option content) (settings : task_settings)
+ (side : bool) :=
  let history := fork_child_history owner parent_id parent settings side in
- Task contract chosen settings
- (Running (match contents with Some _ => WantsModel | None => Idle end) [])
- (history ++ optional_input contents) []
- (parent_id :: task_lineage parent)
- (if side then Some (SideHandoff parent_id (N.of_nat (List.length history))) else None) 0.
-Definition fork_child_receipt (entry : fork_entry) (start owner : N) (invocation : call) (child : task) :=
- let child := with_history (History.fork_receipt_history
-   (ForkReceipt owner invocation (N.succ (owner-start)%N)) (task_history child)) child in
- with_activity (match entry with
+ fork_task parent_id parent settings (match contents with Some _ => WantsModel | None => Idle end)
+   (extend_messages (optional_input contents) history)
+   (if side then Some (SideHandoff parent_id (N.of_nat (ChunkedSequence.length history))) else None).
+Definition fork_child_receipt (entry : fork_entry) (start owner : N) (invocation : call)
+ (parent_id : N) (parent : task) (settings : task_settings)
+ (history : ChunkedSequence.t message) (contents : option content) :=
+ let receipt := ForkReceipt owner invocation (N.succ (owner-start)%N) in
+ let history := match contents with
+ | Some input => extend_messages [receipt; UserMessage input] history
+ | None => History.fork_receipt_without_input receipt history end in
+ let phase := match entry with
  | ManualFork => WantsModel
  | AcceptedNativeFork _ remaining => match remaining with
-   | [] => WantsModel | _ => PendingCalls (map Domain.recovery_call remaining) end end) child.
+   | [] => WantsModel | _ => PendingCalls (map Domain.recovery_call remaining) end end in
+ fork_task parent_id parent settings phase history None.
 (* This fork owns its ordered birth suffix before feature maintenance can
    append independent roots to the same registry. *)
-Fixpoint constructed_children (count : nat) (id : N) (parent : task) (messages : list content)
- (settings : task_settings) (entry : fork_entry) (start owner : N) (invocation : call) : list task :=
+Fixpoint children_from_snapshot (count : nat) (id : N) (parent : task) (messages : list content)
+ (settings : task_settings) (entry : fork_entry) (start owner : N) (invocation : call)
+ (history : ChunkedSequence.t message) : list task :=
  match count with
  | O => []
  | S count =>
-   let message := hd_error messages in
-   fork_child_receipt entry start owner invocation
-     (fork_child owner id parent message settings false) ::
-   constructed_children count id parent (tl messages) settings entry start (N.succ owner) invocation
+   fork_child_receipt entry start owner invocation id parent settings history (hd_error messages) ::
+   children_from_snapshot count id parent (tl messages) settings entry start (N.succ owner) invocation history
  end.
+Definition constructed_children count id parent messages settings entry start owner invocation :=
+ children_from_snapshot count id parent messages settings entry start owner invocation
+   (fork_child_history owner id parent settings false).
 Definition fork_children (count : nat) (id : N) (parent : task) (messages : list content)
  (settings : task_settings) (entry : fork_entry) (invocation : call) (value : world) : world :=
  let start := next_task value in

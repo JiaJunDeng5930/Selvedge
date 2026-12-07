@@ -3,6 +3,7 @@ From Stdlib Require Import String List Bool NArith.
 From Selvedge.Kernel Require TaskResult.
 From Selvedge.Kernel Require OperationEvent.
 From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require ChunkedSequenceProofs.
 From Selvedge.Kernel Require Import Domain State Inputs History Tasks.
 From Selvedge.Kernel Require Import TaskChange.
 From Selvedge.Kernel Require Import HookRules HookCallbacks TerminalSettlement.
@@ -37,5 +38,9 @@ Proof.
    cbn [HookCallbacks.after_result_plan OperationEvent.after_checked OperationEvent.after_result
      HookRules.after_apply OperationEvent.settle TaskResult.prefix_result TaskResult.result_changes
      TaskWake.wake_after_result_changes TaskWake.promote_changes TaskChange.apply fold_left];
-   split; try reflexivity; cbn; now rewrite <- app_assoc.
+   split; try reflexivity;
+   cbn -[ChunkedSequence.extend ChunkedSequence.contents];
+   unfold task_history, chronological_history, reuse_observation;
+   cbn [task_messages];
+   now rewrite !ChunkedSequenceProofs.contents_extend, <- app_assoc.
 Qed.

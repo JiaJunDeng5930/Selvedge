@@ -12,7 +12,7 @@ Open Scope string_scope.
 Definition capture (ticket : N) (task : task) :=
  match task_activity task with
  | ObservingContext _ _ continuation =>
-   with_activity (ObservingContext ticket (List.length (task_history task)) continuation) task
+   with_activity (ObservingContext ticket (task_history_length task) continuation) task
  | _ => task end.
 Definition observe_scheduled_context (id : N) (value : world) :=
  TicketedRequest.Scoped.run (TicketedRequest.Scoped.observe id true value).

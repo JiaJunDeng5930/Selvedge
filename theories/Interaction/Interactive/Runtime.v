@@ -203,6 +203,23 @@ Definition reduce (visible:owner->bool) input b environment :=
    | _=>None end in
    match transition with None=>(b,[])|Some(next,output,persist)=>finish visible next environment persist output end
  end.
+Definition refresh_environment (visible:owner->bool) b environment :=
+ if visible b.(block_owner) then finish (fun _=>true) b environment false [] else
+ match b.(mounts) with
+ | [] => if b.(syntax).(sealed) && forallb (current_feedback []) b.(feedbacks) then
+     (* A sealed, unmounted block only needs its last observed source values.
+        Its visual tree is prepared again when it is visible. *)
+     match Registry.declared_sources b.(syntax) with
+     | [] => (b,[])
+     | requests =>
+       let refreshed := fold_left (fun values req =>
+         (req.(Sources.source_name), Registry.refresh_source req b.(sources) environment) :: values) requests [] in
+       if Json.equal (JObject b.(sources)) (JObject refreshed) then (b,[])
+       else (State.with_sources refreshed b,[])
+     end
+   else finish (fun _=>false) b environment false []
+ | _ => finish (fun _=>false) b environment false []
+ end.
 Definition step_visible (visible:owner->bool) input state environment :=
  match input with
  | SourceChanged who source closed ending external=>
@@ -216,7 +233,7 @@ Definition step_visible (visible:owner->bool) input state environment :=
      let '(b,output):=finish visible b environment persist []in Decision(State(save_block b state.(blocks)))output end
  | Remove who=>Decision(State(filter(fun b=>negb(same_owner who b.(block_owner)))state.(blocks)))[]
  | EnvironmentChanged=>
-   let result:=fold_right(fun b result=>let '(b,output):=finish visible b environment false []in
+   let result:=fold_right(fun b result=>let '(b,output):=refresh_environment visible b environment in
      (b::fst result,output++snd result))([],[])state.(blocks)in
    Decision(State(fst result))(snd result)
  | _=>match input_owner input with

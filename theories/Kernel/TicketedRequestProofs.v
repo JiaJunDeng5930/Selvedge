@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Kernel Require TaskChange.
 From Selvedge.Foundation Require Import RegistryProofs.
@@ -51,7 +52,8 @@ Proof.
  - cbn [ModelRequest.issue ModelRequest.history ModelRequest.captured ModelRequest.origin
      ModelRequest.HistoryCapture.messages ModelRequest.HistoryCapture.from_task].
    now rewrite Base.
- - cbn [fst option_map]. rewrite Base. destruct (ModelRequest.receipts choice); reflexivity.
+ - cbn [fst option_map]. rewrite Base.
+   rewrite task_history_count. destruct (ModelRequest.receipts choice); reflexivity.
 Qed.
 
 Theorem inference_plans_require_a_captured_running_context : forall before

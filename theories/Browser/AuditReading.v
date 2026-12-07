@@ -110,7 +110,7 @@ Definition speech {A} action context retained interactive task occurrence messag
  let returned:=returned_side_text (context_world context) task message in
  S.Node key (match returned with Some _=>"side-return/"|None=>"message/"end ++ show_natural occurrence) "Message"
   (match returned with Some _=>R.Activity|None=>
-   if Conversation.json_message_assistant message ||
+   if Selvedge.Kernel.Domain.json_message_assistant message ||
     String.eqb (value_or "" (Conversation.json_message_role message)) "assistant"
    then R.AssistantMessage else R.UserMessage end)
   (reading source (value_or (value_or "" (Conversation.json_message_text message))
@@ -305,13 +305,16 @@ Definition task_history_node {A} (action:actions A) context retained interactive
  end.
 Definition task_operations context task :=
  value_or [] (option_map (items "operations") (DocumentState.find_task task (context_world context))).
-Fixpoint present_history {A} (render : option N -> option N -> TaskHistory.section -> S.node A)
- previous sections :=
+Fixpoint present_history_acc {A} (render : option N -> option N -> TaskHistory.section -> S.node A)
+ previous sections reversed :=
  match sections with
- | [] => []
+ | [] => List.rev_append reversed []
  | entry :: rest =>
    let next := bind (hd_error rest) section_sender in
-   render previous next entry :: present_history render (section_sender entry) rest end.
+   present_history_acc render (section_sender entry) rest (render previous next entry :: reversed)
+ end.
+Definition present_history {A} (render : option N -> option N -> TaskHistory.section -> S.node A)
+ previous sections := present_history_acc render previous sections [].
 Definition history {A} (action:actions A) context retained interactive view disclosures : list (S.node A) :=
  let task:=NavigationIdentity.task_view_task view in
  let messages:=task_messages context task in

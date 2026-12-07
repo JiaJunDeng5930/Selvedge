@@ -3,7 +3,7 @@ From Selvedge.Programming Require InputRoute.
 From Selvedge.Programming Require CommitPacket.
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json TextJson.
-From Selvedge.Foundation Require IndexedRegistry.
+From Selvedge.Foundation Require ChunkedSequence IndexedRegistry.
 From Selvedge.Kernel Require TaskRegistry.
 From Selvedge.Kernel Require ProjectRegistry.
 From Selvedge.Foundation Require ScopedRegistry.
@@ -18,7 +18,7 @@ From Selvedge.Kernel Require CreationFacts.
 From Selvedge.Kernel Require DeferredCommit.
 From Selvedge.Kernel Require BoardCommit ConnectionCommit CompactionCommit TitleCommit RequestDelivery.
 From Selvedge.Features Require Import Runtime.
-From Selvedge.Features Require Board BoardFacts.
+From Selvedge.Features Require Board BoardFacts WorkOwnership.
 From Selvedge.Features Require Remote Compaction Worktree.
 From Selvedge.Interaction Require UserCommand.
 From Selvedge.Interaction.Experience Require Publication.
@@ -31,15 +31,40 @@ Definition card_registry_restore := @IndexedRegistry.from_list (option Selvedge.
 Definition workflow_registry_restore (instances : list Selvedge.Features.Workflow.execution) :=
  fold_left (fun registry entry => ScopedRegistry.append entry registry) instances
   (ScopedRegistry.empty (@Selvedge.Features.WorkflowTypes.instance_in_progress Selvedge.Features.Domain.graph_message)).
+Definition work_registry_restore := @IndexedRegistry.from_list Selvedge.Features.Domain.work.
+Definition workflow_definition_registry_restore := @IndexedRegistry.from_list (option Selvedge.Features.Workflow.graph).
+Definition work_ownership_restore := WorkOwnership.restore.
+Definition compaction_registry_restore (entries : list (N * Selvedge.Features.CompactionTypes.entry)) :=
+ fold_left (fun rows '(id, entry) => IndexedRegistry.Slots.add (IndexedRegistry.key id) entry rows)
+   entries (IndexedRegistry.Slots.empty Selvedge.Features.CompactionTypes.entry).
 Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.title_state)) :=
  fold_left (fun titles '(id, title) => IndexedRegistry.Slots.add (IndexedRegistry.key id) title titles)
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
 Definition world_json := Publication.world_json.
+Definition world_observation := Publication.world_observation.
+Definition tool_catalog_json := Publication.tool_catalog_json.
 Definition card_publication_at := Publication.card_publication_at.
 Definition workflow_instance_at := Publication.workflow_instance_at.
+Definition work_publication_at := Publication.work_publication_at.
+Definition workflow_definition_at := Publication.workflow_definition_at.
 Definition project_publication_at := Publication.project_publication_at.
+Definition compaction_publication_at id value :=
+ match Compaction.find_entry id (Compaction.registry value) with
+ | Some entry => Selvedge.Features.CompactionCodec.entry_json id (find_task id value) entry
+ | None => JNull
+ end.
 Definition task_publication := Publication.task_publication.
-Definition task_history_since cursor task := skipn cursor (task_history task).
+Definition task_history_since := task_history_after.
+Definition empty_history := @ChunkedSequence.empty message.
+Definition extend_history := extend_messages.
+Definition history_length := @ChunkedSequence.length message.
+Definition history_parent value := hd_error (task_lineage value).
+Definition task_for_history := find_task.
+Definition inherited_history_length :=
+ @ChunkedSequence.shared_prefix message (@shared_value (list message)) (@shared_value message).
+Definition history_prefix (count : nat) (value : ChunkedSequence.t message) :=
+ if Nat.eqb count (ChunkedSequence.length value) then value
+ else extend_messages (ChunkedSequence.range 0 count value) empty_history.
 Definition history_publication := Publication.history_json.
 Definition history_references_valid := HistoryReferences.valid.
 Definition task_publication_references := Publication.task_publication_references.

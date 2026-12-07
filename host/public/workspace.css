@@ -953,8 +953,7 @@ dialog[data-semantic-key="card-details"] {
   }
 }
 @container board-card-details (max-width: 20rem) {
-  [data-semantic-key="card-details"] > [data-surface-role="dialog-body"]
-    > :has(> [data-semantic-key="label"] + :is([data-semantic-key="value"], [data-semantic-key="card-title-value"])) {
+  [data-semantic-key="card-details"] > [data-surface-role="dialog-body"] > [data-labelled-fact] {
     display: grid !important;
     grid-template-columns: 4em minmax(0, 1fr);
     align-items: baseline !important;
@@ -964,8 +963,7 @@ dialog[data-semantic-key="card-details"] {
 }
 
 @container board-card-details (min-width: 20rem) {
-  [data-semantic-key="card-details"] > [data-surface-role="dialog-body"]
-    > :has(> [data-semantic-key="label"] + :is([data-semantic-key="value"], [data-semantic-key="card-title-value"])) {
+  [data-semantic-key="card-details"] > [data-surface-role="dialog-body"] > [data-labelled-fact] {
     display: grid !important;
     grid-template-columns: minmax(6rem, .27fr) minmax(0, 1fr);
     gap: .5rem !important;

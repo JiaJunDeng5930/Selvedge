@@ -1,3 +1,4 @@
+From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Kernel Require TaskWake.
 From Selvedge.Kernel Require Import TaskResultProofs.
 From Selvedge.Kernel Require TaskChange TaskChangeProofs TaskResult.
@@ -41,8 +42,8 @@ Proof.
  eexists; split; [reflexivity|].
  unfold TaskWake.promote.
  destruct task as [contract profile settings lifecycle history queued lineage handoff model_cursor].
- cbn in Running; subst lifecycle; cbn; destruct queued; cbn; split; try reflexivity.
- now rewrite app_nil_r.
+ cbn in Running; subst lifecycle; destruct queued; split; try reflexivity;
+ simplify_history; now repeat rewrite app_nil_r.
 Qed.
 
 (** Selection carries the reviewer stored by the pending operation itself.

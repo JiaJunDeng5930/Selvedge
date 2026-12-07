@@ -1,7 +1,7 @@
 From Stdlib Require Import String.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Context Domain Compaction Conversation ContextSelection.
-From Selvedge.Adapters Require Import Common Rpc Configuration Http Effects Audio AccountTransport BrowserAdapters BrowserObservations Plugins Evaluator Accounts Web Backends.
+From Selvedge.Adapters Require Import Common Rpc Configuration Http Effects Audio AccountTransport BrowserAdapters BrowserObservations Plugins Evaluator Accounts Web Backends BackendResponses.
 From Selvedge.Adapters Require Import HostDispatch HostResources HostRemote HostRemoteTransport HostContext HostProcess HostAudio.
 Open Scope string_scope.
 
@@ -23,6 +23,10 @@ Definition local_resource_initial := HostResources.local_initial.
 Definition local_resource_step := HostResources.local_step.
 Definition cloud_resource_initial := HostResources.cloud_initial.
 Definition cloud_resource_step := HostResources.cloud_step.
+Definition browser_live_stream_initial := BrowserAdapters.host_stream_initial.
+Definition browser_live_stream_step := BrowserAdapters.host_stream_step.
+Definition provider_stream_initial := BackendResponses.begin_stream.
+Definition provider_stream_step := BackendResponses.advance_stream.
 
 Definition call (operation : string) (source : json) : json :=
   if starts operation "control.resource" then HostResources.call operation source
@@ -42,7 +46,7 @@ Definition call (operation : string) (source : json) : json :=
   else if starts operation "browser." then BrowserAdapters.call operation source
   else if starts operation "audio." then Audio.call
     AccountTransport.catalog_transport
-    Conversation.json_message_assistant Conversation.json_message_content operation source
+    Selvedge.Kernel.Domain.json_message_assistant Conversation.json_message_content operation source
   else if starts operation "plugin." then Plugins.call operation source
   else if starts operation "evaluator." then Evaluator.call operation source
   else failure "Error" ("Unknown host model operation: " ++ operation).
