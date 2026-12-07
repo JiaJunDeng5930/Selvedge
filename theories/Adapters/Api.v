@@ -46,7 +46,7 @@ Definition call (operation : string) (source : json) : json :=
   else if starts operation "browser." then BrowserAdapters.call operation source
   else if starts operation "audio." then Audio.call
     AccountTransport.catalog_transport
-    Conversation.json_message_assistant Conversation.json_message_content operation source
+    Selvedge.Kernel.Domain.json_message_assistant Conversation.json_message_content operation source
   else if starts operation "plugin." then Plugins.call operation source
   else if starts operation "evaluator." then Evaluator.call operation source
   else failure "Error" ("Unknown host model operation: " ++ operation).

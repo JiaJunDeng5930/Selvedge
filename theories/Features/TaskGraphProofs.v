@@ -200,12 +200,12 @@ Local Lemma string_append_empty : forall text, String.append text ""=text.
 Proof. intro text; induction text as [|character rest IH]; simpl; [reflexivity|now rewrite IH]. Qed.
 
 Theorem provider_empty_output_text_is_still_an_assistant_reply :
- Conversation.provider_assistant_message provider_reply_with_empty_output_text = true /\
+ Selvedge.Kernel.Domain.provider_assistant_message provider_reply_with_empty_output_text = true /\
  Conversation.provider_text provider_reply_with_empty_output_text = "".
 Proof. split; reflexivity. Qed.
 
 Theorem nonassistant_provider_context_is_not_a_graph_output : forall origin content,
- Conversation.provider_assistant_message content=false ->
+ Selvedge.Kernel.Domain.provider_assistant_message content=false ->
  Conversation.assistant_output (ModelContext origin content)=None.
 Proof. intros; cbn [Conversation.assistant_output]; now rewrite H. Qed.
 
@@ -246,8 +246,8 @@ Proof.
    [ModelContext (OutputOrigin source ticket part InteractiveOutput (Some FinalAnswer)) (observed_provider_reply text)]).
  { unfold Callbacks.item_messages; cbn [List.map].
    unfold Conversation.context_origin.
-   assert (Assistant : Conversation.provider_assistant_message (observed_provider_reply text)=true)
-     by (cbn [Conversation.provider_assistant_message Conversation.provider_value Conversation.provider_assistant]; reflexivity).
+   assert (Assistant : Selvedge.Kernel.Domain.provider_assistant_message (observed_provider_reply text)=true)
+     by (cbn [Selvedge.Kernel.Domain.provider_assistant_message Selvedge.Kernel.Domain.provider_value Selvedge.Kernel.Domain.provider_assistant]; reflexivity).
    rewrite Assistant. reflexivity.
  }
  rewrite Message.

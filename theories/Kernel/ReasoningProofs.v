@@ -456,17 +456,17 @@ Theorem public_evaluator_assistant_content_remains_text : forall origin text,
 Proof. reflexivity. Qed.
 
 Theorem model_context_preview_exposes_only_the_public_reasoning_summary : forall origin value,
- text_default "type" (Conversation.provider_value value) "" = "reasoning" ->
+ text_default "type" (Selvedge.Kernel.Domain.provider_value value) "" = "reasoning" ->
  ReasoningView.public_message (ModelContext origin value) =
  Some (ReasoningView.text_message "reasoning_summary"
-   (ReasoningView.public_parts_text (array_default "summary" (Conversation.provider_value value)))).
+   (ReasoningView.public_parts_text (array_default "summary" (Selvedge.Kernel.Domain.provider_value value)))).
 Proof.
  intros origin value Kind. cbn [ReasoningView.public_message].
  unfold ReasoningView.public_context. now rewrite Kind.
 Qed.
 
 Theorem model_context_compaction_has_no_public_preview : forall origin value,
- text_default "type" (Conversation.provider_value value) "" = "compaction" ->
+ text_default "type" (Selvedge.Kernel.Domain.provider_value value) "" = "compaction" ->
  ReasoningView.public_message (ModelContext origin value) = None.
 Proof.
  intros origin value Kind. cbn [ReasoningView.public_message].

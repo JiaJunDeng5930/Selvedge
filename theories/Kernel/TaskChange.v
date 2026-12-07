@@ -72,7 +72,7 @@ Definition PublishOperations := BuildEdit (fun current =>
 Definition edit_parts (change : edit) (parts : mutable * ChunkedSequence.t message) :=
  let '(current,appended) := transition change (fst parts) in
  (current, match appended with
-   | Some messages => ChunkedSequence.extend messages (snd parts) | None => snd parts end).
+   | Some messages => extend_messages messages (snd parts) | None => snd parts end).
 Definition apply_edit (change : edit) := Focus.modify task_focus (edit_parts change).
 Definition apply (changes : list edit) (current : task) :=
  fold_left (fun task change => apply_edit change task) changes current.

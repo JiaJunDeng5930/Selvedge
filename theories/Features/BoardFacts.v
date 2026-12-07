@@ -5,7 +5,6 @@ From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require IndexedRegistry ScopedRegistry.
 From Selvedge.Foundation Require DependencyIndex.
 From Selvedge.Kernel Require Import Numbers Domain State.
-From Selvedge.Kernel Require History.
 From Selvedge.Features Require Import Domain BoardParameters.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 Import ListNotations.
@@ -67,11 +66,7 @@ Definition runnable_profile_with (occupied : Selvedge.Features.Domain.owner -> w
  | Selvedge.Features.Domain.ProfileOwner profile=>
    if occupied (Selvedge.Features.Domain.ProfileOwner profile) value then None else Some profile
  | _=>None end else None.
-Definition observe_failure (failed:bool) (event:message) := match event with
- |FailureMessage message=>match History.read_user_interruption message with Some _=>false|None=>true end
- |UserMessage _|AssistantMessage _ _|ModelContext _ _=>false
- |_=>failed end.
-Definition latest_failure (task:task) := fold_left observe_failure (task_history task) false.
+Definition latest_failure (task:task) := history_execution_failed (task_history_observation task).
 Definition initial_link_stage := InProgress.
 Definition stage_after_execution (previous:board_stage) (busy:bool) (failed:unit->bool) :=
  if busy then InProgress else

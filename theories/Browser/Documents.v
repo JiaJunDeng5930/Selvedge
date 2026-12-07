@@ -20,7 +20,7 @@ Definition with_document_lifetimes values r :=
  Retention (retention_namespace r) (retention_next_epoch r) values (retention_discarded r).
 
 Definition history_document viewing message:option document:=
- if Conversation.json_message_assistant message then
+ if Selvedge.Kernel.Domain.json_message_assistant message then
   origin<-bind(field "origin" message)decode_origin;;body<-Conversation.json_message_text message;;
   if interactive_origin origin then Some(Document viewing origin body true)else None
  else None.

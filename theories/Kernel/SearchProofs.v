@@ -47,12 +47,12 @@ Proof.
 Qed.
 
 Theorem provider_speech_uses_the_conversation_decoder : forall origin value,
- Conversation.provider_assistant_message value = true ->
+ Selvedge.Kernel.Domain.provider_assistant_message value = true ->
  Search.readable (ModelContext origin value) = Some ("assistant",Conversation.provider_text value).
 Proof.
  intros; unfold Search.readable.
  assert (Role : Conversation.json_message_role (Codec.message_json 0 (ModelContext origin value)) = Some "assistant").
- { change ((if Conversation.provider_assistant_message value then Some "assistant" else None) = Some "assistant").
+ { change ((if Selvedge.Kernel.Domain.provider_assistant_message value then Some "assistant" else None) = Some "assistant").
    rewrite H; reflexivity. }
  assert (Text : as_string (Conversation.json_message_content (Codec.message_json 0 (ModelContext origin value))) =
   Some (Conversation.provider_text value)) by reflexivity.

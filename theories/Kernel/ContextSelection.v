@@ -62,7 +62,7 @@ Fixpoint latest (messages : list json) (scope : string) (position : N) (previous
 Definition parts_text (parts : list json) :=
  fold_right (fun part rest => String.append (Conversation.provider_part_text part) rest) "" parts.
 Definition readable_context (value : json) : list json :=
- let item := Conversation.provider_value value in
+ let item := Selvedge.Kernel.Domain.provider_value value in
  match string_field "type" item with
  | Some "message" => [JObject [("role", value_or_null "role" item); ("content", JString (parts_text (array_default "content" item)))]]
  | Some "reasoning" => [JObject [("role", JString "assistant"); ("content", JString (parts_text (array_default "summary" item)))]]
@@ -74,7 +74,7 @@ Definition scoped_message (scope : string) (message : json) :=
    let value := value_or_null "content" message in
    if String.eqb (text_default "type" value "") "provider_receipt" &&
       negb (String.eqb scope "") && String.eqb (text_default "scope" value "") scope then
-      [JObject [("role", JString "model_context"); ("content", Conversation.provider_value value)]]
+      [JObject [("role", JString "model_context"); ("content", Selvedge.Kernel.Domain.provider_value value)]]
    else readable_context value
  | _ => [message] end.
 Definition scoped_messages (messages : list json) (scope : string) := flat_map (scoped_message scope) messages.

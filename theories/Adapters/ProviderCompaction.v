@@ -80,7 +80,7 @@ Definition native_result (source : json) :=
 Definition summary_result (source : json) := success (JObject [
   ("summary_text", JString (String.concat "" (map (fun item =>
     String.concat "" (map (fun part => str part "text")
-      (items (get (Conversation.provider_value (get item "value")) "content"))))
+      (items (get (Selvedge.Kernel.Domain.provider_value (get item "value")) "content"))))
       (items (get source "items")))))]).
 Definition scope (source : json) := success (JString (TextJson.render_json (JArray [
   get (get source "profile") "provider"; get (get source "profile") "endpoint";

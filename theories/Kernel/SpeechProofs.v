@@ -2,6 +2,7 @@ From Selvedge.Kernel Require Import DomainHistoryProofs.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require Import TaskChangesProofs.
 From Stdlib Require Import String List Bool NArith.
+From Stdlib Require FSets.FMapFacts.
 From Selvedge.Foundation Require Import Json JsonProofs Utf8.
 From Selvedge.Programming Require Import ArgumentDeclarationProofs.
 Module D := ArgumentDeclaration.
@@ -11,6 +12,78 @@ From Selvedge.Kernel Require Import Domain Codec State CommandExecution Packet L
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
+
+Module SpeechReceiptFacts := FMapFacts.WFacts_fun SpeechReceiptAddress SpeechReceipts.
+Lemma equal_speech_addresses left right :
+ SpeechReceiptAddress.eq left right -> left = right.
+Proof.
+ destruct left as [[owner kind] [session item]], right as [[owner' kind'] [session' item']].
+ intros [[Owner Kind] [Session Item]].
+ change (owner = owner') in Owner.
+ change (kind = kind') in Kind.
+ change (session = session') in Session.
+ change (item = item') in Item.
+ now subst.
+Qed.
+
+Definition no_speech_receipt address := Forall (fun entry => speech_receipt_address entry <> Some address).
+Lemma unrelated_speech_entry address entry receipts :
+ speech_receipt_address entry <> Some address ->
+ SpeechReceipts.find address (remember_speech_receipt receipts entry) =
+ SpeechReceipts.find address receipts.
+Proof.
+ intro Unrelated. unfold remember_speech_receipt.
+ destruct (speech_receipt_address entry) as [key|] eqn:Key; [|reflexivity].
+ destruct (SpeechReceipts.find key receipts); [reflexivity|].
+ apply SpeechReceiptFacts.add_neq_o. intro Same.
+ apply Unrelated. f_equal. now apply equal_speech_addresses.
+Qed.
+Lemma speech_prefix_without_receipt address entries :
+ no_speech_receipt address entries ->
+ forall observed,
+ SpeechReceipts.find address (observed_speech_receipts (fold_left observe_history_entry entries observed)) =
+ SpeechReceipts.find address (observed_speech_receipts observed).
+Proof.
+ intro Absent. induction Absent; intros observed; cbn [fold_left]; [reflexivity|].
+ rewrite IHAbsent. now apply unrelated_speech_entry.
+Qed.
+Lemma retained_speech_receipt address receipt entries observed :
+ SpeechReceipts.find address (observed_speech_receipts observed) = Some receipt ->
+ SpeechReceipts.find address (observed_speech_receipts (fold_left observe_history_entry entries observed)) = Some receipt.
+Proof.
+ revert observed. induction entries as [|entry rest IH]; intros observed Found; cbn [fold_left]; [exact Found|].
+ apply IH. cbn [observe_history_entry observed_speech_receipts].
+ destruct (speech_receipt_address entry) as [key|] eqn:Key.
+ - destruct (SpeechReceiptAddress.eq_dec key address) as [Same|Other].
+   + apply equal_speech_addresses in Same. subst key.
+     unfold remember_speech_receipt. now rewrite Key, Found.
+   + rewrite unrelated_speech_entry; [exact Found|].
+     intro Matching. apply Other. rewrite Key in Matching. injection Matching as Equal. subst key.
+     apply SpeechReceiptAddress.eq_refl.
+ - rewrite unrelated_speech_entry; [exact Found|]. now rewrite Key.
+Qed.
+Lemma absent_durable_speech_receipt address task :
+ no_speech_receipt address (task_history task) ->
+ task_speech_receipt address task = None.
+Proof.
+ intro Absent. unfold task_speech_receipt,task_history_observation,history_observation_at,observe_messages,reuse_transition.
+ cbn. rewrite speech_prefix_without_receipt; [apply SpeechReceiptFacts.empty_o|exact Absent].
+Qed.
+Lemma first_durable_speech_receipt address receipt task prefix suffix :
+ task_history task = prefix ++ receipt :: suffix ->
+ no_speech_receipt address prefix ->
+ speech_receipt_address receipt = Some address ->
+ task_speech_receipt address task = Some receipt.
+Proof.
+ intros History Prefix Address.
+ unfold task_speech_receipt,task_history_observation,history_observation_at,observe_messages,reuse_transition. cbn.
+ change (ChunkedSequence.contents (task_messages task) = prefix ++ receipt :: suffix) in History.
+ rewrite History, fold_left_app. cbn [fold_left]. apply retained_speech_receipt.
+ cbn [observe_history_entry observed_speech_receipts].
+ unfold remember_speech_receipt. rewrite Address, speech_prefix_without_receipt,
+   SpeechReceiptFacts.empty_o; [|exact Prefix].
+ apply SpeechReceiptFacts.add_eq_o. apply SpeechReceiptAddress.eq_refl.
+Qed.
 
 (** A final transcript is durable conversation evidence, not a request to
     execute work. Its stable identity belongs to the accepting task.
@@ -22,10 +95,7 @@ Theorem a_new_transcript_changes_only_the_task_history :
  let session := proj1_sig session_value in let item := proj1_sig item_value in
  let text := proj1_sig text_value in
  find_task id value = Some task ->
- find (fun message => match message with
-   | SpeechTranscript owner actual_session actual_item _ _ _ =>
-     N.eqb owner id && String.eqb session actual_session && String.eqb item actual_item
-   | _ => false end) (task_history task) = None ->
+ no_speech_receipt (transcript_address id session item) (task_history task) ->
  task_archived task = false ->
  let result := CommandExecution.speech_transcript id session_value item_value speaker completion text_value value in
  decision_world result = put_task id
@@ -34,6 +104,7 @@ Theorem a_new_transcript_changes_only_the_task_history :
  bool_default "ok" (decision_reply result) false = true.
 Proof.
  intros id session_value item_value speaker completion text_value value task session item text Found Fresh Live.
+ apply absent_durable_speech_receipt in Fresh.
  unfold CommandExecution.speech_transcript; cbn zeta; fold session item text; rewrite Found, Fresh.
  unfold task_archived in Live.
  destruct (task_lifecycle task) eqn:Lifecycle; try discriminate;
@@ -46,16 +117,17 @@ Theorem a_matching_transcript_receipt_is_not_recorded_twice :
  let session := proj1_sig session_value in let item := proj1_sig item_value in
  let text := proj1_sig text_value in
  find_task id value = Some task ->
- find (fun message => match message with
-   | SpeechTranscript owner actual_session actual_item _ _ _ =>
-     N.eqb owner id && String.eqb session actual_session && String.eqb item actual_item
-   | _ => false end) (task_history task) =
-   Some (SpeechTranscript id session item speaker completion text) ->
+ (exists prefix suffix,
+   task_history task = prefix ++ SpeechTranscript id session item speaker completion text :: suffix /\
+   no_speech_receipt (transcript_address id session item) prefix) ->
  let result := CommandExecution.speech_transcript id session_value item_value speaker completion text_value value in
  decision_world result = value /\ decision_effects result = [] /\
  bool_default "ok" (decision_reply result) false = true.
 Proof.
- intros id session_value item_value speaker completion text_value value task session item text Found Receipt.
+ intros id session_value item_value speaker completion text_value value task session item text Found
+   (prefix & suffix & History & Earlier).
+ pose proof (first_durable_speech_receipt (transcript_address id session item)
+   (SpeechTranscript id session item speaker completion text) task prefix suffix History Earlier eq_refl) as Receipt.
  unfold CommandExecution.speech_transcript; cbn zeta; fold session item text; rewrite Found, Receipt,
    JsonProofs.equal_is_reflexive.
  repeat split; reflexivity.
@@ -75,15 +147,17 @@ Theorem a_matching_delegation_receipt_is_not_delivered_twice :
  let session := proj1_sig session_value in let identity := proj1_sig identity_value in
  let mode := proj1_sig mode_value in let text := proj1_sig text_value in
  find_task id value = Some task ->
- find (fun message => match message with
-   | SpeechDelegation owner actual_session actual_identity _ _ =>
-     N.eqb owner id && String.eqb session actual_session && String.eqb identity actual_identity
-   | _ => false end) (task_history task) = Some (SpeechDelegation id session identity mode text) ->
+ (exists prefix suffix,
+   task_history task = prefix ++ SpeechDelegation id session identity mode text :: suffix /\
+   no_speech_receipt (delegation_address id session identity) prefix) ->
  let result := CommandExecution.speech_delegation id session_value identity_value mode_value text_value value in
  decision_world result = value /\ decision_effects result = [] /\
  bool_default "replayed" (value_or_null "result" (decision_reply result)) false = true.
 Proof.
- intros id session_value identity_value mode_value text_value value task session identity mode text Found Receipt.
+ intros id session_value identity_value mode_value text_value value task session identity mode text Found
+   (prefix & suffix & History & Earlier).
+ pose proof (first_durable_speech_receipt (delegation_address id session identity)
+   (SpeechDelegation id session identity mode text) task prefix suffix History Earlier eq_refl) as Receipt.
  unfold CommandExecution.speech_delegation; cbn zeta; fold session identity text; rewrite Found, Receipt,
    JsonProofs.equal_is_reflexive.
  repeat split; reflexivity.
@@ -106,10 +180,7 @@ Theorem a_fresh_voice_delegation_records_ordinary_input_and_its_receipt :
  find_task id value = Some task ->
  WorkspaceBinding.input_available task value = true ->
  task_lifecycle task = Running Idle [] -> task_queued task = [] ->
- find (fun message => match message with
-   | SpeechDelegation owner actual_session actual_identity _ _ =>
-     N.eqb owner id && String.eqb session actual_session && String.eqb identity actual_identity
-   | _ => false end) (task_history task) = None ->
+ no_speech_receipt (delegation_address id session identity) (task_history task) ->
  exists updated,
  find_task id (decision_world (CommandExecution.speech_delegation id session_value identity_value mode_value text_value value)) = Some updated /\
  task_history updated = task_history task ++
@@ -118,6 +189,7 @@ Theorem a_fresh_voice_delegation_records_ordinary_input_and_its_receipt :
  decision_effects (CommandExecution.speech_delegation id session_value identity_value mode_value text_value value) = [].
 Proof.
  intros id session_value identity_value [mode Member] text_value value task session identity mode_text text Found Available IdleTask NoQueued Fresh.
+ apply absent_durable_speech_receipt in Fresh.
  cbn in mode_text; subst mode_text.
  assert (Text : Tasks.content_nonempty [TextPart text] = true).
  { change (Utf8.nonblank (proj1_sig text_value) || false = true).

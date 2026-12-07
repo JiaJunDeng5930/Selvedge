@@ -110,7 +110,7 @@ Definition speech {A} action context retained interactive task occurrence messag
  let returned:=returned_side_text (context_world context) task message in
  S.Node key (match returned with Some _=>"side-return/"|None=>"message/"end ++ show_natural occurrence) "Message"
   (match returned with Some _=>R.Activity|None=>
-   if Conversation.json_message_assistant message ||
+   if Selvedge.Kernel.Domain.json_message_assistant message ||
     String.eqb (value_or "" (Conversation.json_message_role message)) "assistant"
    then R.AssistantMessage else R.UserMessage end)
   (reading source (value_or (value_or "" (Conversation.json_message_text message))

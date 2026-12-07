@@ -76,38 +76,31 @@ Definition task_summary_with_cursor (include_cursor : bool) (id : N) (value : ta
  ("pendingMessages", number (N.of_nat (List.length (task_queued value))));
  ("statusLabel", JString (status_label value))] ++ task_label_fields id value features).
 Definition task_summary := task_summary_with_cursor true.
-Definition observe_history (facts : list ContextTypes.snapshot * bool) (event : message) :=
- let '(bindings,failed):=facts in
- (ContextUpdates.update_bindings bindings event, BoardFacts.observe_failure failed event).
 Definition tool_catalog_json tools := JArray (map tool_json tools).
 Definition history_json value id history := JArray (map (HistoryReferences.conversation_message value id) history).
 Definition task_snapshot_with_payload (include_history include_tools include_context include_history_facts : bool)
  (id : N) (value : task) (before : world) :=
  match task_summary_with_cursor include_history_facts id value (world_features before) with
  | JObject fields =>
- let history:=task_history value in
  let busy:=task_busy value in
- (* The context already visits the history. Observe the settled outcome in that
-    pass only when it can affect the projected stage. *)
- let '(context,failed):=if include_context then
-   (if busy || negb include_history_facts then (ContextUpdates.bindings history,false)
-    else fold_left observe_history history ([],false))
-   else ([],if include_history_facts && negb busy then BoardFacts.latest_failure value else false) in
+ let observed:=if include_history_facts then task_history_observation value else empty_history_observation in
+ let failed:=negb busy && history_execution_failed observed in
  JObject (fields ++
  (if include_tools then [("tools", tool_catalog_json (contract_tools (task_contract value)))] else []) ++
  [("lineage", JArray (map number (task_lineage value)));
  ("queued_messages", JArray (map content_json (task_queued value)));
  ("archive_restore", JString (Tasks.archive_restore_status_name (Tasks.archive_restore_status_of value before)));
  ("guidance",Guidance.json (settings_guidance (task_current_settings value)))] ++
- (if include_context then [("context", JArray (map Context.snapshot_json context))] else []) ++
- (if include_history_facts then [("has_assistant_reply", JBool (existsb Conversation.message_has_assistant_reply history));
+ (if include_context then [("context", JArray (map Context.snapshot_json
+   (ContextUpdates.bindings (task_history value))))] else []) ++
+ (if include_history_facts then [("has_assistant_reply", JBool (history_has_assistant_reply observed));
  ("execution_failed", JBool failed);
  ("card_link_stage", JString (Selvedge.Features.Domain.stage_name
    (BoardFacts.stage_after_execution BoardFacts.initial_link_stage busy (fun _=>failed))))] else []) ++
  [("model_pending", match task_activity value with AskingModel ticket callable mode =>
   JObject [("operation_id",number ticket);("ticket",number ticket);("mode",JString (output_mode_name mode));("callable",JArray (map JString callable))]
  | _ => JNull end)] ++
- if include_history then [("history", history_json before id history)] else [])
+ if include_history then [("history", history_json before id (task_history value))] else [])
  | value => value end.
 Definition task_snapshot := task_snapshot_with_payload true true true true.
 Definition project_reference_json reference :=

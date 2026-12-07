@@ -251,7 +251,7 @@ Definition model_output_has_origin (owner ticket : N) (mode : output_mode) (valu
      origin_producer origin = owner /\ origin_operation origin = ticket /\ origin_mode origin = mode
  | ModelContext origin content =>
      origin_producer origin = owner /\ origin_operation origin = ticket /\
-     origin_mode origin = if Conversation.provider_assistant_message content then mode else PlainOutput
+     origin_mode origin = if Selvedge.Kernel.Domain.provider_assistant_message content then mode else PlainOutput
  | _ => True
  end.
 
@@ -267,7 +267,7 @@ Proof.
    + exact I.
    + exact IH.
    + unfold model_output_has_origin, Conversation.context_origin.
-     destruct (Conversation.provider_assistant_message value); repeat split; reflexivity.
+     destruct (Selvedge.Kernel.Domain.provider_assistant_message value); repeat split; reflexivity.
    + exact IH.
 Qed.
 
@@ -280,7 +280,15 @@ Theorem supplied_fork_input_remains_after_its_receipt :
  Tasks.fork_child_history owner parent_id parent settings false ++
    [ForkReceipt owner invocation (N.succ (owner-start)%N); UserMessage contents].
 Proof.
- intros. unfold Tasks.fork_child_receipt, Tasks.fork_child.
- cbn [Tasks.optional_input with_activity with_lifecycle].
- simplify_history. unfold History.fork_receipt_history. rewrite rev_app_distr; cbn. now rewrite rev_involutive.
+ intros owner parent_id parent contents settings entry start invocation.
+ set (child := Tasks.fork_child owner parent_id parent (Some contents) settings false).
+ set (receipt := ForkReceipt owner invocation (N.succ (owner-start)%N)).
+ set (history := Tasks.fork_child_history owner parent_id parent settings false).
+ change (task_history (with_history (History.fork_receipt_history receipt (task_history child)) child) =
+   history ++ [receipt; UserMessage contents]).
+ rewrite task_history_with_history.
+ assert (Child : task_history child = history ++ [UserMessage contents]).
+ { unfold child, Tasks.fork_child. simplify_history. reflexivity. }
+ unfold History.fork_receipt_history. rewrite Child, rev_app_distr.
+ cbn [rev app]. now rewrite rev_involutive.
 Qed.

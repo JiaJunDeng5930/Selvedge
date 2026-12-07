@@ -26,7 +26,7 @@ function json(response, value, status = 200) {
 
 /** A real service whose only fake boundary is the explicitly controlled model HTTP peer. */
 export async function interactiveMarkdownFixture({
-  taskTitle = prompt => prompt.split('\n')[0], cloud = false, compaction, plugins = defaultConfig.plugins,
+  taskTitle = prompt => prompt.split('\n')[0], cloud = false, compaction, audioOptions, plugins = defaultConfig.plugins,
 } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'selvedge-interactive-browser-')));
   const requests = [];
@@ -73,7 +73,7 @@ export async function interactiveMarkdownFixture({
     } },
   });
   const open = async (home, port = config.port, profiles = config.profiles) => {
-    const opened = await startServer({ home, config: validateConfig({ ...config, port, profiles }), cwd: root });
+    const opened = await startServer({ home, config: validateConfig({ ...config, port, profiles }), cwd: root, audioOptions });
     const sockets = new Set();
     opened.server.on('connection', socket => {
       sockets.add(socket);
