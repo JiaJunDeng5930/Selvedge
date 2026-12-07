@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Kernel, isKernelInputRejection } from './kernel.mjs';
 import { integer } from './codec.mjs';
 import { durableDirectory } from './control-records.mjs';
-import { applyProgramUpdates, indexProgram } from './public/program-updates.mjs';
+import { applyProgramUpdates, indexProgram, programTask } from './public/program-updates.mjs';
 
 const retainedProgramUpdates = 16;
 
@@ -34,6 +34,14 @@ export const remoteReceiptsSchema = `
   ) STRICT;
 `;
 
+export const taskHistoryPrefixesSchema = `
+  CREATE TABLE task_history_prefixes (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    parent INTEGER NOT NULL REFERENCES tasks(id) CHECK (parent < task_id),
+    length INTEGER NOT NULL CHECK (length > 0)
+  ) STRICT;
+`;
+
 const schema = `
   CREATE TABLE state (
     id INTEGER PRIMARY KEY CHECK (id = 1), namespace TEXT NOT NULL,
@@ -56,6 +64,7 @@ const schema = `
     start INTEGER NOT NULL CHECK (start >= 0), data BLOB NOT NULL,
     PRIMARY KEY (task_id, start)
   ) STRICT, WITHOUT ROWID;
+  ${taskHistoryPrefixesSchema}
   CREATE TABLE task_titles (
     id INTEGER PRIMARY KEY REFERENCES tasks(id), data BLOB NOT NULL
   ) STRICT;
@@ -80,8 +89,11 @@ export function readState(database) {
   const contracts = [];
   const contractIds = new Map();
   const tasks = database.prepare(`
-    SELECT tasks.id, tasks.data, tasks.history_length, task_contracts.data AS contract
-    FROM tasks LEFT JOIN task_contracts USING (id) ORDER BY tasks.id
+    SELECT tasks.id, tasks.data, tasks.history_length, task_contracts.data AS contract,
+           prefix.parent, prefix.length AS inherited_length
+    FROM tasks LEFT JOIN task_contracts USING (id)
+    LEFT JOIN task_history_prefixes AS prefix ON prefix.task_id = tasks.id
+    ORDER BY tasks.id
   `).all().map((row, index) => {
     // DEFENSE: A missing row must not silently assign the next task a different identity.
     if (row.id !== index) throw new Error('Invalid Selvedge stored task identities');
@@ -95,8 +107,18 @@ export function readState(database) {
       contracts.push(frozen);
     }
     return { data: Buffer.from(row.data).toString('latin1'), contract,
-      length: integer(row.history_length, 'history length'), history: [] };
+      length: integer(row.history_length, 'history length'), history: [],
+      inherited: row.parent === null ? null : {
+        parent: integer(row.parent, 'history prefix owner'), length: integer(row.inherited_length, 'inherited length'),
+      } };
   });
+  for (const [id, { inherited, length }] of tasks.entries()) {
+    // DEFENSE: A manually edited journal can refer to a missing, later or shorter history.
+    if (inherited !== null && (inherited.parent >= id || inherited.length === 0 ||
+        inherited.length > length || inherited.length > tasks[inherited.parent].length)) {
+      throw new Error('Invalid Selvedge stored task history prefix');
+    }
+  }
   for (const row of database.prepare('SELECT task_id, start, data FROM task_history ORDER BY task_id, start').all()) {
     const task = tasks[row.task_id];
     // DEFENSE: External editing can remove the task owned by a history row.
@@ -128,6 +150,20 @@ export function readState(database) {
     ({ key: Buffer.from(key).toString('latin1'), data: Buffer.from(data).toString('latin1') }));
   return { namespace: record.namespace, schema: record.schema, sequence: integer(record.sequence, 'state sequence'),
     shared, tasks, titles, entities, contracts, receipts };
+}
+
+function expandInheritedHistories(program, update) {
+  if (!update.tasks.some(row => row.inherited)) return update;
+  const tasks = update.tasks.map(({ inherited, ...row }) => {
+    if (inherited === undefined) return row;
+    const previous = programTask(program.tasks, inherited.parent)?.history;
+    // DEFENSE: An unpublished parent history cannot supply a committed inherited prefix.
+    if (previous === undefined || previous.length < inherited.length)
+      throw new Error('Missing Selvedge parent history during submission');
+    const prefix = previous.length === inherited.length ? previous : previous.slice(0, inherited.length);
+    return { ...row, appended: prefix.concat(row.appended) };
+  });
+  return { ...update, tasks };
 }
 
 function closeJournalDatabase(database) {
@@ -279,9 +315,11 @@ export class Journal extends EventEmitter {
       }
       const sequence = this.sequence + 1;
       let program;
+      let programUpdate;
       let committing = false;
       try {
-        program = applyProgramUpdates(this.program, [response.programUpdate]);
+        programUpdate = expandInheritedHistories(this.program, response.programUpdate);
+        program = applyProgramUpdates(this.program, [programUpdate]);
         this.#database.exec('BEGIN IMMEDIATE');
         const { shared, tasks, titles, entities, receipts } = response.storage;
         const insertTask = this.#database.prepare('INSERT INTO tasks (id, created_at, data, history_length) VALUES (?, ?, ?, ?)');
@@ -293,10 +331,14 @@ export class Journal extends EventEmitter {
         const updateContract = this.#database.prepare('UPDATE task_contracts SET data = ? WHERE id = ?');
         const appendHistory = this.#database.prepare('INSERT INTO task_history VALUES (?, ?, ?)');
         for (const task of tasks) {
-          const { history, id } = task;
+          const { history, id, inherited } = task;
           const data = Buffer.from(task.data, 'latin1');
           if (task.born) {
-            insertTask.run(id, observedAt, data, history?.length ?? 0);
+            const length = history ? history.start + history.length : (inherited?.length ?? 0);
+            insertTask.run(id, observedAt, data, length);
+            if (inherited !== null) this.#database.prepare(
+              'INSERT INTO task_history_prefixes (task_id, parent, length) VALUES (?, ?, ?)')
+              .run(id, inherited.parent, inherited.length);
             insertContract.run(id, Buffer.from(task.contract, 'latin1'));
           } else {
             const cursor = history?.start ?? null;
@@ -347,9 +389,9 @@ export class Journal extends EventEmitter {
       this.#kernel.acknowledgeCommit();
       this.program = program;
       this.sequence = sequence;
-      this.#programUpdates.push(response.programUpdate);
+      this.#programUpdates.push(programUpdate);
       if (this.#programUpdates.length > retainedProgramUpdates) this.#programUpdates.shift();
-      const committed = { sequence, program: this.program, programUpdate: response.programUpdate, ...response.value };
+      const committed = { sequence, program: this.program, programUpdate, ...response.value };
       this.#publish('commit', committed, browserRequest);
       return committed;
     });

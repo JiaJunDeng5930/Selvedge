@@ -14,7 +14,7 @@ let initial_shared () = shared_writes None (initial ())
 let restore_state sequence shared tasks titles entities contracts receipts =
   let number row key = Js.float_of_number (Js.Unsafe.get row key) in
   let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
-  let decode_task contracts row =
+  let decode_task contracts inherited row =
     let history =
       Array.fold_left (fun history chunk ->
         let messages = Stored_state.decode_history_exn (bytes chunk) in
@@ -22,7 +22,7 @@ let restore_state sequence shared tasks titles entities contracts receipts =
         if number chunk "start" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
           || messages = [] then raise State_wire.Invalid_state;
         Model.selvedge_kernel_extend_history messages history)
-      Model.selvedge_kernel_empty_history (Js.to_array (Js.Unsafe.get row "history")) in
+      inherited (Js.to_array (Js.Unsafe.get row "history")) in
     (* DEFENSE: The task record retains its expected length even if its last chunk is missing. *)
     if number row "length" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
       then raise State_wire.Invalid_state;
@@ -30,7 +30,22 @@ let restore_state sequence shared tasks titles entities contracts receipts =
   try
     let contracts = Array.map (fun contract -> Stored_state.decode_task_contract_exn (Js.to_bytestring contract))
       (Js.to_array contracts) in
-    let tasks = Array.to_list (Array.map (decode_task contracts) (Js.to_array tasks)) in
+    let rows = Js.to_array tasks in
+    let restored = Array.make (Array.length rows) None in
+    let tasks = Array.to_list (Array.mapi (fun id row ->
+      let inherited = match Js.Opt.to_option (Js.Unsafe.get row "inherited") with
+        | None -> Model.selvedge_kernel_empty_history
+        | Some reference ->
+            let owner = int_of_float (number reference "parent") in
+            let count = Big_int_Z.big_int_of_int (int_of_float (number reference "length")) in
+            (* DEFENSE: A stored prefix must be owned by an earlier restored Task. *)
+            if owner < 0 || owner >= id then raise State_wire.Invalid_state;
+            match restored.(owner) with
+            | Some task -> Model.selvedge_kernel_history_prefix count (Stored_state.task_messages task)
+            | None -> raise State_wire.Invalid_state in
+      let task = decode_task contracts inherited row in
+      restored.(id) <- Some task;
+      task) rows) in
     let sequence = Big_int_Z.big_int_of_string (Js.to_string sequence) in
     let sections = Array.map Js.to_bytestring (Js.to_array shared) in
     let titles = Model.selvedge_kernel_title_registry_restore
@@ -67,17 +82,28 @@ type ('task, 'message) task_change = {
   id : int;
   previous : 'task option;
   task : 'task;
+  inherited : (Big_int_Z.big_int * Big_int_Z.big_int) option;
   history : (int * 'message list) option;
 }
 
-let changed_task id previous task =
+let changed_task before id previous task =
   let history = Stored_state.task_messages task in
+  let inherited = match previous, Model.selvedge_kernel_history_parent task with
+    | None, Some parent ->
+        (match Model.selvedge_kernel_task_for_history parent before with
+         | None -> None
+         | Some source ->
+             let count = Model.selvedge_kernel_inherited_history_length (Stored_state.task_messages source) history in
+             if Big_int_Z.eq_big_int count Big_int_Z.zero_big_int then None else Some (parent,count))
+    | _, _ -> None in
   let appended = match previous with
     | Some old when Stored_state.task_messages old == history -> None
     | _ ->
-        (* A committed task only extends its history. Born tasks record their initial prefix. *)
-        let start = match previous with None -> Big_int_Z.zero_big_int
-          | Some old -> Model.selvedge_kernel_history_length (Stored_state.task_messages old) in
+        (* The immutable prefix is already durable, including on the Task that originated it. *)
+        let start = match previous, inherited with
+          | Some old, _ -> Model.selvedge_kernel_history_length (Stored_state.task_messages old)
+          | None, Some (_, count) -> count
+          | None, None -> Big_int_Z.zero_big_int in
         let messages = Model.selvedge_kernel_task_history_since start task in
         match messages with
         | [] ->
@@ -86,14 +112,20 @@ let changed_task id previous task =
               then invalid_arg "The committed task history cannot shrink";
             None
         | _ -> Some (Big_int_Z.int_of_big_int start, messages) in
-  {id; previous; task; history = appended}
+  {id; previous; task; inherited; history = appended}
 
-let changed_tasks impact =
+let changed_tasks before impact =
   List.map (fun change ->
-    changed_task (Big_int_Z.int_of_big_int change.IndexedRegistry.difference_id)
+    changed_task before (Big_int_Z.int_of_big_int change.IndexedRegistry.difference_id)
       change.IndexedRegistry.difference_before change.IndexedRegistry.difference_after)
     impact.Publication.changed_task_rows
   |> List.sort (fun left right -> Stdlib.Int.compare left.id right.id)
+
+let inherited_row = function
+  | None -> Js.Unsafe.inject Js.null
+  | Some (parent,count) -> Js.Unsafe.inject (Js.Unsafe.obj [|
+      "parent", Js.Unsafe.inject (Js.number_of_float (Big_int_Z.float_of_big_int parent));
+      "length", Js.Unsafe.inject (Js.number_of_float (Big_int_Z.float_of_big_int count)) |])
 
 let task_writes changes =
   let number value = Js.Unsafe.inject (Js.number_of_float (float_of_int value)) in
@@ -107,6 +139,7 @@ let task_writes changes =
       | Some before when Stored_state.same_task_contract before change.task -> Js.Unsafe.inject Js.null
       | _ -> Js.Unsafe.inject (Js.bytestring (Stored_state.encode_task_contract change.task)) in
     Js.Unsafe.obj [| "id", number change.id; "history", history; "contract", contract;
+      "inherited", inherited_row change.inherited;
       "born", Js.Unsafe.inject (Js.bool (Option.is_none change.previous));
       "data", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_task_metadata change.task)) |]) changes
   |> Array.of_list |> Js.array
@@ -212,6 +245,7 @@ let observe_patch next impact changes =
       | Some (_, messages) -> Json.stringify
           (Model.selvedge_kernel_history_publication next (Big_int_Z.big_int_of_int change.id) messages) in
     Js.Unsafe.set result "appended" (Js.string appended);
+    Js.Unsafe.set result "inherited" (inherited_row change.inherited);
     result) changes in
   let references = List.map (fun change ->
     let id = Big_int_Z.int_of_big_int change.Publication.reference_id in
@@ -246,7 +280,7 @@ let packet input world =
     let records, update = match impact with
       | None -> Js.Unsafe.inject Js.null, Js.Unsafe.inject Js.null
       | Some impact ->
-        let changes = changed_tasks impact.Publication.task_changes in
+        let changes = changed_tasks world impact.Publication.task_changes in
         Js.Unsafe.inject (storage world next impact changes),
         Js.Unsafe.inject (observe_patch next impact changes) in
     Js.Unsafe.obj [|

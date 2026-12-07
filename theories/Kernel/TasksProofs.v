@@ -164,66 +164,42 @@ Proof.
 Qed.
 
 Lemma selected_context_history_extends_prefix : forall settings parent history,
- exists suffix, Tasks.selected_context_history settings parent history = history ++ suffix.
+ exists suffix, chronological_history (Tasks.selected_context_history settings parent history) =
+   chronological_history history ++ suffix.
 Proof.
  intros settings parent history.
  unfold Tasks.selected_context_history.
  destruct (Json.equal (settings_json settings) (settings_json (task_current_settings parent)) &&
-   Guidance.same (settings_guidance settings) (settings_guidance (task_current_settings parent))) eqn:Hsame.
- - exists []. rewrite app_nil_r. reflexivity.
- - remember (fold_right (fun snapshot rest =>
-     if Tasks.context_selected (settings_workspace settings) (snapshot_key snapshot) then rest
-     else ContextObservation (Remove (snapshot_key snapshot) (snapshot_revision snapshot)) :: rest)
-     [] (ContextUpdates.bindings history)) as removals.
-   destruct (Tasks.initial_project_guidance settings) as [snapshot |] eqn:Hguidance.
-   + destruct (ContextUpdates.find_snapshot (snapshot_key snapshot)
-       (ContextUpdates.bindings (history ++ removals)))
-       as [previous |] eqn:Hprevious.
-     * destruct (Json.equal (Context.snapshot_json previous) (Context.snapshot_json snapshot)).
-       -- exists (removals ++ [SettingsMessage settings (profile_key (task_current_profile parent))
-            (profile_reasoning (task_current_profile parent))]).
-          subst removals. simpl. rewrite <- app_assoc. reflexivity.
-       -- exists (removals ++ [ContextObservation (Introduce snapshot);
-            SettingsMessage settings (profile_key (task_current_profile parent))
-              (profile_reasoning (task_current_profile parent))]).
-          subst removals. simpl. repeat rewrite <- app_assoc. reflexivity.
-     * exists (removals ++ [ContextObservation (Introduce snapshot);
-         SettingsMessage settings (profile_key (task_current_profile parent))
-           (profile_reasoning (task_current_profile parent))]).
-       subst removals. simpl. repeat rewrite <- app_assoc. reflexivity.
-   + exists (removals ++ [SettingsMessage settings (profile_key (task_current_profile parent))
-       (profile_reasoning (task_current_profile parent))]).
-     subst removals. simpl. rewrite <- app_assoc. reflexivity.
+   Guidance.same (settings_guidance settings) (settings_guidance (task_current_settings parent))).
+ - exists []. now rewrite app_nil_r.
+ - eexists. apply chronological_history_extend.
 Qed.
 
 Lemma fork_child_history_keeps_snapshot_prefix : forall owner parent_id parent settings side,
  exists suffix,
-   Tasks.fork_child_history owner parent_id parent settings side =
-     (if side then History.snapshot_history parent_id parent else History.snapshot_operations parent_id parent) ++ suffix.
+   chronological_history (Tasks.fork_child_history owner parent_id parent settings side) =
+     chronological_history (if side then History.snapshot_history parent_id parent else
+       History.snapshot_operations parent_id parent) ++ suffix.
 Proof.
  intros owner parent_id parent settings side.
  unfold Tasks.fork_child_history.
  destruct (selected_context_history_extends_prefix settings parent
-   (if side then History.snapshot_history parent_id parent else History.snapshot_operations parent_id parent)) as [suffix Hprefix].
- rewrite Hprefix. destruct side; simpl.
- - exists (suffix ++ [SideConversationBirth owner parent_id
-     (N.succ (N.of_nat (List.length (History.snapshot_history parent_id parent ++ suffix))))]).
-   rewrite <- app_assoc. reflexivity.
- - exists suffix. reflexivity.
+   (if side then History.snapshot_history parent_id parent else History.snapshot_operations parent_id parent)) as [suffix Prefix].
+ destruct side.
+ - rewrite chronological_history_extend, Prefix. eexists. now rewrite <- app_assoc.
+ - now exists suffix.
 Qed.
 
 Theorem fork_child_inherits_parent_snapshot : forall owner parent_id parent contents settings side,
  exists suffix,
    task_history (Tasks.fork_child owner parent_id parent contents settings side) =
-     (if side then History.snapshot_history parent_id parent else History.snapshot_operations parent_id parent) ++ suffix.
+     chronological_history (if side then History.snapshot_history parent_id parent else
+       History.snapshot_operations parent_id parent) ++ suffix.
 Proof.
  intros owner parent_id parent contents settings side.
- destruct (fork_child_history_keeps_snapshot_prefix owner parent_id parent settings side)
-   as [suffix Hprefix].
- unfold Tasks.fork_child. simplify_history. rewrite Hprefix.
- destruct contents as [contents|]; cbn [Tasks.optional_input].
- - exists (suffix ++ [UserMessage contents]). rewrite <- app_assoc. reflexivity.
- - exists suffix. rewrite app_nil_r. reflexivity.
+ destruct (fork_child_history_keeps_snapshot_prefix owner parent_id parent settings side) as [suffix Prefix].
+ unfold Tasks.fork_child, Tasks.fork_task, task_history. cbn [task_messages].
+ rewrite chronological_history_extend, Prefix. eexists. now rewrite <- app_assoc.
 Qed.
 
 Theorem invoked_fork_rejects_unpermitted_settings : forall invocation remaining origin id count messages requested value parent selected selection,
@@ -275,20 +251,11 @@ Qed.
     child instruction; only an omitted list element is absent. *)
 Theorem supplied_fork_input_remains_after_its_receipt :
  forall owner parent_id parent contents settings entry start invocation,
- task_history (Tasks.fork_child_receipt entry start owner invocation
-   (Tasks.fork_child owner parent_id parent (Some contents) settings false)) =
- Tasks.fork_child_history owner parent_id parent settings false ++
+ let history := Tasks.fork_child_history owner parent_id parent settings false in
+ task_history (Tasks.fork_child_receipt entry start owner invocation parent_id parent settings history (Some contents)) =
+ chronological_history history ++
    [ForkReceipt owner invocation (N.succ (owner-start)%N); UserMessage contents].
 Proof.
- intros owner parent_id parent contents settings entry start invocation.
- set (child := Tasks.fork_child owner parent_id parent (Some contents) settings false).
- set (receipt := ForkReceipt owner invocation (N.succ (owner-start)%N)).
- set (history := Tasks.fork_child_history owner parent_id parent settings false).
- change (task_history (with_history (History.fork_receipt_history receipt (task_history child)) child) =
-   history ++ [receipt; UserMessage contents]).
- rewrite task_history_with_history.
- assert (Child : task_history child = history ++ [UserMessage contents]).
- { unfold child, Tasks.fork_child. simplify_history. reflexivity. }
- unfold History.fork_receipt_history. rewrite Child, rev_app_distr.
- cbn [rev app]. now rewrite rev_involutive.
+ intros owner parent_id parent contents settings entry start invocation history.
+ unfold task_history, Tasks.fork_child_receipt, Tasks.fork_task. apply chronological_history_extend.
 Qed.

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { access } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Kernel } from '../host/kernel.mjs';
-import { readState, remoteReceiptsSchema, stateEntitiesSchema, stateSchemaVersion, withJournalOwnership } from '../host/journal.mjs';
+import { readState, remoteReceiptsSchema, stateEntitiesSchema, stateSchemaVersion, taskHistoryPrefixesSchema, withJournalOwnership } from '../host/journal.mjs';
 import { persistenceSchema } from '../.build/kernel-model.mjs';
 import { workDefinitions, workflowDefinitions, workOwners, compaction, remote, graphs } from '../.build/state-conversion.mjs';
 
@@ -75,6 +75,7 @@ export async function convertJournal(filename) {
         insert.run(6, taskId, Buffer.from(data, 'latin1'));
       }
       database.exec(remoteReceiptsSchema);
+      database.exec(taskHistoryPrefixesSchema);
       const insertReceipt = database.prepare('INSERT INTO remote_receipts (key, data) VALUES (?, ?)');
       for (const { key, data } of remoteState.receipts.toReversed())
         insertReceipt.run(Buffer.from(key, 'latin1'), Buffer.from(data, 'latin1'));

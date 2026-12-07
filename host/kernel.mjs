@@ -47,8 +47,8 @@ export class Kernel {
             works: programUpdate.works.map(({ id, text }) => ({ id, value: parseJson(text) })),
             workflowDefinitions: programUpdate.workflowDefinitions.map(({ id, text }) => ({ id, value: parseJson(text) })),
             compactionTasks: programUpdate.compactionTasks.map(({ id, text }) => ({ id, value: parseJson(text) })),
-            tasks: programUpdate.tasks.map(({ id, text, appended }) => ({
-              id, value: parseJson(text), appended: parseJson(appended),
+            tasks: programUpdate.tasks.map(({ id, text, appended, inherited }) => ({
+              id, value: parseJson(text), appended: parseJson(appended), ...(inherited && { inherited }),
             })),
             references: programUpdate.references.map(({ id, text }) => ({ id, value: parseJson(text) })),
           };

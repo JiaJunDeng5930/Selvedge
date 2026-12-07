@@ -13,6 +13,7 @@ export const targets = {
     'task_fork_affected',
     'title_registry_restore',
     'task_publication', 'task_history_since', 'empty_history', 'extend_history', 'history_length',
+    'history_parent', 'inherited_history_length', 'history_prefix', 'task_for_history',
     'history_publication', 'history_references_valid', 'task_publication_references',
     'workflow_instance_at', 'work_publication_at', 'workflow_definition_at',
     'card_publication_at', 'project_publication_at', 'compaction_publication_at',

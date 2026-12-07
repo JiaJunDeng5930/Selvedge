@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { browserFixture } from './fixtures/browser.mjs';
 import { interactiveMarkdownFixture } from './fixtures/interactive-markdown.mjs';
 import { taskIdle } from './support.mjs';
@@ -408,6 +409,79 @@ test('a multi-item model stream settles finalized output within the reading budg
   const large = await completeStream(4096);
   assert.ok(large < 4 * small + 2000,
     `Finalized output took ${small.toFixed(0)} ms for 128 items and ${large.toFixed(0)} ms for 4,096`);
+});
+
+test('a Fork of a long conversation reaches the model and keeps its inherited history across restart', { timeout: 60000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers: {
+        authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json',
+      }, body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  async function provider(index) {
+    const deadline = performance.now() + 10000;
+    while (!fixture.requests[index] && performance.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[index], 'The model receives the scheduled request');
+    return fixture.requests[index];
+  }
+  function journalBytes() {
+    const database = new DatabaseSync(path.join(fixture.running.service.home, 'journal.sqlite'), { readOnly: true });
+    try {
+      return database.prepare('PRAGMA page_count').get().page_count * database.prepare('PRAGMA page_size').get().page_size;
+    } finally { database.close(); }
+  }
+  const { task_id: parent } = await command({
+    op: 'create', profile: 'interactive', message: 'Record the original review.',
+  });
+  await provider(0);
+  const records = 8192;
+  fixture.finish(0, { output: Array.from({ length: records }, (_, index) => ({
+    id: `msg_original_${index}`, type: 'message', role: 'assistant',
+    content: [{ type: 'output_text', text: `Original review passage ${index + 1}.` }],
+  })) });
+  const original = await taskIdle(fixture.running.service, parent);
+  assert.ok(original.cursor >= records);
+  const after = original.cursor - 1;
+  const tail = await command({ op: 'read', task_id: parent, after, limit: 1 });
+  assert.equal(tail.messages[0].content.item.id, `msg_original_${records - 1}`);
+
+  const before = journalBytes();
+  const started = performance.now();
+  const childInput = 'Explore only the second recommendation.';
+  const { children: [child] } = await command({
+    op: 'fork', task_id: parent, child_count: 1, messages: [childInput],
+  });
+  const childReply = 'The child followed the inherited recommendation.';
+  const parentReply = 'The original review continued independently.';
+  const inputs = [];
+  for (const index of [1, 2]) {
+    const request = await provider(index);
+    const serialized = JSON.stringify(request.input.input);
+    assert.ok(serialized.includes(`Original review passage ${records}.`));
+    const isChild = request.input.input.some(item => item.role === 'user' && JSON.stringify(item.content).includes(childInput));
+    inputs.push(isChild);
+    fixture.finish(index, { text: isChild ? childReply : parentReply });
+  }
+  assert.deepEqual(inputs.toSorted(), [false, true]);
+  const completed = await taskIdle(fixture.running.service, child);
+  await taskIdle(fixture.running.service, parent);
+  assert.ok(performance.now() - started < 1600, 'A Fork of the retained review completes within the model handoff budget');
+  const growth = journalBytes() - before;
+  assert.ok(growth < 128 * 1024, `Forking the retained review grew the journal by ${growth} bytes`);
+  await fixture.restart();
+
+  const inherited = await command({ op: 'read', task_id: child, after, limit: 1 });
+  assert.equal(inherited.messages[0].content.item.id, `msg_original_${records - 1}`);
+  const latest = await command({ op: 'read', task_id: child, after: completed.cursor - 1, limit: 1 });
+  assert.equal(latest.messages[0].content.item.content[0].text, childReply);
+  assert.deepEqual(fixture.failures, []);
 });
 
 test('Work listing and unrelated replies stay responsive after many Task Graphs are deleted', { timeout: 120000 }, async t => {

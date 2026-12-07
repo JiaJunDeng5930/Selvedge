@@ -58,6 +58,13 @@ Definition task_history_since := task_history_after.
 Definition empty_history := @ChunkedSequence.empty message.
 Definition extend_history := extend_messages.
 Definition history_length := @ChunkedSequence.length message.
+Definition history_parent value := hd_error (task_lineage value).
+Definition task_for_history := find_task.
+Definition inherited_history_length :=
+ @ChunkedSequence.shared_prefix message (@shared_value (list message)) (@shared_value message).
+Definition history_prefix (count : nat) (value : ChunkedSequence.t message) :=
+ if Nat.eqb count (ChunkedSequence.length value) then value
+ else extend_messages (ChunkedSequence.range 0 count value) empty_history.
 Definition history_publication := Publication.history_json.
 Definition history_references_valid := HistoryReferences.valid.
 Definition task_publication_references := Publication.task_publication_references.

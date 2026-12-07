@@ -1,5 +1,6 @@
 From Stdlib Require Import List PeanoNat NArith.
 From Selvedge.Foundation Require IndexedRegistry IndexedRegistryProofs OptionList.
+From Selvedge.Foundation Require Registry RegistryProofs.
 Import ListNotations.
 Open Scope nat_scope.
 
@@ -64,6 +65,36 @@ Definition extend {A} (entries : list A) (sequence : t A) :=
  fold_left (fun current entry => append entry current) entries sequence.
 Definition from_list {A} (entries : list A) := extend entries empty.
 
+Local Lemma replaced_block_is_full {A} (full : list A -> Prop) position block rows :
+ Forall full rows -> full block -> Forall full (Registry.replace position block rows).
+Proof.
+ intros Full Replacement. revert position.
+ induction Full; intro position; cbn [Registry.replace]; [constructor|].
+ destruct (N.eqb position 0); constructor; auto.
+Qed.
+
+Definition replace_last {A} (entry : A) (sequence : t A) : t A.
+Proof.
+ destruct (pending sequence) as [|previous rest] eqn:Pending.
+ - set (last_block := N.pred (IndexedRegistry.next (blocks sequence))).
+   destruct (IndexedRegistry.lookup last_block (blocks sequence)) as [block|] eqn:Found;
+     [|exact sequence].
+   destruct (rev block) as [|last prefix] eqn:Reversed; [exact sequence|].
+   refine (@Sequence A (IndexedRegistry.put last_block (rev (entry :: prefix)) (blocks sequence))
+     (pending sequence) (pending_length sequence) (pending_length_matches sequence)
+     (pending_short sequence) _).
+   rewrite IndexedRegistryProofs.contents_put. apply replaced_block_is_full; [apply blocks_full|].
+   rewrite length_rev. cbn [List.length].
+   assert (Size : List.length block = block_size).
+   { pose proof (blocks_full sequence) as Full. rewrite Forall_forall in Full.
+     apply Full. rewrite <- IndexedRegistryProofs.contents_lookup in Found.
+     eapply RegistryProofs.registry_lookup_is_member; exact Found. }
+   rewrite <- (length_rev block), Reversed in Size. exact Size.
+ - refine (@Sequence A (blocks sequence) (entry :: rest) (pending_length sequence)
+     _ (pending_short sequence) (blocks_full sequence)).
+   rewrite <- pending_length_matches, Pending. reflexivity.
+Defined.
+
 Definition range {A} (start count : nat) (sequence : t A) :=
  if start <? length sequence then
  let first := start / block_size in
@@ -76,6 +107,29 @@ Definition range {A} (start count : nat) (sequence : t A) :=
  else [].
 Definition item_at {A} (index : nat) (sequence : t A) := hd_error (range index 1 sequence).
 Definition after {A} (start : nat) (sequence : t A) := range start (length sequence - start) sequence.
+
+Fixpoint shared_blocks {A} (same : list A -> list A -> bool) fuel start count
+ (left right : IndexedRegistry.t (list A)) :=
+ match fuel with
+ | O => count
+ | S rest =>
+   match IndexedRegistry.lookup start left, IndexedRegistry.lookup start right with
+   | Some first, Some second =>
+     if same first second then shared_blocks same rest (N.succ start) (S count) left right else count
+   | _, _ => count
+   end
+ end.
+
+Fixpoint shared_records {A} (same : A -> A -> bool) (left right : list A) :=
+ match left, right with
+ | first :: rest, second :: tail => if same first second then S (shared_records same rest tail) else 0
+ | _, _ => 0
+ end.
+
+Definition shared_prefix {A} same_blocks same_records (left right : t A) :=
+ let full := N.to_nat (N.min (IndexedRegistry.next (blocks left)) (IndexedRegistry.next (blocks right))) in
+ let offset := shared_blocks same_blocks full 0%N 0 (blocks left) (blocks right) * block_size in
+ offset + shared_records same_records (range offset block_size left) (range offset block_size right).
 
 Fixpoint find_blocks {A B} (observe : A -> option B) count start (sequence : t A) :=
  match count with

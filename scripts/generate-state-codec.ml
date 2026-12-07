@@ -307,7 +307,7 @@ let () =
          "receipt payload", Tuple (List.map snd receipt_payload)]
       @ List.map (fun (name, shape) -> "section " ^ name, shape) sections
       @ List.map (fun (name, shape) -> "entity " ^ name, shape) entities in
-    Printf.fprintf output "selvedge-state-wire-6\n";
+    Printf.fprintf output "selvedge-state-wire-6\nordered task history prefixes\n";
     List.iter (Printf.fprintf output "%s\n") (persisted_manifest roots nodes));
   write_file (Filename.concat directory "stored_state.ml") (fun output ->
     Printf.fprintf output "(* Generated from the extracted kernel world. *)\nmodule Wire = State_wire\n";

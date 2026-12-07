@@ -3,6 +3,10 @@ From Selvedge.Foundation Require ChunkedSequenceProofs.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Domain.
 
+Lemma chronological_history_extend entries history :
+ chronological_history (extend_messages entries history) = (chronological_history history ++ entries)%list.
+Proof. apply ChunkedSequenceProofs.contents_extend. Qed.
+
 Lemma task_history_with_history history value :
  task_history (with_history history value) = history.
 Proof.
