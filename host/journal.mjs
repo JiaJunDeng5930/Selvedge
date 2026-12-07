@@ -28,6 +28,12 @@ export const stateEntitiesSchema = `
   ) STRICT, WITHOUT ROWID;
 `;
 
+export const remoteReceiptsSchema = `
+  CREATE TABLE remote_receipts (
+    id INTEGER PRIMARY KEY, key BLOB NOT NULL UNIQUE, data BLOB NOT NULL
+  ) STRICT;
+`;
+
 const schema = `
   CREATE TABLE state (
     id INTEGER PRIMARY KEY CHECK (id = 1), namespace TEXT NOT NULL,
@@ -37,6 +43,7 @@ const schema = `
     id INTEGER PRIMARY KEY CHECK (id >= 0), data BLOB NOT NULL
   ) STRICT;
   ${stateEntitiesSchema}
+  ${remoteReceiptsSchema}
   CREATE TABLE tasks (
     id INTEGER PRIMARY KEY CHECK (id >= 0), created_at INTEGER NOT NULL, data BLOB NOT NULL,
     history_length INTEGER NOT NULL CHECK (history_length >= 0)
@@ -117,8 +124,10 @@ export function readState(database) {
     const bytes = Buffer.from(data).toString('latin1');
     records.push(keyedByTask ? { id, data: bytes } : bytes);
   }
+  const receipts = database.prepare('SELECT key, data FROM remote_receipts ORDER BY id DESC').all().map(({ key, data }) =>
+    ({ key: Buffer.from(key).toString('latin1'), data: Buffer.from(data).toString('latin1') }));
   return { namespace: record.namespace, schema: record.schema, sequence: integer(record.sequence, 'state sequence'),
-    shared, tasks, titles, entities, contracts };
+    shared, tasks, titles, entities, contracts, receipts };
 }
 
 function closeJournalDatabase(database) {
@@ -274,7 +283,7 @@ export class Journal extends EventEmitter {
       try {
         program = applyProgramUpdates(this.program, [response.programUpdate]);
         this.#database.exec('BEGIN IMMEDIATE');
-        const { shared, tasks, titles, entities } = response.storage;
+        const { shared, tasks, titles, entities, receipts } = response.storage;
         const insertTask = this.#database.prepare('INSERT INTO tasks (id, created_at, data, history_length) VALUES (?, ?, ?, ?)');
         const updateTask = this.#database.prepare(`
           UPDATE tasks SET data = ?, history_length = history_length + ?
@@ -316,6 +325,15 @@ export class Journal extends EventEmitter {
             ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data
           `);
           for (const { kind, id, data } of entities) writeEntity.run(kind, id, Buffer.from(data, 'latin1'));
+        }
+        if (receipts?.append) {
+          const { key, data } = receipts.append;
+          this.#database.prepare('INSERT INTO remote_receipts (key, data) VALUES (?, ?)')
+            .run(Buffer.from(key, 'latin1'), Buffer.from(data, 'latin1'));
+        }
+        if (receipts?.remove) {
+          const removeReceipt = this.#database.prepare('DELETE FROM remote_receipts WHERE key = ?');
+          for (const key of receipts.remove) removeReceipt.run(Buffer.from(key, 'latin1'));
         }
         writeStateSections(this.#database, shared);
         this.#database.prepare('UPDATE state SET sequence = ? WHERE id = 1').run(sequence);

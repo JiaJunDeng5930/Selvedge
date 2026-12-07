@@ -2,12 +2,13 @@ import path from 'node:path';
 import { access } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Kernel } from '../host/kernel.mjs';
-import { readState, stateEntitiesSchema, stateSchemaVersion, withJournalOwnership } from '../host/journal.mjs';
+import { readState, remoteReceiptsSchema, stateEntitiesSchema, stateSchemaVersion, withJournalOwnership } from '../host/journal.mjs';
 import { persistenceSchema } from '../.build/kernel-model.mjs';
-import { workDefinitions, workflowDefinitions, workOwners, compaction } from '../.build/state-conversion.mjs';
+import { workDefinitions, workflowDefinitions, workOwners, compaction, remote } from '../.build/state-conversion.mjs';
 
 const sourceSchema = '0fbe071cc9113fd119d2577078ec215e9acd5d1a12cc314a08f474d079d58a9a';
 const compactionSection = 2;
+const remoteSection = 4;
 const ownerSection = 7;
 const workflowSection = 11;
 const workSection = 12;
@@ -30,10 +31,11 @@ function recordsFromSections(sections) {
   const workflows = workflowDefinitions(sections[workflowSection]);
   const owners = workOwners(sections[ownerSection]);
   const maintenance = compaction(sections[compactionSection]);
+  const remoteState = remote(sections[remoteSection]);
   // DEFENSE: A claimed source format can still contain an invalid stored row.
-  if (works === null || workflows === null || owners === null || maintenance === null)
-    throw new Error('Invalid v6 Work, Workflow or compaction records');
-  return { works, workflows, owners, maintenance };
+  if (works === null || workflows === null || owners === null || maintenance === null || remoteState === null)
+    throw new Error('Invalid v6 Work, Workflow, compaction or Remote records');
+  return { works, workflows, owners, maintenance, remoteState };
 }
 
 export async function convertJournal(filename) {
@@ -43,7 +45,7 @@ export async function convertJournal(filename) {
     try {
       database.exec('PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
       const sections = sourceSections(database);
-      const { works, workflows, owners, maintenance } = recordsFromSections(sections);
+      const { works, workflows, owners, maintenance, remoteState } = recordsFromSections(sections);
       database.exec('ALTER TABLE state_entities RENAME TO state_entities_v6');
       database.exec(stateEntitiesSchema);
       database.exec('INSERT INTO state_entities SELECT kind, id, data FROM state_entities_v6');
@@ -68,11 +70,15 @@ export async function convertJournal(filename) {
           throw new Error('Invalid v6 compaction owner');
         insert.run(6, taskId, Buffer.from(data, 'latin1'));
       }
+      database.exec(remoteReceiptsSchema);
+      const insertReceipt = database.prepare('INSERT INTO remote_receipts (key, data) VALUES (?, ?)');
+      for (const { key, data } of remoteState.receipts.toReversed())
+        insertReceipt.run(Buffer.from(key, 'latin1'), Buffer.from(data, 'latin1'));
       database.exec('DROP TABLE state_entities_v6; DELETE FROM state_sections');
       const restoreSection = database.prepare('INSERT INTO state_sections VALUES (?, ?)');
-      sections.filter((_, index) => index !== compactionSection && index !== ownerSection &&
+      sections.filter((_, index) => index !== compactionSection && index !== remoteSection && index !== ownerSection &&
           index !== workflowSection && index !== workSection)
-        .concat(maintenance.controls)
+        .concat(remoteState.controls, maintenance.controls)
         .forEach((data, id) => restoreSection.run(id, Buffer.from(data, 'latin1')));
       database.prepare('UPDATE state SET schema = ? WHERE id = 1').run(persistenceSchema);
       database.exec(`PRAGMA user_version = ${stateSchemaVersion}`);

@@ -47,11 +47,25 @@ let compaction bytes =
         Js.bytestring (Stored_state.encode_compaction_policy policy); integer timer |]) |])
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
 
+let remote bytes =
+  try
+    let state = Stored_state.decode_exn Stored_state.read_remote (Js.to_bytestring bytes) in
+    let controls = List.map Js.bytestring (Stored_state.encode_remote_controls state) in
+    let receipts = List.map (fun receipt -> Js.Unsafe.obj [|
+      "key", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_receipt_key receipt));
+      "data", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_receipt_payload receipt)) |])
+      (Stored_state.remote_receipts state) in
+    Js.Unsafe.inject (Js.Unsafe.obj [|
+      "controls", Js.Unsafe.inject (Js.array (Array.of_list controls));
+      "receipts", Js.Unsafe.inject (Js.array (Array.of_list receipts)) |])
+  with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
+
 let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeStateConversion" (Js.Unsafe.obj [|
   "workDefinitions", Js.Unsafe.inject (Js.wrap_callback
     (dense_section Stored_state.read_work Stored_state.encode_work));
   "workflowDefinitions", Js.Unsafe.inject (Js.wrap_callback
     (dense_section Stored_state.read_workflow_definition Stored_state.encode_workflow_definition));
   "workOwners", Js.Unsafe.inject (Js.wrap_callback work_owners);
-  "compaction", Js.Unsafe.inject (Js.wrap_callback compaction)
+  "compaction", Js.Unsafe.inject (Js.wrap_callback compaction);
+  "remote", Js.Unsafe.inject (Js.wrap_callback remote)
 |])

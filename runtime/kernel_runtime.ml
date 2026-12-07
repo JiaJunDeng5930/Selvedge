@@ -11,7 +11,7 @@ let shared_writes before next =
   |> Array.of_list |> Js.array
 let initial_shared () = shared_writes None (initial ())
 
-let restore_state sequence shared tasks titles entities contracts =
+let restore_state sequence shared tasks titles entities contracts receipts =
   let number row key = Js.float_of_number (Js.Unsafe.get row key) in
   let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
   let decode_task contracts row =
@@ -54,8 +54,11 @@ let restore_state sequence shared tasks titles entities contracts =
       (sparse_rows 5 Stored_state.decode_work_owner_exn) in
     let compaction_entries = Model.selvedge_kernel_compaction_registry_restore
       (sparse_rows 6 Stored_state.decode_compaction_entry_exn) in
+    let remote_receipts = Array.to_list (Array.map (fun row ->
+      Stored_state.decode_receipt_exn (Js.to_bytestring (Js.Unsafe.get row "key")) (bytes row))
+      (Js.to_array receipts)) in
     let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows
-      ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries in
+      ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries ~remote_receipts in
     if Model.selvedge_kernel_history_references_valid restored then Js.Unsafe.inject restored
     else Js.Unsafe.inject Js.null
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
@@ -135,11 +138,39 @@ let row id text =
 let publish_ids ids project value =
   List.map (fun id -> row (Big_int_Z.int_of_big_int id) (Json.stringify (project id value))) ids
 
+let receipt_writes before next =
+  let previous = Stored_state.world_receipts before in
+  let current = Stored_state.world_receipts next in
+  let key receipt = Js.bytestring (Stored_state.encode_receipt_key receipt) in
+  if previous == current then Js.Unsafe.inject Js.null
+  else match current with
+    | receipt :: tail when tail == previous ->
+        Js.Unsafe.inject (Js.Unsafe.obj [|
+          "append", Js.Unsafe.inject (Js.Unsafe.obj [|
+            "key", Js.Unsafe.inject (key receipt);
+            "data", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_receipt_payload receipt)) |])
+        |])
+    | _ ->
+        (* Removing receipts preserves the identity and order of retained records. *)
+        let rec removed keys previous current =
+          if previous == current then keys else
+          match previous, current with
+          | item :: rest, retained :: tail when item == retained -> removed keys rest tail
+          | item :: rest, _ -> removed (key item :: keys) rest current
+          | [], [] -> keys
+          (* DEFENSE: A non-append change must not publish unknown receipt rows. *)
+          | [], _ :: _ -> invalid_arg "Persisting a remote receipt requires an append" in
+        match removed [] previous current with
+        | [] -> Js.Unsafe.inject Js.null
+        | keys -> Js.Unsafe.inject (Js.Unsafe.obj [|
+            "remove", Js.Unsafe.inject (Js.array (Array.of_list keys)) |])
+
 let storage before next impact changes =
   Js.Unsafe.obj [| "shared", Js.Unsafe.inject (shared_writes (Some before) next);
     "tasks", Js.Unsafe.inject (task_writes changes);
     "entities", Js.Unsafe.inject (entity_writes impact);
-    "titles", Js.Unsafe.inject (title_writes impact.Publication.task_changes) |]
+    "titles", Js.Unsafe.inject (title_writes impact.Publication.task_changes);
+    "receipts", receipt_writes before next |]
 let decode_input source number_text =
   Json.of_js_exn source ~number_text:(fun value ->
     Js.Unsafe.fun_call number_text [| value |])

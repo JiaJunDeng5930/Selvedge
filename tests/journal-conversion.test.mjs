@@ -18,7 +18,7 @@ async function sourceJournal(t) {
   return { directory, filename };
 }
 
-test('converting a stopped journal retains Work, Workflow and compaction records', async t => {
+test('converting a stopped journal retains Work, Workflow, compaction and remote records', async t => {
   const { directory, filename } = await sourceJournal(t);
   const source = new DatabaseSync(filename, { readOnly: true });
   const metadata = source.prepare('SELECT namespace, sequence FROM state').get();
@@ -66,6 +66,20 @@ test('converting a stopped journal retains Work, Workflow and compaction records
   const maintenance = program.compaction.tasks.find(row => row.task_id === 4);
   assert.equal(maintenance?.useful_revision, 5);
   assert.equal(maintenance.maintained_revision, 0);
+  const remote = await command({ op: 'remote_status' });
+  assert.equal(remote.enabled, true);
+  assert.equal(remote.receipt_count, 2);
+  const [{ controller_id, grant_epoch }] = remote.grants;
+  for (const [request_id, card_id] of [['migration 确认\0', 700], ['second fixture edit', 701]]) {
+    const intent = { op: 'update_card', card_id, revision: 0, description: 'Retain the refusal.' };
+    const replayed = await running.service.remoteCommand(controller_id, grant_epoch, { request_id, command: intent });
+    assert.equal(replayed.reply.error?.code, 'card_not_found');
+    const conflict = await running.service.remoteCommand(controller_id, grant_epoch, {
+      request_id, command: { ...intent, description: 'Different intent.' },
+    });
+    assert.equal(conflict.reply.error?.code, 'remote_request_conflict');
+  }
+  assert.equal((await command({ op: 'remote_status' })).receipt_count, 2);
   await command({ op: 'set_workflow_archived', workflow_id: 1, archived: false });
   const history = await fetch(`${running.address}/api/browser/state?history=3`, { headers });
   assert.equal(history.status, 200);

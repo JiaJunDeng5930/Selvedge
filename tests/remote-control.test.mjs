@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { defaultConfig, validateConfig } from '../host/config.mjs';
 import { Service } from '../host/service.mjs';
+import { RemoteConnector } from '../host/remote-connector.mjs';
 import { provisionRemote } from '../host/remote-control.mjs';
 import { home, taskIdle } from './support.mjs';
 
@@ -139,4 +140,122 @@ test('private identity publication and lost remote command receipts survive rest
   assert.equal(retained.dev, existing.dev);
   assert.equal(retained.ino, existing.ino);
   assert.equal(registrations.length, registered, 'An unusable existing identity must not cause another registration');
+});
+
+test('committing remote commands stays responsive near receipt capacity', { timeout: 120000 }, async t => {
+  const directory = await home(t);
+  const options = { home: directory, cwd: directory, config: validateConfig({
+    ...defaultConfig, chatgpt: false, profiles: { demo: { provider: 'echo', model: 'echo' } },
+  }) };
+  const hostId = randomUUID();
+  let service, connector, socket, receive;
+  const relay = Bun.serve({ hostname: '127.0.0.1', port: 0,
+    fetch(request, server) {
+      if (new URL(request.url).pathname === `/v1/hosts/${hostId}/host` && server.upgrade(request)) return;
+      return new Response(null, { status: 426 });
+    },
+    websocket: {
+      open(peer) { socket = peer; peer.send(JSON.stringify({ type: 'ready', version: 1 })); },
+      message(peer, data) {
+        const frame = JSON.parse(data);
+        if (frame.type === 'ping') peer.send(JSON.stringify({ type: 'pong' }));
+        if (frame.type === 'response') receive?.(frame.response);
+      },
+    },
+  });
+  t.after(async () => { connector?.close(); await service?.close(); await relay.stop(true); });
+  async function local(command) {
+    const { reply } = await service.command(command);
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  async function openConnections() {
+    connector = new RemoteConnector({ relayUrl: relay.url.origin, hostId,
+      hostToken: randomBytes(32).toString('base64url'), service, allowLoopback: true,
+      getGrants: async () => (await local({ op: 'remote_status' })).grants });
+    connector.start();
+    await until(() => socket && connector.status().connected);
+    const { grants } = await local({ op: 'remote_status' });
+    for (const { controller_id, grant_epoch } of grants)
+      socket.send(JSON.stringify({ type: 'controller_open', connection_id: controller_id, controller_id, grant_epoch }));
+    await until(() => connector.status().controller_count === grants.length);
+  }
+  async function reopen() {
+    connector.close();
+    socket = undefined;
+    await service.close();
+    service = await Service.open(options);
+    await openConnections();
+  }
+  async function request(grant, command, request_id = randomUUID()) {
+    const { controller_id, grant_epoch } = grant;
+    const id = randomUUID();
+    const response = new Promise(resolve => { receive = resolve; });
+    socket.send(JSON.stringify({ type: 'request', connection_id: controller_id, controller_id, grant_epoch,
+      request: { id, method: 'command', params: { request_id, command } } }));
+    let timeout;
+    try {
+      const result = await Promise.race([response, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('A remote command did not receive its reply')), 5000);
+      })]);
+      assert.equal(result.id, id);
+      assert.equal(result.result?.reply?.ok, true, JSON.stringify(result).slice(0, 400));
+      return result.result.reply.result;
+    } finally { clearTimeout(timeout); receive = undefined; }
+  }
+  const permissions = { read: true, control: true, configure: true, approve: false };
+  service = await Service.open(options);
+  await local({ op: 'remote_enable' });
+  const controller_id = 'a'.repeat(64);
+  const first = await local({ op: 'remote_grant', controller_id, permissions });
+  const second = await local({ op: 'remote_grant', controller_id: 'b'.repeat(64), permissions });
+  await openConnections();
+
+  let selected = await local({ op: 'create_card', title: 'Selected report', description: 'Ready.' });
+  let other = await local({ op: 'create_card', title: 'Deployment notes', description: 'Ready.' });
+  const observed_at = String(Math.floor(Date.now() / 1000));
+  const edit = (card, description) =>
+    ({ op: 'update_card', card_id: card.card_id, revision: card.revision, observed_at, description });
+  const original = edit(selected, 'First report.');
+  const originalId = 'remote report 确认\0';
+  const originalReply = await request(first, original, originalId);
+  selected = originalReply;
+  const retained = [];
+  async function editAsSecond(description) {
+    const command = edit(other, description);
+    const id = randomUUID();
+    other = await request(second, command, id);
+    retained.push({ command, id, reply: other });
+  }
+  async function medianEditTime() {
+    const samples = [];
+    for (let sample = 0; sample < 15; sample++) {
+      const start = performance.now();
+      selected = await request(first, edit(selected, 'The current report is ready.'));
+      samples.push(performance.now() - start);
+    }
+    return samples.sort((left, right) => left - right)[7];
+  }
+  await editAsSecond('The second device reported before the deployment.');
+  const small = await medianEditTime();
+  for (let index = 0; index < 980; index++) {
+    if (index === 450) await editAsSecond('The second device reported during the deployment.');
+    const description = `Deployment update ${index}. ` + 'The deployment status remains under observation. '.repeat(120);
+    other = await request(first, edit(other, description));
+  }
+  const large = await medianEditTime();
+  assert.ok(large < small * 3 + 5,
+    `A remote edit committed in ${small.toFixed(2)} ms initially and ${large.toFixed(2)} ms near the receipt limit`);
+  await reopen();
+  assert.deepEqual(await request(first, original, originalId), originalReply);
+
+  // Refreshing one grant commits removal of its receipts but leaves receipts
+  // from another controller at their original command revisions.
+  const refreshed = await local({ op: 'remote_grant', controller_id, permissions });
+  await reopen();
+  assert.equal((await local({ op: 'remote_status' })).receipt_count, retained.length);
+  for (const { command, id, reply } of retained)
+    assert.deepEqual(await request(second, command, id), reply);
+  const fresh = await request(refreshed, edit(selected, 'The refreshed grant can reuse the request ID.'), originalId);
+  assert.ok(fresh.revision > selected.revision);
 });
