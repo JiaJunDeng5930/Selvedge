@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { access, chmod, lstat, mkdir, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, readFile, readdir, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -532,4 +532,77 @@ exit "$git_status"
   assert.equal(reclaimed.status, 'archived', JSON.stringify(reclaimed));
   assert.equal(await readFile(path.join(reclaimed.root, 'recovery-note.txt'), 'utf8'), 'user data in the interrupted checkout');
   assert.equal(await git('status', '--porcelain'), sourceStatus);
+});
+
+test('archiving one managed checkout stays responsive with many linked Git worktrees', { timeout: 180000 }, async t => {
+  const directory = await home(t);
+  const repository = path.join(directory, 'repository');
+  const otherRoots = path.join(directory, 'other-checkouts');
+  await Promise.all([mkdir(repository), mkdir(otherRoots)]);
+  const execute = promisify(execFile);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const git = (...args) => execute('git', ['-C', repository, '-c', 'core.hooksPath=/dev/null',
+    '-c', 'commit.gpgsign=false', '-c', 'user.name=Worktree fixture', '-c', 'user.email=worktree@example.test',
+    ...args], { env });
+  await git('init');
+  await writeFile(path.join(repository, 'tracked.txt'), 'Initial text.');
+  await git('add', 'tracked.txt');
+  await git('commit', '-m', 'Seed linked checkouts');
+
+  const fixture = await filesystemServer(t, { directory, cwd: repository });
+  const { work_id } = await fixture.command({ op: 'create_work', name: 'Archive a selected checkout' });
+  async function observe(task_id, status) {
+    const deadline = performance.now() + 15000;
+    let value;
+    do {
+      value = await fixture.command({ op: 'read_worktree', task_id });
+      if (value.status === status) return value;
+      assert.ok(!value.status.endsWith('failed'), JSON.stringify(value));
+      await delay(5);
+    } while (performance.now() < deadline);
+    assert.fail(`Managed checkout did not reach ${status}. ${JSON.stringify(value)}`);
+  }
+  async function checkout() {
+    const { task_id } = await fixture.command({ op: 'create_work_task', work_id, profile: 'demo',
+      create_worktree: true, message: 'Inspect the checked-out files.' });
+    const active = await observe(task_id, 'ready');
+    await fixture.idle(task_id);
+    await Promise.all([writeFile(path.join(active.root, 'tracked.txt'), 'Edited content.'),
+      writeFile(path.join(active.root, 'local.txt'), 'Untracked content.')]);
+    return { task_id, root: active.root };
+  }
+  let retained = 0;
+  let destination;
+  async function archiveTime(size) {
+    while (retained < size) {
+      await git('worktree', 'add', '--detach', path.join(otherRoots, String(retained)), 'HEAD');
+      retained++;
+    }
+    const samples = [];
+    for (let sample = 0; sample < 5; sample++) {
+      const { task_id, root } = await checkout();
+      const started = performance.now();
+      await fixture.command({ op: 'archive', task_id });
+      const archived = await observe(task_id, 'archived');
+      samples.push(performance.now() - started);
+      destination = path.dirname(archived.root);
+      assert.equal(await readFile(path.join(archived.root, 'tracked.txt'), 'utf8'), 'Edited content.');
+      assert.equal(await readFile(path.join(archived.root, 'local.txt'), 'utf8'), 'Untracked content.');
+      await assert.rejects(access(root), { code: 'ENOENT' });
+    }
+    return samples.toSorted((left, right) => left - right)[2];
+  }
+  const small = await archiveTime(16);
+  const large = await archiveTime(512);
+  assert.ok(large < small + 55,
+    `Archiving took ${small.toFixed(0)} ms with 16 linked checkouts and ${large.toFixed(0)} ms with 512`);
+
+  const { task_id, root } = await checkout();
+  const occupied = path.join(destination, path.basename(root));
+  await git('worktree', 'add', '--detach', occupied, 'HEAD');
+  await rm(occupied, { recursive: true });
+  await fixture.command({ op: 'archive', task_id });
+  await observe(task_id, 'archive_failed');
+  assert.equal(await readFile(path.join(root, 'tracked.txt'), 'utf8'), 'Edited content.');
+  assert.equal(await readFile(path.join(root, 'local.txt'), 'utf8'), 'Untracked content.');
 });

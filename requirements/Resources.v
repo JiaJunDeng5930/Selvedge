@@ -145,8 +145,10 @@ Export ResourceProofs(local_recovery_trace_never_repeats_mutation,
     [preparation_requires_git_registration_persisted_ack] express that order.
     Archive preserves tracked and untracked work by moving the registered
     checkout. [admitted_git_registration_matches_its_reservation] binds admission
-    to the observed root, Git backlink, repository, device and inode. A linked
-    checkout is admitted once before its independent registration is classified.
+    to the observed root, Git backlink, repository, device and inode. The usual
+    archive observes the selected checkout's own registration before Git moves
+    it and verifies the destination. Other placements require classification of
+    the active and archived paths before the controller can proceed.
     [unregistered_release_requires_its_observed_directory] requires the original
     reserved directory without a Git registration before release. Nonrecursive
     removal itself rejects a populated directory; a prior directory enumeration

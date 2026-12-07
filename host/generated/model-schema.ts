@@ -67,8 +67,8 @@ function decodeEnum2(value: unknown): "account_refresh" | "service_configuration
  default: throw new TypeError('Unknown model enum'); }
 }
 
-function decodeEnum3(value: unknown): "persist" | "local_reserve" | "local_create" | "local_prepare" | "local_classify" | "local_release" | "local_remove" | "local_archive" | "local_observe" | "finish" {
- switch (value) { case "persist": return "persist"; case "local_reserve": return "local_reserve"; case "local_create": return "local_create"; case "local_prepare": return "local_prepare"; case "local_classify": return "local_classify"; case "local_release": return "local_release"; case "local_remove": return "local_remove"; case "local_archive": return "local_archive"; case "local_observe": return "local_observe"; case "finish": return "finish";
+function decodeEnum3(value: unknown): "persist" | "local_reserve" | "local_create" | "local_prepare" | "local_archive_registered" | "local_classify" | "local_release" | "local_remove" | "local_archive" | "local_observe" | "finish" {
+ switch (value) { case "persist": return "persist"; case "local_reserve": return "local_reserve"; case "local_create": return "local_create"; case "local_prepare": return "local_prepare"; case "local_archive_registered": return "local_archive_registered"; case "local_classify": return "local_classify"; case "local_release": return "local_release"; case "local_remove": return "local_remove"; case "local_archive": return "local_archive"; case "local_observe": return "local_observe"; case "finish": return "finish";
  // DEFENSE: A model enum must contain one of its declared wire values.
  default: throw new TypeError('Unknown model enum'); }
 }
@@ -454,7 +454,7 @@ export function decodeAudioTransportAction(input: unknown): AudioTransportAction
     default: throw new TypeError('Unknown AudioTransportAction discriminant');
   }
 }
-export type LocalResourceTransition = {"state": JsonValue; "action": "persist" | "local_reserve" | "local_create" | "local_prepare" | "local_classify" | "local_release" | "local_remove" | "local_archive" | "local_observe" | "finish"};
+export type LocalResourceTransition = {"state": JsonValue; "action": "persist" | "local_reserve" | "local_create" | "local_prepare" | "local_archive_registered" | "local_classify" | "local_release" | "local_remove" | "local_archive" | "local_observe" | "finish"};
 export function decodeLocalResourceTransition(input: unknown): LocalResourceTransition {
  const source = decodeObject(input); exactFields(source, ["state","action"]); return {"state": decodeJson(source["state"]), "action": decodeEnum3(source["action"])};
 }
