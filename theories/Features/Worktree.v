@@ -513,13 +513,15 @@ Definition completed_task (space : workspace) (guidance : Guidance.t) (task : ta
 (* A side or native child can inherit the pending environment before its
    physical root exists. Setup selects that root for every live binding before
    the scheduler captures any of their first model requests. *)
-Definition complete_binding (owner id : N) (space : workspace) (guidance : Guidance.t) (task : task) :=
- if N.eqb owner id || archived task then task else
+Definition complete_binding (owner : N) (space : workspace) (guidance : Guidance.t)
+ (binding : N * task) (value : world) :=
+ let '(id,task) := binding in
+ if N.eqb owner id || archived task then value else
  if Workspace.same_resource (settings_resource (contract_settings (task_contract task))) (Some owner)
- then install_workspace (task_lifecycle task) space guidance task else task.
+ then put_task id (install_workspace (task_lifecycle task) space guidance task) value else value.
 Definition complete_bindings (owner : N) (space : workspace) (guidance : Guidance.t) (value : world) :=
- Selvedge.Kernel.State.with_tasks
-  (indexed (fun id task => complete_binding owner id space guidance task) 0 (world_tasks value)) value.
+ fold_left (fun current binding => complete_binding owner space guidance binding current)
+  (WorkspaceBinding.resource_tasks owner value) value.
 Definition failed_task (message:string) (task:task) := with_lifecycle (if archived task then task_lifecycle task else Stopped Idle []) (append_history [FailureMessage message] task).
 Definition created_valid (root:string) (space:workspace) (task:task) :=
  inside root (primary space) &&

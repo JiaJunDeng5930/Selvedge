@@ -606,3 +606,54 @@ test('archiving one managed checkout stays responsive with many linked Git workt
   assert.equal(await readFile(path.join(root, 'tracked.txt'), 'utf8'), 'Edited content.');
   assert.equal(await readFile(path.join(root, 'local.txt'), 'utf8'), 'Untracked content.');
 });
+
+test('creating a managed checkout stays responsive with many unrelated Tasks', { timeout: 120000 }, async t => {
+  async function createCheckouts(unrelated) {
+    const directory = await home(t);
+    const repository = path.join(directory, 'repository');
+    await mkdir(repository);
+    const execute = promisify(execFile);
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+    const git = (...args) => execute('git', ['-C', repository, '-c', 'core.hooksPath=/dev/null',
+      '-c', 'commit.gpgsign=false', '-c', 'user.name=Worktree fixture', '-c', 'user.email=worktree@example.test',
+      ...args], { env });
+    await git('init');
+    await writeFile(path.join(repository, 'tracked.txt'), 'Initial tracked contents.');
+    await git('add', 'tracked.txt');
+    await git('commit', '-m', 'Seed managed checkout');
+
+    const fixture = await filesystemServer(t, { directory, cwd: repository });
+    const { work_id } = await fixture.command({ op: 'create_work', name: 'Inspect a managed checkout' });
+    let independent;
+    for (let index = 0; index < unrelated; index++) {
+      const { task_id } = await fixture.command({ op: 'create_idle', profile: 'demo' });
+      independent ??= task_id;
+    }
+    const before = await fixture.command({ op: 'read', task_id: independent });
+    const samples = [];
+    for (let sample = 0; sample < 3; sample++) {
+      const started = performance.now();
+      const { task_id } = await fixture.command({ op: 'create_work_task', work_id, profile: 'demo',
+        create_worktree: true, message: 'Read the selected workspace.' });
+      const deadline = performance.now() + 20000;
+      let worktree;
+      do {
+        worktree = await fixture.command({ op: 'read_worktree', task_id });
+        if (worktree.status === 'ready') break;
+        assert.ok(!worktree.status.endsWith('failed'), JSON.stringify(worktree));
+        await delay(5);
+      } while (performance.now() < deadline);
+      assert.equal(worktree.status, 'ready', JSON.stringify(worktree));
+      samples.push(performance.now() - started);
+      assert.equal(await readFile(path.join(worktree.root, 'tracked.txt'), 'utf8'), 'Initial tracked contents.');
+      await fixture.idle(task_id);
+    }
+    const after = await fixture.command({ op: 'read', task_id: independent });
+    assert.deepEqual(after, before);
+    return samples.sort((left, right) => left - right)[1];
+  }
+  const small = await createCheckouts(16);
+  const large = await createCheckouts(2048);
+  assert.ok(large < Math.max(small + 450, small * 2),
+    `Creating a managed checkout took ${small.toFixed(0)} ms with 16 unrelated Tasks and ${large.toFixed(0)} ms with 2,048`);
+});

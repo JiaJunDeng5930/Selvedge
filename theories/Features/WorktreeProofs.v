@@ -32,15 +32,50 @@ Qed.
 Lemma store_preserves_tasks : forall tree value,
  world_tasks (Worktree.store tree value) = world_tasks value.
 Proof. intros tree [sequence tasks ticket environment projects features]; destruct features; reflexivity. Qed.
+Lemma completing_one_binding_preserves_other_task owner space guidance id task value other :
+ id <> other ->
+ find_task other (Worktree.complete_binding owner space guidance (id,task) value) = find_task other value.
+Proof.
+ intro Other. unfold Worktree.complete_binding.
+ destruct (N.eqb owner id || Worktree.archived task); [reflexivity|].
+ destruct (Workspace.same_resource (settings_resource (contract_settings (task_contract task))) (Some owner));
+   [|reflexivity].
+ rewrite !find_task_as_list, world_tasks_updated. now apply registry_replace_other.
+Qed.
+Lemma completing_bindings_keeps_each_task owner space guidance bindings value id task :
+ find_task id value = Some task ->
+ exists current, find_task id
+   (fold_right (Worktree.complete_binding owner space guidance) value bindings) = Some current.
+Proof.
+ intro Found. induction bindings as [|[selected candidate] rest [previous Present]]; cbn [fold_right]; [eauto|].
+ destruct (N.eq_dec selected id) as [Same|Other].
+ - subst selected. unfold Worktree.complete_binding.
+   destruct (N.eqb owner id || Worktree.archived candidate); [eauto|].
+   destruct (Workspace.same_resource (settings_resource (contract_settings (task_contract candidate))) (Some owner));
+     [|eauto].
+   eexists. now apply find_put_task with previous.
+ - rewrite completing_one_binding_preserves_other_task by exact Other. eauto.
+Qed.
 Lemma completing_bindings_preserves_the_owner : forall owner space guidance value task,
  find_task owner value = Some task ->
  find_task owner (Worktree.complete_bindings owner space guidance value) = Some task.
 Proof.
  intros owner space guidance value task Found.
- unfold Worktree.complete_bindings. rewrite find_task_as_list in Found |- *.
- rewrite world_tasks_replaced.
- rewrite (Selvedge.Foundation.RegistryProofs.registry_lookup_at_numbered_map _ _ _ _ 0 owner task Found).
- rewrite N.add_0_l. unfold Worktree.complete_binding. rewrite N.eqb_refl; reflexivity.
+ unfold Worktree.complete_bindings. rewrite <- fold_left_rev_right.
+ generalize (rev (WorkspaceBinding.resource_tasks owner value)) as bindings.
+ intro bindings. induction bindings as [|[id candidate] rest IH]; cbn [fold_right]; [exact Found|].
+ destruct (N.eq_dec id owner) as [Same|Other].
+ - subst id. unfold Worktree.complete_binding. now rewrite N.eqb_refl.
+ - rewrite completing_one_binding_preserves_other_task by exact Other. exact IH.
+Qed.
+Lemma resource_binding_observes_its_task owner id task value :
+ In (id,task) (WorkspaceBinding.resource_tasks owner value) ->
+ find_task id value = Some task.
+Proof.
+ unfold WorkspaceBinding.resource_tasks,WorkspaceBinding.task_users.
+ intro Member. apply in_flat_map in Member as [selected [_ Current]].
+ destruct (find_task selected value) as [candidate|] eqn:Observed; cbn in Current; [|contradiction].
+ destruct Current as [Same|[]]. now inversion Same; subst.
 Qed.
 Theorem setup_initializes_every_live_binding : forall owner id space guidance value task,
  find_task id value = Some task -> id <> owner -> Worktree.archived task = false ->
@@ -49,12 +84,27 @@ Theorem setup_initializes_every_live_binding : forall owner id space guidance va
  Some (Worktree.install_workspace (task_lifecycle task) space guidance task).
 Proof.
  intros owner id space guidance value task Found Other Live Bound.
- unfold Worktree.complete_bindings. rewrite find_task_as_list in Found |- *.
- rewrite world_tasks_replaced.
- rewrite (Selvedge.Foundation.RegistryProofs.registry_lookup_at_numbered_map _ _ _ _ 0 id task Found).
- rewrite N.add_0_l. unfold Worktree.complete_binding.
- assert (Different : N.eqb owner id = false) by (apply N.eqb_neq; congruence).
- rewrite Different, Live, Bound. unfold Workspace.same_resource. rewrite N.eqb_refl; reflexivity.
+ unfold Worktree.complete_bindings. rewrite <- fold_left_rev_right.
+ remember (rev (WorkspaceBinding.resource_tasks owner value)) as bindings eqn:Bindings.
+ assert (Selected : In (id,task) bindings).
+ { subst bindings. apply (proj1 (in_rev _ _)). now apply WorkspaceBinding.resource_task_selected. }
+ assert (Original : forall candidate, In (id,candidate) bindings -> candidate = task).
+ { subst bindings. intros candidate Member. apply (proj2 (in_rev _ _)) in Member.
+   apply resource_binding_observes_its_task in Member. congruence. }
+ clear Bindings. revert Selected Original.
+ induction bindings as [|[candidate_id candidate] rest IH]; intros Selected Original; [contradiction|].
+ cbn [fold_right].
+ destruct (N.eq_dec candidate_id id) as [Same|Different].
+ - subst candidate_id. assert (candidate = task) by (apply Original; now left). subst candidate.
+   unfold Worktree.complete_binding.
+   assert (Different : N.eqb owner id = false) by (apply N.eqb_neq; congruence).
+   rewrite Different, Live, Bound. unfold Workspace.same_resource. rewrite N.eqb_refl.
+   destruct (completing_bindings_keeps_each_task owner space guidance rest value id task Found) as [current Present].
+   now apply find_put_task with current.
+ - rewrite completing_one_binding_preserves_other_task by exact Different.
+   apply IH.
+   + destruct Selected as [Same|Tail]; [now inversion Same|exact Tail].
+   + intros current Member. apply Original. now right.
 Qed.
 (** The callback language requires an explicit primary directory. Guidance
     must additionally refer to that selected directory. *)
