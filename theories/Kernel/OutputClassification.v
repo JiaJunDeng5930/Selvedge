@@ -25,11 +25,13 @@ Fixpoint trim_markdown_info_end (info : string) : string :=
 Definition trim_markdown_info_padding (info : string) : string :=
  trim_markdown_info_start (trim_markdown_info_end info).
 
+Definition interactive_markdown_language := "selvedge-ui"%string.
+
 Definition interactive_markdown_fence_observation (observation : json) :=
  match string_field "raw_info" observation,
        string_field "fence_kind" observation,
        bool_field "info_complete" observation with
  | Some info, Some "fenced", Some true =>
-   String.eqb (trim_markdown_info_padding info) "selvedge-ui"
+   String.eqb (trim_markdown_info_padding info) interactive_markdown_language
  | _,_,_ => false
  end.

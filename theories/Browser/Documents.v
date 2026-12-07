@@ -25,9 +25,25 @@ Definition history_document viewing message:option document:=
   if interactive_origin origin then Some(Document viewing origin body true)else None
  else None.
 
-Definition history_documents viewing world:=
+Definition selected_history_documents viewing world (select : document -> bool) :=
  match find_task viewing world with None=>[]|Some task=>
-  fold_right(fun message rest=>match history_document viewing message with Some doc=>doc::rest|None=>rest end)[](items "history" task)end.
+  fold_right (fun message rest => match history_document viewing message with
+   | Some doc => if select doc then doc :: rest else rest
+   | None => rest end) [] (items "history" task) end.
+Definition history_documents viewing world := selected_history_documents viewing world (fun _ => true).
+
+(* The physical parser reports a contiguous info string from the opening
+   fence. A completed source without the marker has no authored state to keep. *)
+Definition may_host_interactive_fence source :=
+ match String.index 0 OutputClassification.interactive_markdown_language source with
+ | Some _ => true | None => false end.
+Definition needs_completion (open : list document_lifetime) (doc : document) :=
+ existsb (fun stamp => N.eqb (viewer doc) (document_viewer stamp) &&
+   same_origin (provenance doc) (document_origin stamp)) open.
+Definition retain_completed_source stamp :=
+ match document_ending stamp with
+ | Types.Complete => may_host_interactive_fence (document_source stamp)
+ | Types.Open | Types.Interrupted => true end.
 
 Definition live_documents_with_previews viewing observation previews :=
  flat_map (fun output=>if N.eqb (Streams.output_task output) viewing then
@@ -220,10 +236,13 @@ Definition synchronize_documents observation lagged r :=
  let previews:=current_previews observation in
  let viewers:=nodup N.eq_dec (visible_tasks observation ++ map document_viewer (document_lifetimes r) ++
    map Streams.output_task previews) in
+ let open := filter (fun stamp => same_ending (document_ending stamp) Types.Open) (document_lifetimes r) in
+ let relevant doc := if may_host_interactive_fence (markdown doc) then true else needs_completion open doc in
  let docs:=if valid_namespace namespace then
-   flat_map (fun viewing=>documents_for_with_previews viewing observation previews) viewers else [] in
+   flat_map (fun viewing=>selected_history_documents viewing (context_world observation) relevant ++
+     live_documents_with_previews viewing observation previews) viewers else [] in
  let next:=remember_documents namespace docs r in
- let ended:=map (mark_interrupted observation lagged) (document_lifetimes next) in
+ let ended:=filter retain_completed_source (map (mark_interrupted observation lagged) (document_lifetimes next)) in
  limit_retained_documents next ended.
 
 Definition live_documents viewing observation :=

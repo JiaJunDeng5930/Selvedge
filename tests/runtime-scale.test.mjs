@@ -379,10 +379,10 @@ test('opening and continuing a long committed conversation stays within the read
       content: [{ type: 'output_text', text }],
     })) });
     const settled = await taskIdle(running.service, task, 60000);
-    assert.ok(settled.cursor >= size, `The fixture retained ${settled.cursor} of at least ${size} records`);
-    const storedTail = await command({ op: 'read', task_id: task, after: settled.cursor - 8, limit: 8 });
-    assert.ok(JSON.stringify(storedTail.messages).includes(paragraphs.at(-1)),
-      `The stored report is incomplete. ${JSON.stringify(storedTail.messages).slice(0, 600)}`);
+    const storedTail = await command({ op: 'read', task_id: task, after: Math.max(0, settled.cursor - 8), limit: 8 });
+    const lastRecord = storedTail.messages.at(-1);
+    assert.ok(settled.cursor >= size && JSON.stringify(storedTail.messages).includes(paragraphs.at(-1)),
+      `The fixture retained ${settled.cursor} of at least ${size} records. Last record: ${JSON.stringify(lastRecord)}`);
 
     const query = { op: 'search_history', query: 'Stored report item', limit: 1 };
     const searches = [];
@@ -499,6 +499,71 @@ test('opening and continuing a long committed conversation stays within the read
   await reading.getByText(preview, { exact: true }).waitFor();
   fixture.finish(next);
   await taskIdle(running.service, large.task, 60000);
+  await reading.locator('[data-semantic-key="fork-current-history"]').waitFor();
+  assert.equal(await reading.getByText('回复已中断，仅在本次会话保留', { exact: true }).count(), 0);
+});
+
+test('sending a reply stays responsive after opening many other conversations', { timeout: 120000 }, async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, running } = fixture;
+  await page.goto('about:blank');
+  async function providerRequest(index) {
+    const deadline = performance.now() + 15000;
+    while (!fixture.requests[index] && performance.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[index], `The model receives request ${index}`);
+  }
+  async function recordedConversation(name, count) {
+    const index = fixture.requests.length;
+    const { task_id: task } = await command({ op: 'create', profile: fixture.profile, message: name });
+    await providerRequest(index);
+    fixture.finish(index, { output: Array.from({ length: count }, (_, item) => ({
+      id: `msg_${index}_${item}`, role: 'assistant', type: 'message',
+      content: [{ type: 'output_text', text: `${name} entry ${item + 1}.` }],
+    })) });
+    const settled = await taskIdle(running.service, task, 45000);
+    assert.ok(settled.cursor >= count, `${name} retained ${settled.cursor} records for ${count} replies`);
+    return { task, ending: `${name} entry ${count}.` };
+  }
+  const first = await recordedConversation('Selected report A', 16);
+  const second = await recordedConversation('Selected report B', 16);
+  const previous = [];
+  for (let index = 0; index < 128; index++) {
+    previous.push(await recordedConversation(`Prior report ${index + 1}`, 64));
+  }
+  await page.goto(running.url);
+  const main = page.getByRole('main');
+  const reader = main.getByRole('region', { name: 'Conversation', exact: true });
+  const composer = main.getByRole('combobox', { name: 'Message', exact: true });
+  const send = main.getByRole('button', { name: '发送', exact: true });
+  const fork = reader.locator('[data-semantic-key="fork-current-history"]');
+  async function open(conversation) {
+    await taskEntry(page, conversation.task).click();
+    await reader.getByText(conversation.ending, { exact: true }).waitFor();
+  }
+  async function completeTurns(conversation) {
+    await open(conversation);
+    const samples = [];
+    for (let trial = 0; trial < 5; trial++) {
+      const index = fixture.requests.length;
+      const answer = `The selected report follow-up ${trial + 1} is ready.`;
+      const started = performance.now();
+      await composer.fill('Continue the selected report.');
+      await send.click();
+      await providerRequest(index);
+      fixture.emit(index, `${answer}\n\n`);
+      await reader.getByText(answer, { exact: true }).waitFor();
+      fixture.finish(index);
+      await taskIdle(running.service, conversation.task, 30000);
+      await fork.waitFor();
+      samples.push(performance.now() - started);
+    }
+    return samples.sort((left, right) => left - right)[2];
+  }
+  const small = await completeTurns(first);
+  for (const conversation of previous) await open(conversation);
+  const large = await completeTurns(second);
+  assert.ok(large < small + 125,
+    `A completed turn took ${small.toFixed(0)} ms initially and ${large.toFixed(0)} ms after opening ${previous.length} other conversations`);
 });
 
 test('reading and searching a Work stays responsive as other Works accumulate tasks', { timeout: 240000 }, async t => {
