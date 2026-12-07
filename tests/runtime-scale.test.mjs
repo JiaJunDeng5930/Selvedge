@@ -63,6 +63,77 @@ test('archiving a Workflow stays responsive with completed conversations under a
     `Workflow archive took ${small.toFixed(1)} ms before and ${large.toFixed(1)} ms after the completed conversations`);
 });
 
+test('saving a context summary stays responsive after thousands of completed tool calls', { timeout: 120000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  const headers = { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' };
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers, body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  async function providerRequest(index) {
+    const deadline = Date.now() + 10000;
+    while (!fixture.requests[index] && Date.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[index], 'The model receives the settled tool results');
+    return fixture.requests[index];
+  }
+  async function summarize(calls) {
+    let request = fixture.requests.length;
+    const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Check the available Work.' });
+    await providerRequest(request);
+    const batchSize = 256;
+    for (let start = 0; start < calls; start += batchSize) {
+      const count = Math.min(batchSize, calls - start);
+      const output = Array.from({ length: count }, (_, index) => ({
+        id: `fc_${task_id}_${start + index}`, type: 'function_call',
+        name: 'list_works', call_id: `works_${task_id}_${start + index}`, arguments: '{}',
+      }));
+      fixture.finish(request, { output });
+      const next = await providerRequest(++request);
+      const results = next.input.input.filter(item => item.type === 'function_call_output');
+      assert.equal(results.length, start + count);
+      const resultsById = new Map(results.map(item => [item.call_id, item.output]));
+      for (const invocation of output) {
+        const result = resultsById.get(invocation.call_id);
+        assert.ok(result, `Missing tool result ${invocation.call_id}`);
+        assert.equal(JSON.parse(result).is_error, false);
+      }
+    }
+    fixture.finish(request, { text: 'The Work checks are complete.' });
+    const { cursor } = await taskIdle(fixture.running.service, task_id, 30000);
+
+    const samples = [];
+    const summaries = Array.from({ length: 7 }, (_, index) => `All ${calls} Work checks completed. Summary ${index + 1}.`);
+    for (const summary of summaries) {
+      const started = performance.now();
+      await command({ op: 'compact', task_id, summary });
+      samples.push(performance.now() - started);
+    }
+    const page = await command({ op: 'read', task_id, after: cursor, limit: summaries.length });
+    assert.equal(page.cursor, cursor + summaries.length);
+    assert.deepEqual(page.messages.map(message => message.role), summaries.map(() => 'context_replacement'));
+
+    const continuation = fixture.requests.length;
+    await command({ op: 'send', task_id, message: 'Continue from the Work checks.' });
+    const next = await providerRequest(continuation);
+    assert.ok(JSON.stringify(next.input.input).includes(summaries.at(-1)));
+    assert.ok(next.input.input.every(item => item.type !== 'function_call_output'));
+    fixture.finish(continuation, { text: 'The summary is available for the next turn.' });
+    await taskIdle(fixture.running.service, task_id, 30000);
+    return samples.toSorted((left, right) => left - right)[3];
+  }
+
+  const small = await summarize(64);
+  const large = await summarize(4096);
+  assert.ok(large < 6 * small + 45,
+    `Saving a summary took ${small.toFixed(1)} ms with 64 tool calls and ${large.toFixed(1)} ms with 4096`);
+});
+
 test('switching, editing, sending and scoped search stay responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
   const { page, command, running, root } = await browserFixture(t);
   const prompt = 'The selected conversation in a retained workspace.';

@@ -1,4 +1,4 @@
-From Stdlib Require Import List NArith ZArith.
+From Stdlib Require Import List NArith ZArith OrdersEx.
 From Selvedge.Foundation Require ByteStrings Json Numbers TextJson TextMetrics Utf8.
 From Stdlib Require Export Extraction ExtrOcamlBasic ExtrOcamlNativeString ExtrOcamlNatBigInt ExtrOcamlZBigInt.
 Extraction Language OCaml.
@@ -53,6 +53,8 @@ Extract Constant Numbers.show_natural => "Big_int_Z.string_of_big_int".
 (* Ordered control keys compare lexicographically by byte in both runtimes.
    Native comparison avoids allocating the two suffixes for each common byte. *)
 Extract Constant String.compare => "(fun a b -> let order = Stdlib.String.compare a b in if order = 0 then Eq else if order < 0 then Lt else Gt)".
+Extract Constant OrdersEx.String_as_OT.compare =>
+ "(fun a b -> let order = Stdlib.String.compare a b in if order = 0 then Eq else if order < 0 then Lt else Gt)".
 (* Native tail traversal avoids a frame per cell; every increment remains an
    arbitrary-precision natural rather than a machine-integer accumulator. *)
 Extract Constant List.length => "(fun xs -> Stdlib.List.fold_left (fun count _ -> Big_int_Z.succ_big_int count) Big_int_Z.zero_big_int xs)".

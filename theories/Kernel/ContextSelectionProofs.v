@@ -6,15 +6,20 @@ Import ListNotations.
 Open Scope string_scope.
 Open Scope N_scope.
 
+Local Lemma captured_invocation_is_checked captured invocation :
+ In (FunctionCall invocation) captured -> existsb is_invocation captured = true.
+Proof. intro Present. apply existsb_exists. now exists (FunctionCall invocation). Qed.
+
 Theorem an_unresolved_captured_call_cannot_be_compacted : forall captured whole invocation,
  In (FunctionCall invocation) captured -> has_output whole (call_id invocation) = false ->
  settled_calls captured whole = false.
 Proof.
  intros captured whole invocation Present Missing.
- unfold settled_calls.
+ unfold settled_calls. rewrite (captured_invocation_is_checked captured invocation Present).
  destruct (forallb _ captured) eqn:Settled; [|reflexivity].
  apply forallb_forall with (x := FunctionCall invocation) in Settled; [|exact Present].
- cbn in Settled; rewrite Missing in Settled; discriminate.
+ change (has_output whole (call_id invocation) = true) in Settled.
+ congruence.
 Qed.
 
 Theorem a_closed_prefix_contains_every_captured_call_output : forall history invocation,
@@ -23,6 +28,7 @@ Theorem a_closed_prefix_contains_every_captured_call_output : forall history inv
 Proof.
  intros history invocation Closed Present.
  unfold closed_prefix, settled_calls in Closed.
+ rewrite (captured_invocation_is_checked history invocation Present) in Closed.
  now apply forallb_forall with (x:=FunctionCall invocation) in Closed.
 Qed.
 

@@ -1,6 +1,6 @@
 From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json JsonObjects.
-From Selvedge.Foundation Require OptionList.
+From Selvedge.Foundation Require ModelWire OptionList.
 From Selvedge.Kernel Require Import Domain Codec Conversation Numbers ContextTypes ContextUpdates.
 Import ListNotations.
 Open Scope string_scope.
@@ -112,13 +112,24 @@ Definition portable_messages_from (selected : selection) (messages : list json) 
    retained_messages (skipn (N.to_nat source) messages))%list end.
 Definition portable_messages messages := portable_messages_from (latest messages "" 0 Original) messages.
 Definition history_json (owner : N) (history : list message) := map (Codec.message_json owner) history.
+Definition record_call_output (outputs : ModelWire.Calls.t) (message : message) :=
+ match message with
+ | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ | InheritedCall _ identity _ _
+ | OperationResult _ (Call identity _ _ _) _ _ | ForkReceipt _ (Call identity _ _ _) _ =>
+   ModelWire.Calls.add identity outputs
+ | _ => outputs end.
+Definition call_outputs (history : list message) :=
+ fold_left record_call_output history ModelWire.Calls.empty.
 Definition has_output (history : list message) (id : string) :=
- existsb (fun message => match message with
- | FunctionOutput call_id _ _ | FunctionProgress call_id _ _ _ | InheritedCall _ call_id _ _
- | OperationResult _ (Call call_id _ _ _) _ _ | ForkReceipt _ (Call call_id _ _ _) _ => String.eqb call_id id
- | _ => false end) history.
+ ModelWire.Calls.mem id (call_outputs history).
+Definition is_invocation (message : message) := match message with FunctionCall _ => true | _ => false end.
 Definition settled_calls (snapshot whole : list message) :=
- forallb (fun message => match message with FunctionCall invocation => has_output whole (call_id invocation) | _ => true end) snapshot.
+ if existsb is_invocation snapshot then
+   let outputs := call_outputs whole in
+   forallb (fun message => match message with
+     | FunctionCall invocation => ModelWire.Calls.mem (call_id invocation) outputs
+     | _ => true end) snapshot
+ else true.
 (* A replacement removes this prefix from provider input. Its call outputs must
    therefore occur inside the same prefix, rather than only in a later suffix. *)
 Definition closed_prefix (history : list message) := settled_calls history history.
