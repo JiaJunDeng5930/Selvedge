@@ -388,6 +388,9 @@ Definition submit_search after state:=match State.location(State.navigation_stat
  generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)(Some after)(Some 20%N)(Some true)))
  (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end
  |_=>keep state end.
+Definition clear_history_filters state :=
+ let search:=State.history_search(State.authoring_state state) in
+ submit_search 0%N (result_state (edit_search (State.keyword search) None None state)).
 Definition open_history_result snapshot task index trigger state:=
  let navigation:=State.navigation_state state in
  match State.location navigation with

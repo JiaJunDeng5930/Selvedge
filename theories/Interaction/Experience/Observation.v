@@ -598,9 +598,11 @@ Definition card_assistance_requirements snapshot e assisted selected :=
    else unavailable "看板默认整理模型不可用，请选择其他模型。"
   else unavailable "所选整理模型不可用，请重新选择。"
  end.
+Definition empty_message_code := "empty_message".
+Definition workflow_node_model_required_code := "workflow_node_model_required".
 Definition empty_message_requirement e message :=
  failed_requirement e (text_has_content message) (Some Fields.MessageText)
-   "empty_message" "请输入文字或添加图片。".
+   empty_message_code "请输入文字或添加图片。".
 Definition body_requirements snapshot state e (body:Draft.body):list(obstruction e):=
  match body with
  |Draft.NewTaskBody message profile effort _ _ _=>
@@ -624,7 +626,7 @@ Definition body_requirements snapshot state e (body:Draft.body):list(obstruction
      required_name e Fields.TaskGraphDeclaration name (Workflow.bounded_key name)
        "invalid_workflow_name" "请输入工作流名称。" "请缩短工作流名称。" ++
      match find Workflow.node_model_missing (value_or [] (array_field "nodes" value)) with
-     |Some node=>[requirement_obstruction e (Some Fields.TaskGraphDeclaration) "workflow_node_model_required"
+     |Some node=>[requirement_obstruction e (Some Fields.TaskGraphDeclaration) workflow_node_model_required_code
        ("请为节点「"++text "key" node++"」选择模型。")]
      |None=>[] end
    |_=>[requirement_obstruction e (Some Fields.TaskGraphDeclaration) "invalid_workflow_json"
@@ -633,7 +635,7 @@ Definition body_requirements snapshot state e (body:Draft.body):list(obstruction
    let message:=bind (parse_json source) (string_field "message") in
    failed_requirement e
      (match message with Some text=>Tasks.content_nonempty [Selvedge.Kernel.Domain.TextPart text]|None=>false end)
-     (Some Fields.TaskGraphDeclaration) "empty_message" "请输入要发送到入口的消息。"
+     (Some Fields.TaskGraphDeclaration) empty_message_code "请输入要发送到入口的消息。"
  |Draft.TitlePromptsBody _ _ task agent _=>
    failed_requirement e(Titles.valid_instructions task)(Some Fields.TaskTitlePrompt)"invalid_task_title_prompt" "请输入非空提示词，最多 4096 UTF-8 字节"++
    failed_requirement e(Titles.valid_instructions agent)(Some Fields.AgentTitlePrompt)"invalid_agent_title_prompt" "请输入非空提示词，最多 4096 UTF-8 字节"

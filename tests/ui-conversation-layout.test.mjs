@@ -329,15 +329,15 @@ test('reading follows new output after the reader scrolls back to the bottom', a
 
   await command({ op: 'send', task_id, message: 'Keep reading the latest output.' });
   await modelRequest(fixture, 1);
-  const waiting = reading.getByText('消息已发送，正在等待回复…', { exact: true });
-  await waiting.waitFor();
+  await page.getByRole('main').getByRole('status').filter({ hasText: /^执行中$/u }).waitFor();
   const lines = Array.from({ length: 18 }, (_, index) => `Fresh output ${index + 1}.`);
   fixture.emit(1, `${lines.join('\n\n')}\n\n`);
   await reading.getByText(lines.at(-1), { exact: true }).waitFor();
-  await waiting.waitFor({ state: 'hidden' });
   await atBottom();
   fixture.finish(1, { text: `${lines.join('\n\n')}\n\nAll the new output is visible.` });
   await reading.getByText('All the new output is visible.', { exact: true }).waitFor();
+  await page.getByRole('main').getByRole('status').filter({ hasText: /^执行中$/u })
+    .waitFor({ state: 'hidden' });
   await atBottom();
 });
 
@@ -467,6 +467,37 @@ test('expanding recent tool output keeps the reader at the end and scrolls indep
   assert.equal(await atBottom(), true);
 });
 
+test('opening a tool stack keeps its arrow at the same right inset', async t => {
+  const fixture = await browserFixture(t);
+  const { page, command, profile, running } = fixture;
+  const { task_id } = await command({ op: 'create', profile, message: 'Review the task twice.' });
+  await modelRequest(fixture, 0);
+  fixture.finish(0, { output: ['first-review', 'second-review'].map(call_id => ({
+    type: 'function_call', call_id, name: 'read_task', arguments: JSON.stringify({ task_id }),
+  })) });
+  await modelRequest(fixture, 1);
+  fixture.finish(1, { text: 'Review complete.' });
+  await taskIdle(running.service, task_id);
+  await (await conversationEntry(fixture, task_id)).click();
+
+  const reading = page.locator('[data-reading-root]');
+  await reading.locator('[data-task-process-toggle]').click();
+  const stack = reading.locator('[data-tool-group-toggle]');
+  const currentFace = stack.locator('[data-task-history-face]:not([data-task-history-departure])');
+  const arrowInset = () => currentFace.locator('[data-task-history-chevron]').evaluate(arrow => {
+    const bounds = arrow.getBoundingClientRect();
+    return arrow.closest('button').getBoundingClientRect().right - bounds.left - bounds.width / 2;
+  });
+  const before = await arrowInset();
+  await stack.click();
+  await stack.getByText('2 次工具调用', { exact: true }).waitFor();
+  const after = await arrowInset();
+  assert.ok(Math.abs(after - before) < 1, `The arrow's right inset changed from ${before} to ${after}px`);
+  await stack.click();
+  await stack.and(reading.locator('[aria-expanded="false"]')).waitFor();
+  assert.ok(Math.abs(await arrowInset() - before) < 1);
+});
+
 test('conversation rows keep one resting dot and identify execution that needs attention', async t => {
   const fixture = await browserFixture(t);
   const { page, command, profile, running } = fixture;
@@ -533,13 +564,13 @@ test('the status menu resumes a paused conversation and its archive restores the
   const entry = await conversationEntry(fixture, task_id);
   await entry.click();
   const main = page.getByRole('main');
-  const waiting = main.getByText('消息已发送，正在等待回复…', { exact: true });
-  await waiting.waitFor();
-  await main.getByText(/可以停止当前执行，已发送的消息会保留/).waitFor();
-  const paused = main.getByText('对话已暂停。恢复后可继续处理。', { exact: true });
+  const running = main.getByRole('status').filter({ hasText: /^执行中$/u });
+  await running.waitFor();
+  await main.getByRole('button', { name: '停止当前执行', exact: true }).waitFor();
+  const paused = main.getByRole('status').filter({ hasText: /^已暂停$/u });
   await command({ op: 'freeze', task_id });
   await paused.waitFor();
-  assert.equal(await waiting.count(), 0);
+  await running.waitFor({ state: 'hidden' });
   const status = entry.locator('xpath=..').getByRole('button', { name: '已暂停 · 查看操作', exact: true });
   await status.hover();
   assert.equal(await status.getAttribute('data-help'), '已暂停 · 查看操作');

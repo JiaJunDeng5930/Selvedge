@@ -718,8 +718,6 @@
       justify-content: flex-start !important;
     }
     & > [data-semantic-key="composer/submit"] { grid-area: 2 / 2; }
-    & [data-image-picker-formats] { display: none !important; }
-    & [data-file-picker]:has([data-image-picker-formats]) { inline-size: 44px !important; }
     & [data-semantic-key="composer/tools"] > button {
       flex: 0 1 auto !important;
       inline-size: auto !important;
@@ -958,6 +956,7 @@ button[data-tool-call-toggle]:hover { background: var(--selvedge-hover); }
   text-overflow: ellipsis;
 }
 [data-task-history-chevron] {
+  grid-column: -2 / -1;
   display: grid;
   place-items: center;
   color: var(--selvedge-muted);

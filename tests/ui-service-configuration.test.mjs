@@ -73,18 +73,18 @@ test('large-type archive search fits editable text and keeps a mixed title reada
   await page.getByRole('main').getByText('已保存档案 0', { exact: true }).waitFor();
 });
 
-test('large-type settings keep the title explanation above its edit action when space is narrow', async t => {
+test('large-type settings keep the conversation title label and edit action readable', async t => {
   const { page } = await browserFixture(t);
   await page.getByRole('navigation', { name: 'Global navigation', exact: true })
     .getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const copy = settings.getByText('选择生成标题的模型和提示词。', { exact: true });
+  const label = settings.getByText('对话标题', { exact: true });
   const edit = settings.getByRole('button', { name: '编辑标题设置', exact: true });
-  await copy.waitFor();
+  await label.waitFor();
   await page.setViewportSize({ width: 420, height: 720 });
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
-  const [description, action] = await Promise.all([copy.boundingBox(), edit.boundingBox()]);
-  assert.ok(description.width > action.width && action.y >= description.y + description.height);
+  const [caption, action] = await Promise.all([label.boundingBox(), edit.boundingBox()]);
+  assert.ok(caption.x + caption.width <= action.x || caption.y + caption.height <= action.y);
   await edit.click();
   const title = page.getByRole('dialog', { name: '对话标题', exact: true });
   await title.getByRole('textbox', { name: '标题生成提示词', exact: true }).waitFor();
@@ -450,9 +450,8 @@ test('Context settings show seconds and offer reset only for a changed value', {
   assert.equal(await limitSave.isDisabled(), true);
   assert.equal(await limitSave.getAttribute('data-help'), '添加配置项后可以保存');
   await limits.getByRole('button', { name: '添加配置项', exact: true }).click();
-  const profile = textbox(limits, '模型配置名称');
-  const window = textbox(limits, '上下文窗口（token）');
-  await limits.getByText('模型配置名称和上下文窗口为必填项。', { exact: true }).waitFor();
+  const profile = textbox(limits, '模型配置名称（必填）');
+  const window = textbox(limits, '上下文窗口（token，必填）');
   await limits.getByText(/输出预留默认为窗口的八分之一/).waitFor();
   assert.equal(await limitSave.isDisabled(), true);
   await profile.fill('limits-fixture');
