@@ -295,8 +295,7 @@ Record publication_change := PublicationChange {
  publication_before : world;
  publication_after : world;
  board_metadata_changed : bool;
- catalog_changed : bool;
- compaction_tasks_changed : unit -> bool
+ catalog_changed : bool
 }.
 Record publication_field := PublicationField {
  publication_name : string;
@@ -313,9 +312,11 @@ Definition feature_field {A} name (select : F.state -> A) (encode : A -> json) :
 
 Definition live_publication_projections : list publication_field := [
  shared_field "sequence" (fun value => number (world_sequence value)) (fun _ => true);
- shared_field "compaction" (fun value => Selvedge.Features.CompactionCodec.state_json
+ PublicationField "compaction" (fun value => Selvedge.Features.CompactionCodec.state_json
    (fun id => find_task id value) (F.feature_compaction (world_features value)))
-   (fun change => if feature_changed F.feature_compaction change then true else compaction_tasks_changed change tt);
+   (fun value => JObject [("policy", Selvedge.Features.CompactionCodec.policy_json
+     (CompactionTypes.maintenance_policy (F.feature_compaction (world_features value))))])
+   (feature_changed (fun features => CompactionTypes.maintenance_policy (F.feature_compaction features)));
  feature_field "title_settings" F.feature_title_settings Selvedge.Features.Observation.title_settings_json;
  shared_field "works" (fun value => JArray (indexed Features.work_json 0
    (IndexedRegistry.contents (Work.work_registry value)))) (fun _ => false);
@@ -336,17 +337,6 @@ Definition project_field value (projection : publication_field) :=
 Definition select_publication (keep : publication_field -> bool) value :=
  map (project_field value) (filter keep live_publication_projections).
 
-Definition compaction_task_index := reuse_observation
- (fun entries : list (N * CompactionTypes.entry) => identity_set (map fst entries)).
-Definition compaction_tasks_affected value impact :=
- match changed_task_rows impact with
- | [] => false
- | rows =>
-   let observed := compaction_task_index (CompactionTypes.maintenance_entries
-     (F.feature_compaction (world_features value))) in
-   existsb (fun row => affected observed (changed_row_id row)) rows
- end.
-
 Definition live_publication_fields (selected : string -> bool) (value : world) :=
  select_publication (fun projection => selected (publication_name projection)) value.
 
@@ -365,8 +355,8 @@ Definition shared_publication_fields selected (catalog_changed projects_changed 
  live_publication_fields selected value
  ++ (if catalog_changed then catalog_publication_fields value else [])
  ++ (if projects_changed then project_publication_fields value else []).
-Definition shared_publication_patch before after board catalog compaction :=
- let change := PublicationChange before after board catalog compaction in
+Definition shared_publication_patch before after board catalog :=
+ let change := PublicationChange before after board catalog in
  JObject (map (fun projection => (publication_name projection, publication_delta projection after))
    (filter (fun projection => publication_affected projection change) live_publication_projections) ++
    (if catalog then catalog_publication_fields after else [])).
@@ -420,20 +410,24 @@ Record commit_impact := CommitImpact {
  instance_changes : list (IndexedRegistry.difference Workflow.execution);
  work_changes : list (IndexedRegistry.difference F.work);
  workflow_changes : list (IndexedRegistry.difference (option Workflow.graph));
+ compaction_changes : list (IndexedRegistry.difference CompactionTypes.entry);
  publish_projects : list N;
  publish_cards : list N;
  publish_instances : list N;
+ publish_compaction : list N;
  publish_shared : unit -> json
 }.
 Definition commit_publication (same_task : task -> task -> bool) (before after : world) : option commit_impact :=
  let changes := fun A => @IndexedRegistry.changes A shared_value shared_value in
+ let compaction value := F.feature_compaction (world_features value) in
  match commit_task_impact same_task before after,
        changes _ (ProjectRegistry.rows (world_project_registry before)) (ProjectRegistry.rows (world_project_registry after)),
        changes _ (BoardFacts.rows before) (BoardFacts.rows after),
        changes _ (instance_rows before) (instance_rows after),
        changes _ (Work.work_registry before) (Work.work_registry after),
-       changes _ (Workflow.definition_registry before) (Workflow.definition_registry after) with
- | Some tasks, Some projects, Some cards, Some instances, Some works, Some workflows =>
+       changes _ (Workflow.definition_registry before) (Workflow.definition_registry after),
+       CompactionTypes.maintenance_changes (compaction before) (compaction after) with
+ | Some tasks, Some projects, Some cards, Some instances, Some works, Some workflows, Some maintenance =>
    let changed := changed_task_rows tasks in
    let board_changed := board_metadata_affected before after in
    let catalog_changed := negb (shared_value (world_environment before) (world_environment after)) in
@@ -449,15 +443,17 @@ Definition commit_publication (same_task : task -> task -> bool) (before after :
      (F.feature_sharing (world_features after))) in
    let affected_projects := if sharing_changed
      then map fst (ProjectRegistry.ordered (world_project_registry after)) else [] in
-   Some (CommitImpact tasks projects cards instances works workflows
+   Some (CommitImpact tasks projects cards instances works workflows maintenance
      (identities (map (IndexedRegistry.difference_id _) projects ++ flat_map project_affected_by_task changed ++
        flat_map project_affected_by_card cards ++ affected_projects))
      affected_cards
      (identities (map (IndexedRegistry.difference_id _) instances ++
         flat_map (fun row => Workflow.task_instances (changed_row_id row) after) changed))
-     (fun _ => shared_publication_patch before after board_changed catalog_changed
-       (fun _ => compaction_tasks_affected after tasks)))
- | _,_,_,_,_,_ => None
+     (identities (map (IndexedRegistry.difference_id _) maintenance ++
+       filter (fun id => match CompactionTypes.maintenance_at id (compaction after) with
+        | Some _ => true | None => false end) (map changed_row_id changed)))
+     (fun _ => shared_publication_patch before after board_changed catalog_changed))
+ | _,_,_,_,_,_,_ => None
  end.
 Definition world_observation (value : world) :=
  let tasks := world_tasks value in

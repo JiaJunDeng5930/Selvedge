@@ -1,7 +1,7 @@
 From Stdlib Require Import String Ascii List Bool NArith.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import RequestEnvelope.
-From Selvedge.Foundation Require KeyedCollection.
+From Selvedge.Foundation Require IndexedRegistry KeyedCollection.
 From Selvedge.Kernel Require Import Domain Compaction ContextSelection.
 Import ListNotations.
 Open Scope N_scope.
@@ -99,13 +99,22 @@ Record entry := Entry {
 Definition empty_entry := Entry None Unmeasured NoJob 0 0 0 None.
 Definition entry_cache_deadline (value : entry) :=
  match entry_cache value with Some cache => cache_deadline cache | None => 0 end.
+Module Entries := IndexedRegistry.Slots.
 Record state := MaintenanceState {
  maintenance_policy : policy;
- maintenance_entries : list (N * entry);
+ maintenance_entries : Entries.t entry;
  maintenance_now : N;
  maintenance_timer : N
 }.
-Definition initial := MaintenanceState initial_policy [] 0 0.
+Definition initial := MaintenanceState initial_policy (Entries.empty entry) 0 0.
+Definition maintenance_at owner (value : state) :=
+ Entries.find (IndexedRegistry.key owner) (maintenance_entries value).
+Definition maintenance_rows (value : state) :=
+ map (fun '(address, entry) => (N.pred (N.pos address), entry))
+   (Entries.elements (maintenance_entries value)).
+Definition maintenance_changes before after :=
+ IndexedRegistry.diff_trie shared_value shared_value
+   (maintenance_entries before) (maintenance_entries after) 0 1 [].
 
 Inductive effect :=
 | ArmClock (deadline : N)

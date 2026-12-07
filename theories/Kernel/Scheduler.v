@@ -284,14 +284,14 @@ Definition effect_requires_commit (request : effect) := match request with
    can change its input. Replacing its history here would reuse a measurement
    or adaptive selection that did not observe that input. The durable
    continuation runs the remaining work in the next ordinary transaction. *)
-Definition advancement := world -> list effect -> option (world * list effect).
+Definition advancement := world -> world -> list effect -> option (world * list effect).
 (* Admission observes each proposed prefix before another step may depend on it.
    A refused next step stays runnable in the retained prefix; the durable
    continuation therefore advances a batch without discarding earlier work. *)
 Fixpoint schedule_with (advance : advancement) (fuel : nat) (execute : executor)
  (permitted : N -> world -> bool) (value : world) (effects : list effect) : world * list effect :=
  if existsb effect_requires_commit effects then (value,continue_runnable permitted value effects) else
- match advance (SideContext.reconcile value) effects with
+ match advance value (SideContext.reconcile value) effects with
  | None => (value,effects ++ [ContinueScheduling])
  | Some (value,effects) =>
  match fuel with
@@ -301,7 +301,7 @@ Fixpoint schedule_with (advance : advancement) (fuel : nat) (execute : executor)
    | Some selected => match selected_native_fork selected value with
      | Some _ => (value,effects ++ [ContinueScheduling])
      | None => let decision := interpret_selected execute selected value in
-       match advance (decision_world decision) (effects ++ decision_effects decision) with
+       match advance value (decision_world decision) (effects ++ decision_effects decision) with
        | None => (value,effects ++ [ContinueScheduling])
        | Some (next,emitted) => schedule_with advance fuel execute permitted next emitted
        end

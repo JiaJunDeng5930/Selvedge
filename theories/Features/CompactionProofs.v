@@ -28,33 +28,6 @@ Module A := Selvedge.Features.Compaction.
 Module P := Selvedge.Kernel.CompactionPlan.
 Module G := Selvedge.Generated.Commands.
 
-Lemma inserted_maintenance_owner_membership selected owner candidates :
- In selected (A.insert_maintenance_owner owner candidates) <->
- selected = owner \/ In selected candidates.
-Proof.
- induction candidates as [|first rest IH]; cbn; [intuition congruence|].
- destruct (N.compare owner first) eqn:Order; cbn.
- - apply N.compare_eq in Order. intuition congruence.
- - intuition congruence.
- - rewrite IH. intuition congruence.
-Qed.
-
-Theorem maintenance_only_visits_known_entries_and_active_tasks owner value :
- In owner (A.maintenance_candidates value) <->
- In owner (map fst (maintenance_entries (A.registry value))) \/
- ((policy_enabled (maintenance_policy (A.registry value)) &&
-   match policy_targets (maintenance_policy (A.registry value)) with [] => false | _ => true end) = true /\
-  In owner (map fst (K.active_tasks value))).
-Proof.
- unfold A.maintenance_candidates.
- generalize (maintenance_entries (A.registry value)) as entries.
- destruct (policy_enabled (maintenance_policy (A.registry value)) &&
-   match policy_targets (maintenance_policy (A.registry value)) with [] => false | _ => true end);
-   intro entries;
-   induction entries as [|[id entry] rest IH]; cbn; try solve [intuition congruence];
-   rewrite inserted_maintenance_owner_membership, IH; intuition congruence.
-Qed.
-
 Lemma admitted_maintenance_runs_its_resolved_plan : forall id request before,
  maintenance_admission id request before = true ->
  exists reference : R.maintenance_reference before id request,
@@ -256,9 +229,9 @@ Theorem an_open_manual_wait_preserves_all_task_state : forall id current before,
 Proof.
  intros; split; [reflexivity|].
  unfold manual_waiting_world, manual_waiting_entry,
-   A.current_entry, A.find_entry, A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.inject, Receiver.keyed, A.with_observation,
+   A.current_entry, A.find_entry, C.maintenance_at, A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.mapped, A.with_observation,
    A.with_measurement, A.with_job, K.with_features, Selvedge.Features.State.with_compaction, set;
- cbn. now rewrite N.eqb_refl.
+ cbn. now rewrite Entries.gss.
 Qed.
 
 (** Results, cancellations and running announcements may close the source.
@@ -483,7 +456,7 @@ Qed.
 
 Theorem live_reconfiguration_cancels_exactly_the_retired_requests : forall value id ticket,
  In (K.MaintainContext (Cancel id ticket)) (K.decision_effects (A.reconfigure value)) <->
- exists entry, In (id,entry) (maintenance_entries (A.registry value)) /\
+ exists entry, In (id,entry) (maintenance_rows (A.registry value)) /\
    (A.measurement_ticket (entry_measurement entry) = Some ticket \/
     A.job_ticket (entry_job entry) = Some ticket \/
     exists task, K.find_task id value = Some task /\
@@ -599,9 +572,9 @@ Proof.
  split.
  - cbn [A.commit A.commit_change CommandResult.accept CommandResult.change_value CommandResult.change_world CommandResult.change_effects A.acknowledged K.accept K.decision_effects]. apply app_nil_r.
  - cbn [A.commit A.commit_change CommandResult.accept CommandResult.change_value CommandResult.change_world CommandResult.change_effects A.acknowledged K.accept K.decision_world].
-   unfold A.current_entry,A.find_entry,A.registry,A.store,A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.inject, Receiver.keyed,A.with_observation,
+   unfold A.current_entry,A.find_entry,C.maintenance_at,A.registry,A.store,A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.mapped,A.with_observation,
      A.with_measurement,A.with_job,K.with_features,Selvedge.Features.State.with_compaction,set;
-   cbn; now rewrite N.eqb_refl.
+   cbn; now rewrite Entries.gss.
 Qed.
 
 Theorem captured_images_select_structured_summary :
@@ -773,9 +746,9 @@ Qed.
 Lemma the_committed_compaction_entry_is_current : forall id entry value effects,
  A.current_entry id (A.registry (K.decision_world (A.commit id entry value effects))) = entry.
 Proof.
- intros. unfold A.commit, A.commit_change, CommandResult.accept, A.acknowledged, A.current_entry, A.find_entry,
-   A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.inject, Receiver.keyed, K.accept, K.with_features,
-   Selvedge.Features.State.with_compaction, set; cbn. now rewrite N.eqb_refl.
+ intros. unfold A.commit, A.commit_change, CommandResult.accept, A.acknowledged, A.current_entry, A.find_entry, C.maintenance_at,
+   A.registry, A.store, A.with_entry, R.compaction_entries, Receiver.install, Receiver.field, Receiver.mapped, K.accept, K.with_features,
+   Selvedge.Features.State.with_compaction, set; cbn. now rewrite Entries.gss.
 Qed.
 
 Definition compaction_failure_task (current : task) (message : string) :=
@@ -883,8 +856,11 @@ Proof.
    + destruct (A.running current); [|discriminate].
      destruct (task_activity current); try discriminate; rewrite Job in Outcome;
        (destruct (A.enabled_target current (A.registry value));
-        [ rewrite NotPending, NotDue, Fresh in Outcome; inversion Outcome; reflexivity
-        | destruct (A.find_entry id (A.registry value)); inversion Outcome; reflexivity ]).
+        [rewrite NotPending, NotDue, Fresh in Outcome | destruct (A.find_entry id (A.registry value))]);
+       repeat match type of Outcome with
+       | context [if ?revision then _ else _] => destruct revision in Outcome
+       end;
+       inversion Outcome; reflexivity.
 Qed.
 
 (** This applies the ordinary post-transition synchronizer to the actual failed

@@ -26,10 +26,32 @@ let work_owners bytes =
     Js.Unsafe.inject (Js.array (Array.of_list rows))
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
 
+let compaction bytes =
+  try
+    let reader = State_wire.start (Js.to_bytestring bytes) in
+    let entries = State_wire.read_list (fun reader ->
+      let id = State_wire.read_big_int reader in
+      let entry = Stored_state.read_compaction_entry reader in
+      Js.Unsafe.obj [|
+        "id", Js.Unsafe.inject (Js.string (Big_int_Z.string_of_big_int id));
+        "data", Js.Unsafe.inject (Js.bytestring (Stored_state.encode_compaction_entry entry)) |]) reader in
+    let now = State_wire.read_big_int reader in
+    let policy = Stored_state.read_compaction_policy reader in
+    let timer = State_wire.read_big_int reader in
+    (* DEFENSE: An incomplete or trailing legacy compaction record cannot be converted. *)
+    if State_wire.remaining reader <> 0 then raise State_wire.Invalid_state;
+    let integer value = Js.bytestring (Stored_state.encode State_wire.write_big_int value) in
+    Js.Unsafe.inject (Js.Unsafe.obj [|
+      "entries", Js.Unsafe.inject (Js.array (Array.of_list entries));
+      "controls", Js.Unsafe.inject (Js.array [| integer now;
+        Js.bytestring (Stored_state.encode_compaction_policy policy); integer timer |]) |])
+  with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
+
 let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeStateConversion" (Js.Unsafe.obj [|
   "workDefinitions", Js.Unsafe.inject (Js.wrap_callback
     (dense_section Stored_state.read_work Stored_state.encode_work));
   "workflowDefinitions", Js.Unsafe.inject (Js.wrap_callback
     (dense_section Stored_state.read_workflow_definition Stored_state.encode_workflow_definition));
-  "workOwners", Js.Unsafe.inject (Js.wrap_callback work_owners)
+  "workOwners", Js.Unsafe.inject (Js.wrap_callback work_owners);
+  "compaction", Js.Unsafe.inject (Js.wrap_callback compaction)
 |])

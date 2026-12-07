@@ -46,6 +46,7 @@ export class Kernel {
             workflowInstances: programUpdate.workflowInstances.map(({ id, text }) => ({ id, value: parseJson(text) })),
             works: programUpdate.works.map(({ id, text }) => ({ id, value: parseJson(text) })),
             workflowDefinitions: programUpdate.workflowDefinitions.map(({ id, text }) => ({ id, value: parseJson(text) })),
+            compactionTasks: programUpdate.compactionTasks.map(({ id, text }) => ({ id, value: parseJson(text) })),
             tasks: programUpdate.tasks.map(({ id, text, appended }) => ({
               id, value: parseJson(text), appended: parseJson(appended),
             })),

@@ -156,6 +156,29 @@ test('automatic compaction meters a conversation after it receives actual input'
   for (const measured of f.meters) assert.ok(JSON.stringify(measured).includes(message));
 });
 
+test('idle cache expiry compacts the conversation without another task command', async t => {
+  const prompt = 'Keep this conversation when its model cache expires.';
+  const summary = 'The idle cache summary is retained.';
+  const summaries = [];
+  const f = await fixture(t, async (body, response) => {
+    if (body.tools.length === 0) {
+      summaries.push(body);
+      finish(response, [item('idle-summary', summary)]);
+    } else finish(response, [item('first-answer', 'The first answer is complete.')]);
+  }, { compaction: {
+    enabled: true, background_percent: 65, blocking_percent: 90, idle_lead_ms: 0,
+    targets: [{ profile: 'fixture', window_tokens: 8192, output_reserve_tokens: 1024,
+      cache_ttl_ms: 1000, method: 'summary' }],
+  } });
+  const { task_id } = await f.post({ op: 'create', profile: 'fixture', message: prompt });
+  await f.waitFor(async () => {
+    const page = await f.post({ op: 'read', task_id });
+    return JSON.stringify(page).includes(summary);
+  }, 'The automatic summary must be committed when the idle cache expires');
+  assert.equal(summaries.length, 1);
+  assert.match(JSON.stringify(summaries[0].input), /Keep this conversation when its model cache expires/);
+});
+
 test('Responses decimal and exponent token counts support actual portable compaction', async t => {
   let spelling = '128.0';
   const summaries = [];

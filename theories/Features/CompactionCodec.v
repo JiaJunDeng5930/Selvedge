@@ -60,7 +60,7 @@ Definition entry_json (id : N) (current : option task) (value : entry) := JObjec
  ("cache_deadline", number (entry_cache_deadline value))].
 Definition state_json (lookup : N -> option task) (value : state) :=
  JObject [("policy", policy_json (maintenance_policy value));
- ("tasks", JArray (map (fun '(id,entry) => entry_json id (lookup id) entry) (maintenance_entries value)))].
+ ("tasks", JArray (map (fun '(id,entry) => entry_json id (lookup id) entry) (maintenance_rows value)))].
 
 Definition decode_budget (window reserve : N) : option token_budget :=
  if Compaction.legal_budget window reserve then

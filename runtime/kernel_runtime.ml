@@ -47,12 +47,15 @@ let restore_state sequence shared tasks titles entities contracts =
     let work_definitions = Model.selvedge_kernel_work_registry_restore (rows 3 Stored_state.decode_work_exn) in
     let workflow_definitions = Model.selvedge_kernel_workflow_definition_registry_restore
       (rows 4 Stored_state.decode_workflow_definition_exn) in
-    let work_owners = Model.selvedge_kernel_work_ownership_restore
-      (Array.to_list (Array.map (fun row ->
+    let sparse_rows kind decode = Array.to_list (Array.map (fun row ->
         Big_int_Z.big_int_of_string (Printf.sprintf "%.0f" (number row "id")),
-        Stored_state.decode_work_owner_exn (bytes row)) (Js.to_array entities.(5)))) in
+        decode (bytes row)) (Js.to_array entities.(kind))) in
+    let work_owners = Model.selvedge_kernel_work_ownership_restore
+      (sparse_rows 5 Stored_state.decode_work_owner_exn) in
+    let compaction_entries = Model.selvedge_kernel_compaction_registry_restore
+      (sparse_rows 6 Stored_state.decode_compaction_entry_exn) in
     let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows
-      ~work_definitions ~workflow_definitions ~work_owners in
+      ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries in
     if Model.selvedge_kernel_history_references_valid restored then Js.Unsafe.inject restored
     else Js.Unsafe.inject Js.null
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
@@ -122,7 +125,8 @@ let entity_writes impact =
   rows 2 Stored_state.encode_workflow impact.Publication.instance_changes @
   rows 3 Stored_state.encode_work impact.Publication.work_changes @
   rows 4 Stored_state.encode_workflow_definition impact.Publication.workflow_changes @
-  rows 5 Stored_state.encode_work_owner impact.Publication.task_changes.Publication.changed_work_owners
+  rows 5 Stored_state.encode_work_owner impact.Publication.task_changes.Publication.changed_work_owners @
+  rows 6 Stored_state.encode_compaction_entry impact.Publication.compaction_changes
   |> Array.of_list |> Js.array
 
 let row id text =
@@ -205,6 +209,8 @@ let observe_patch next impact changes =
     "workflowDefinitions", Js.Unsafe.inject (Js.array (Array.of_list
       (publish_ids (List.map (fun change -> change.IndexedRegistry.difference_id) impact.Publication.workflow_changes)
         Model.selvedge_kernel_workflow_definition_at next)));
+    "compactionTasks", Js.Unsafe.inject (Js.array (Array.of_list
+      (publish_ids impact.Publication.publish_compaction Model.selvedge_kernel_compaction_publication_at next)));
     "tasks", Js.Unsafe.inject (Js.array (Array.of_list tasks));
     "references", Js.Unsafe.inject (Js.array (Array.of_list references))
   |]

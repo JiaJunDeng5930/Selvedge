@@ -18,7 +18,7 @@ async function sourceJournal(t) {
   return { directory, filename };
 }
 
-test('converting a stopped journal retains Work membership and published Workflow records', async t => {
+test('converting a stopped journal retains Work, Workflow and compaction records', async t => {
   const { directory, filename } = await sourceJournal(t);
   const source = new DatabaseSync(filename, { readOnly: true });
   const metadata = source.prepare('SELECT namespace, sequence FROM state').get();
@@ -63,6 +63,9 @@ test('converting a stopped journal retains Work membership and published Workflo
   const instance = program.workflow_instances.find(row => row.instance_id === 0);
   assert.equal(instance.definition.name, 'Release migration');
   assert.equal(instance.message_preview, 'Retain a completed instance.');
+  const maintenance = program.compaction.tasks.find(row => row.task_id === 4);
+  assert.equal(maintenance?.useful_revision, 5);
+  assert.equal(maintenance.maintained_revision, 0);
   await command({ op: 'set_workflow_archived', workflow_id: 1, archived: false });
   const history = await fetch(`${running.address}/api/browser/state?history=3`, { headers });
   assert.equal(history.status, 200);

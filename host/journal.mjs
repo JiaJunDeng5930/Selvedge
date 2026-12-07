@@ -22,7 +22,7 @@ export const stateSchemaVersion = 7;
 
 export const stateEntitiesSchema = `
   CREATE TABLE state_entities (
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 5),
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 6),
     id INTEGER NOT NULL CHECK (id >= 0), data BLOB NOT NULL,
     PRIMARY KEY (kind, id)
   ) STRICT, WITHOUT ROWID;
@@ -106,15 +106,16 @@ export function readState(database) {
     if (tasks[id] === undefined) throw new Error('Invalid Selvedge stored title owner');
     return { id, data: Buffer.from(data).toString('latin1') };
   });
-  const entities = [[], [], [], [], [], []];
+  const entities = [[], [], [], [], [], [], []];
   for (const { kind, id, data } of database.prepare('SELECT kind, id, data FROM state_entities ORDER BY kind, id').all()) {
     const records = entities[kind];
+    const keyedByTask = kind === 5 || kind === 6;
     // DEFENSE: Missing rows must not reassign stable identities during restoration.
-    if (records === undefined || (kind === 5 ? tasks[id] === undefined : id !== records.length)) {
+    if (records === undefined || (keyedByTask ? tasks[id] === undefined : id !== records.length)) {
       throw new Error('Invalid Selvedge stored entity registry');
     }
     const bytes = Buffer.from(data).toString('latin1');
-    records.push(kind === 5 ? { id, data: bytes } : bytes);
+    records.push(keyedByTask ? { id, data: bytes } : bytes);
   }
   return { namespace: record.namespace, schema: record.schema, sequence: integer(record.sequence, 'state sequence'),
     shared, tasks, titles, entities, contracts };

@@ -25,7 +25,9 @@ function json(response, value, status = 200) {
 }
 
 /** A real service whose only fake boundary is the explicitly controlled model HTTP peer. */
-export async function interactiveMarkdownFixture({ taskTitle = prompt => prompt.split('\n')[0], cloud = false } = {}) {
+export async function interactiveMarkdownFixture({
+  taskTitle = prompt => prompt.split('\n')[0], cloud = false, compaction,
+} = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'selvedge-interactive-browser-')));
   const requests = [];
   const failures = [];
@@ -60,6 +62,7 @@ export async function interactiveMarkdownFixture({ taskTitle = prompt => prompt.
   });
   const endpoint = `${await listening(upstream)}/responses`;
   const config = validateConfig({ ...defaultConfig, port: 0, chatgpt: false,
+    ...(compaction === undefined ? {} : { compaction }),
     cloud: cloud ? { backend: 'tencent_cvm', tencent_cvm: {
       region: 'ap-guangzhou', zone: 'ap-guangzhou-3', image_id: 'img-fixture', instance_type: 'S5.MEDIUM2',
       vpc_id: 'vpc-fixture', subnet_id: 'subnet-fixture', security_group_ids: ['sg-fixture'], key_id: 'skey-fixture',

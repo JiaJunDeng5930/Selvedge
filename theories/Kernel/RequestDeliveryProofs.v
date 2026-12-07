@@ -234,16 +234,16 @@ Qed.
 
 Local Opaque RequestDelivery.normalization Delivery.fits RequestDelivery.finish.
 Theorem budget_admission_checks_the_final_envelope_and_its_continuation :
- forall reply value effects next emitted,
- RequestDelivery.advance reply value effects = Some (next,emitted) ->
+ forall reply prior value effects next emitted,
+ RequestDelivery.advance reply prior value effects = Some (next,emitted) ->
  Delivery.fits true (RequestDelivery.finish (Decision next reply emitted)) = true /\
  Delivery.fits true (RequestDelivery.finish
    (RequestDelivery.continuing (Decision next reply emitted))) = true.
 Proof.
- intros reply value effects next emitted Accepted.
+ intros reply prior value effects next emitted Accepted.
  unfold RequestDelivery.advance in Accepted.
  destruct (if existsb Scheduler.frozen_inference effects then (value,effects)
-   else DecisionComposition.maintain Selvedge.Features.Compaction.synchronize_all reply value effects)
+   else DecisionComposition.maintain (Selvedge.Features.Compaction.synchronize_since prior) reply value effects)
    as [current pending].
  destruct (RequestDelivery.normalization reply current pending) as [prepared_world prepared_effects].
  cbn [decision_world decision_effects] in Accepted.

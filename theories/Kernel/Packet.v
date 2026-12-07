@@ -34,6 +34,9 @@ Definition workflow_registry_restore (instances : list Selvedge.Features.Workflo
 Definition work_registry_restore := @IndexedRegistry.from_list Selvedge.Features.Domain.work.
 Definition workflow_definition_registry_restore := @IndexedRegistry.from_list (option Selvedge.Features.Workflow.graph).
 Definition work_ownership_restore := WorkOwnership.restore.
+Definition compaction_registry_restore (entries : list (N * Selvedge.Features.CompactionTypes.entry)) :=
+ fold_left (fun rows '(id, entry) => IndexedRegistry.Slots.add (IndexedRegistry.key id) entry rows)
+   entries (IndexedRegistry.Slots.empty Selvedge.Features.CompactionTypes.entry).
 Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.title_state)) :=
  fold_left (fun titles '(id, title) => IndexedRegistry.Slots.add (IndexedRegistry.key id) title titles)
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
@@ -45,6 +48,11 @@ Definition workflow_instance_at := Publication.workflow_instance_at.
 Definition work_publication_at := Publication.work_publication_at.
 Definition workflow_definition_at := Publication.workflow_definition_at.
 Definition project_publication_at := Publication.project_publication_at.
+Definition compaction_publication_at id value :=
+ match Compaction.find_entry id (Compaction.registry value) with
+ | Some entry => Selvedge.Features.CompactionCodec.entry_json id (find_task id value) entry
+ | None => JNull
+ end.
 Definition task_publication := Publication.task_publication.
 Definition task_history_since := task_history_after.
 Definition empty_history := @ChunkedSequence.empty message.

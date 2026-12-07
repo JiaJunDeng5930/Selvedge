@@ -241,25 +241,30 @@ let () =
   let contract_field = qualified task_owner "task_contract" in
   let metadata = List.filter (fun (field, _) -> not (List.mem field [history_field; "task_contract"])) task_fields in
   let feature_owner, feature_fields = world_fields (List.assoc "world_features" fields) nodes in
+  let compaction_owner, compaction_fields = world_fields (List.assoc "feature_compaction" feature_fields) nodes in
+  let compaction_controls = List.remove_assoc "maintenance_entries" compaction_fields in
   let _, project_fields = world_fields (List.assoc "world_project_registry" fields) nodes in
   let board_owner, board_fields = world_fields (List.assoc "feature_board" feature_fields) nodes in
   let _, workflow_fields = world_fields (List.assoc "feature_instances" feature_fields) nodes in
-  let dense_row registry =
-    let _, registry_fields = world_fields registry nodes in
-    match List.assoc "entries" registry_fields with
+  let sparse_row slots =
+    match slots with
     | Ref ref_id -> (match nodes.(ref_id) with
       | Variant (_, cases) -> (match List.assoc "Node" cases with
         | [_; Option row; _] -> row
         | _ -> fail "unexpected stored registry node")
       | _ -> fail "unexpected stored registry table")
     | _ -> fail "unexpected stored registry entries" in
+  let dense_row registry =
+    let _, registry_fields = world_fields registry nodes in
+    sparse_row (List.assoc "entries" registry_fields) in
   let entities = [
     "project", dense_row (List.assoc "rows" project_fields);
     "card", dense_row (List.assoc "board_card_registry" board_fields);
     "workflow", dense_row (List.assoc "rows" workflow_fields);
     "work", dense_row (List.assoc "feature_works" feature_fields);
     "workflow_definition", dense_row (List.assoc "feature_workflows" feature_fields);
-    "work_owner", Primitive "big_int"
+    "work_owner", Primitive "big_int";
+    "compaction_entry", sparse_row (List.assoc "maintenance_entries" compaction_fields)
   ] in
   let title = match Array.to_list (Array.mapi (fun index node -> match node with
     | Variant (_, cases) when List.mem_assoc "TitlePending" cases -> Some (Ref index)
@@ -267,15 +272,18 @@ let () =
     | [title] -> title
     | _ -> fail "kernel state must contain one title state declaration" in
   let shared_features = List.filter (fun (name, _) ->
-    not (List.mem name ["feature_titles"; "feature_instances"; "feature_board"; "feature_works"; "feature_workflows"; "feature_task_owners"])) feature_fields in
+    not (List.mem name ["feature_titles"; "feature_instances"; "feature_board"; "feature_works";
+      "feature_workflows"; "feature_task_owners"; "feature_compaction"])) feature_fields in
   let board_metadata = List.remove_assoc "board_card_registry" board_fields in
   let feature_prefix = qualified owner "world_features" ^ "." in
   let board_prefix = feature_prefix ^ qualified feature_owner "feature_board" ^ "." in
+  let compaction_prefix = feature_prefix ^ qualified feature_owner "feature_compaction" ^ "." in
   let shared = List.filter (fun (name, _) ->
     not (List.mem name ["world_task_registry"; "world_project_registry"; "world_sequence"; "world_features"])) fields in
   let sections = List.map (fun (name, shape) -> qualified owner name, shape) shared
     @ List.map (fun (name, shape) -> feature_prefix ^ qualified feature_owner name, shape) shared_features
-    @ List.map (fun (name, shape) -> board_prefix ^ qualified board_owner name, shape) board_metadata in
+    @ List.map (fun (name, shape) -> board_prefix ^ qualified board_owner name, shape) board_metadata
+    @ List.map (fun (name, shape) -> compaction_prefix ^ qualified compaction_owner name, shape) compaction_controls in
   write_file (Filename.concat directory "state-shape.txt") (fun output ->
     let roots = List.map (fun (name, shape) -> "task metadata " ^ name, shape) metadata
       @ ["task contract", contract; "task history", history; "task title", title]
@@ -309,6 +317,9 @@ let () =
       Printf.fprintf output
         "let encode_%s = encode %s\nlet read_%s = %s\nlet decode_%s_exn = decode_exn read_%s\n"
         name (codec_name "write" shape) name (codec_name "read" shape) name name) entities;
+    let policy = List.assoc "maintenance_policy" compaction_controls in
+    Printf.fprintf output "let read_compaction_policy = %s\nlet encode_compaction_policy = encode %s\n"
+      (codec_name "read" policy) (codec_name "write" policy);
     let items = variables (List.map snd metadata) in
     let assignments = List.map2 (fun (field, _) (name, _) -> qualified task_owner field ^ " = " ^ name)
       metadata items in
@@ -322,7 +333,7 @@ let () =
         "  (match before with Some previous when %s previous.%s value.%s -> ()\n   | _ -> updates := (%d, encode %s value.%s) :: !updates);\n"
         (comparison shape) name name id (codec_name "write" shape) name) sections;
     Printf.fprintf output "  List.rev !updates\n";
-    Printf.fprintf output "let restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows ~work_definitions ~workflow_definitions ~work_owners =\n";
+    Printf.fprintf output "let restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries =\n";
     Printf.fprintf output "  (* DEFENSE: A truncated or additional section cannot reconstruct this world. *)\n";
     Printf.fprintf output "  if Array.length sections <> %d then raise Wire.Invalid_state;\n" (List.length sections);
     List.iteri (fun id (_, shape) -> Printf.fprintf output "  let value%d = decode_exn %s sections.(%d) in\n"
@@ -332,12 +343,16 @@ let () =
     let board_assignments = (qualified board_owner "board_card_registry" ^ " = cards") ::
       assignments_for board_owner (List.length shared + List.length shared_features) board_metadata in
     let board = "{ " ^ String.concat "; " board_assignments ^ " }" in
+    let compaction_assignments = (qualified compaction_owner "maintenance_entries" ^ " = compaction_entries") ::
+      assignments_for compaction_owner (List.length sections - List.length compaction_controls) compaction_controls in
+    let compaction = "{ " ^ String.concat "; " compaction_assignments ^ " }" in
     let feature_assignments = (qualified feature_owner "feature_titles" ^ " = titles") ::
       (qualified feature_owner "feature_board" ^ " = " ^ board) ::
       (qualified feature_owner "feature_instances" ^ " = workflows") ::
       (qualified feature_owner "feature_works" ^ " = work_definitions") ::
       (qualified feature_owner "feature_workflows" ^ " = workflow_definitions") ::
       (qualified feature_owner "feature_task_owners" ^ " = work_owners") ::
+      (qualified feature_owner "feature_compaction" ^ " = " ^ compaction) ::
       assignments_for feature_owner (List.length shared) shared_features in
     let features = "{ " ^ String.concat "; " feature_assignments ^ " }" in
     let assignments = (qualified owner "world_task_registry" ^ " = tasks") ::

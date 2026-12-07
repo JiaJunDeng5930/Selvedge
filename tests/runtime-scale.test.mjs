@@ -10,6 +10,59 @@ import { taskIdle } from './support.mjs';
 const taskEntry = (page, id) => page.getByRole('navigation', { name: 'Task tree', exact: true })
   .locator(`[data-task-id="${id}"] > [data-task-tree-row] > button[data-semantic-key="open"]`);
 
+test('archiving a Workflow stays responsive with completed conversations under automatic compaction', { timeout: 120000 }, async t => {
+  const fixture = await interactiveMarkdownFixture({ compaction: {
+    enabled: true, background_percent: 65, blocking_percent: 90, idle_lead_ms: 60000,
+    targets: [{ profile: 'interactive', window_tokens: 8192, output_reserve_tokens: 1024,
+      cache_ttl_ms: null, method: 'summary' }],
+  } });
+  t.after(() => fixture.close());
+  const headers = { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' };
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers, body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  const { workflow_id } = await command({ op: 'create_workflow', name: 'Selected Workflow',
+    nodes: [{ key: 'start', kind: 'entrance' }, { key: 'finish', kind: 'exit' }],
+    connections: [{ key: 'complete', source: 'start', target: 'finish' }],
+  });
+  let archived = false;
+  async function archiveTime() {
+    const samples = [];
+    for (let sample = 0; sample < 18; sample++) {
+      const started = performance.now();
+      archived = !archived;
+      await command({ op: 'set_workflow_archived', workflow_id, archived });
+      samples.push(performance.now() - started);
+    }
+    return samples.slice(3).toSorted((left, right) => left - right)[7];
+  }
+  const small = await archiveTime();
+
+  for (let index = 0; index < 256; index++) {
+    const request = fixture.requests.length;
+    const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Complete the measured task.' });
+    const deadline = Date.now() + 10000;
+    while (!fixture.requests[request] && Date.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[request]);
+    fixture.finish(request, { text: 'The short conversation is complete.' });
+    await taskIdle(fixture.running.service, task_id, 30000);
+  }
+  const response = await fetch(`${fixture.running.address}/api/browser/state`, { headers });
+  assert.equal(response.status, 200);
+  const { program } = await response.json();
+  assert.equal(program.compaction.tasks.length, 256);
+  assert.ok(program.compaction.tasks.every(entry => entry.state === 'idle'));
+  const large = await archiveTime();
+  assert.ok(large < 4 * small + 8,
+    `Workflow archive took ${small.toFixed(1)} ms before and ${large.toFixed(1)} ms after the completed conversations`);
+});
+
 test('switching, editing, sending and scoped search stay responsive in a thousand-conversation workspace', { timeout: 120000 }, async t => {
   const { page, command, running, root } = await browserFixture(t);
   const prompt = 'The selected conversation in a retained workspace.';
