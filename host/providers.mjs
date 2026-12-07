@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { parseJson, stringifyJson } from './codec.mjs';
 import { events, readText } from './network.mjs';
 import { authorize } from './chatgpt-account.mjs';
-import { boundary, prepareProviderEffect } from './public/model-boundary.mjs';
+import { boundary, prepareProviderEffect, providerStream } from './public/model-boundary.mjs';
 import { requestHeaders } from './model-request.mjs';
 import { imageDataURL } from './files.mjs';
 import { requestChatGPTWeb, cancelChatGPTWeb } from './chatgpt-web.mjs';
@@ -221,13 +221,10 @@ export async function requestProviderSSE(session, effect, prepared, limits,
     error.provider_code = providerCode;
     throw error;
   }
-  let state = { output_started: false, completed_items: [] };
-  const operation = session.account ? 'backend.codex_stream_step' : 'backend.stream_step';
+  const stream = providerStream({ account: session.account, compaction: effect.kind === 'context_compaction' });
   for await (const data of events(response.body, limits.frame_bytes)) {
     if (data === '[DONE]') break;
-    const event = parseJson(data);
-    const step = boundary(operation, { effect: { kind: effect.kind }, event, state });
-    state = step.state;
+    const step = stream('event', parseJson(data));
     switch (step.action) {
       case 'delta': onDelta(step.text, step.index); break;
       case 'terminal': {

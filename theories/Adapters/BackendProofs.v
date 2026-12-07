@@ -1,4 +1,5 @@
-From Stdlib Require Import String List Bool NArith Sorting.Permutation Sorting.Sorted Lia.
+From Stdlib Require Import String List Bool NArith Sorting.Sorted
+  FSets.FMapFacts Structures.OrderedTypeEx.
 From Selvedge.Foundation Require Import Json JsonObjects TextJson CallWire NumbersProofs.
 From Selvedge.Kernel Require Import ContextSelection.
 From Selvedge.Adapters Require Import Common ProviderCatalog BackendHistory BackendRequests BackendResponses RetryAfter BackendRetry Backends Api.
@@ -64,242 +65,119 @@ Proof.
    [now apply andb_true_iff in Supported|discriminate].
 Qed.
 
-Lemma completed_item_roundtrip : forall item,
- decode_completed (encode_completed item) = item.
+Module CompletedFacts := FMapFacts.WFacts_fun OrderedTypeEx.N_as_OT CompletedItems.
+Definition stepped_response session event := response (fst (Api.provider_stream_step session event)).
+Definition stream_reply session event := get (snd (Api.provider_stream_step session event)) "value".
+
+Local Lemma finalized_step state event index :
+ str event "type" = "response.output_item.done" ->
+ wire_natural (get event "output_index") = Some index ->
+ is_object (get event "item") = true ->
+ conflicts_at state index (get event "item") = false ->
+ step event state = (remember_completed index (get event "item") state,Continue).
 Proof.
- intros [index value].
- change (CompletedItem
-   (match Numbers.parse_natural (Numbers.show_natural index) with Some value => value | None => 0 end)
-   value = CompletedItem index value).
- now rewrite natural_print_parse.
+ intros Kind Index Item New. unfold step. rewrite Kind. cbn -[wire_natural conflicts_at].
+ rewrite Index, Item. change (conflicts_at (exposed event state) index (get event "item") = false) in New.
+ rewrite New. reflexivity.
 Qed.
 
-Lemma response_stream_roundtrip : forall state,
- decode_stream (encode_stream state) = state.
+Theorem public_stream_step_preserves_provider_order : forall session event,
+ Sorted (fun left right => fst left < fst right)
+   (CompletedItems.elements (completed_items (stepped_response session event))).
+Proof. intros. apply CompletedItems.elements_3. Qed.
+
+Theorem public_finalized_output_retains_every_item : forall session event index,
+ let observed := provider_event session event in
+ str observed "type" = "response.output_item.done" ->
+ wire_natural (get observed "output_index") = Some index ->
+ is_object (get observed "item") = true ->
+ conflicts_at (response session) index (get observed "item") = false ->
+ str (stream_reply session event) "action" = "continue" /\
+ CompletedItems.find index (completed_items (stepped_response session event)) = Some (get observed "item") /\
+ forall other, index <> other ->
+ CompletedItems.find other (completed_items (stepped_response session event)) =
+ CompletedItems.find other (completed_items (response session)).
 Proof.
- intros [started values].
- change (ResponseStream started (map decode_completed (map encode_completed values)) =
-   ResponseStream started values).
- rewrite map_map; f_equal.
- induction values as [|first rest IH]; cbn [map]; [reflexivity|].
- now rewrite completed_item_roundtrip, IH.
+ intros session event index observed Kind Index Item Admitted.
+ unfold stream_reply, stepped_response, Api.provider_stream_step, advance_stream. fold observed.
+ rewrite (finalized_step (response session) observed index Kind Index Item Admitted).
+ destruct (compacting_context session).
+ all: split; [reflexivity|]; split.
+ all: try (apply CompletedFacts.add_eq_o; reflexivity).
+ all: intros other Different; now apply CompletedFacts.add_neq_o.
 Qed.
 
-Lemma fresh_completed_item_has_no_conflict : forall values item,
- Forall (fun previous => completed_index previous <> completed_index item) values ->
- conflict values (completed_index item) (completed_value item) = false.
+Theorem public_conflicting_finalized_output_fails : forall session event previous index,
+ let observed := provider_event session event in
+ str observed "type" = "response.output_item.done" ->
+ wire_natural (get observed "output_index") = Some index ->
+ is_object (get observed "item") = true ->
+ CompletedItems.find index (completed_items (response session)) = Some previous ->
+ JsonObjects.equivalent previous (get observed "item") = false ->
+ str (stream_reply session event) "action" = "failure" /\
+ get (stream_reply session event) "recoverable" = JBool false.
 Proof.
- intros values item Fresh; unfold conflict.
- induction Fresh as [|first rest Different Fresh IH]; cbn [existsb]; [reflexivity|].
- apply N.eqb_neq in Different; now rewrite Different, IH.
+ intros session event previous index observed Kind Index Item Found Different.
+ unfold stream_reply, Api.provider_stream_step, advance_stream. fold observed.
+ unfold step. rewrite Kind. cbn -[wire_natural conflicts_at]. rewrite Index, Item.
+ unfold conflicts_at. change (CompletedItems.find index
+   (completed_items (exposed observed (response session))) = Some previous) in Found.
+ rewrite Found, Different. destruct (compacting_context session); split; reflexivity.
 Qed.
 
-Lemma insert_fresh_completed_item_keeps_all_outputs : forall values item,
- Forall (fun previous => completed_index previous <> completed_index item) values ->
- Permutation (insert_completed item values) (item :: values).
+Theorem public_completed_response_preserves_durable_output : forall session event first rest,
+ let observed := provider_event session event in
+ str observed "type" = "response.completed" ->
+ str (get observed "response") "status" = "completed" ->
+ get (get observed "response") "output" = JArray (first :: rest) ->
+ str (stream_reply session event) "action" = "terminal" /\
+ get (stream_reply session event) "output" = JArray (first :: rest).
 Proof.
- intros values item Fresh; induction Fresh as [|first rest Different Fresh IH]; cbn [insert_completed].
- - reflexivity.
- - destruct (completed_index item <? completed_index first); [reflexivity|].
-   assert (Equal : N.eqb (completed_index item) (completed_index first) = false)
-     by (apply N.eqb_neq; congruence).
-   rewrite Equal. eapply Permutation_trans; [apply perm_skip; exact IH|apply perm_swap].
+ intros session event first rest observed Kind Status Output.
+ unfold stream_reply, Api.provider_stream_step, advance_stream. fold observed.
+ unfold step. rewrite Kind. cbn -[terminal_action]. rewrite Status, String.eqb_refl.
+ unfold terminal_action. rewrite Output. destruct (compacting_context session); split; reflexivity.
 Qed.
 
-Lemma insert_completed_preserves_forall : forall (property : completed_item -> Prop) values item,
- property item -> Forall property values -> Forall property (insert_completed item values).
+Theorem public_completed_response_retains_finalized_output : forall session event first rest,
+ let observed := provider_event session event in
+ str observed "type" = "response.completed" ->
+ str (get observed "response") "status" = "completed" ->
+ (get (get observed "response") "output" = JNull \/
+  get (get observed "response") "output" = JArray []) ->
+ CompletedItems.elements (completed_items (response session)) = first :: rest ->
+ str (stream_reply session event) "action" = "terminal" /\
+ get (stream_reply session event) "output" = JArray (map snd (first :: rest)) /\
+ get (stream_reply session event) "output_indices" =
+   JArray (map (fun entry => number (fst entry)) (first :: rest)).
 Proof.
- intros property values item Item Values; induction Values as [|first rest First Rest IH]; cbn [insert_completed].
- - now constructor.
- - destruct (completed_index item <? completed_index first); [now repeat constructor|].
-   destruct (N.eqb (completed_index item) (completed_index first)); now constructor.
+ intros session event first rest observed Kind Status Output Retained.
+ unfold stream_reply, Api.provider_stream_step, advance_stream. fold observed.
+ unfold step. rewrite Kind. cbn -[terminal_action]. rewrite Status, String.eqb_refl.
+ unfold terminal_action.
+ change (CompletedItems.elements (completed_items (exposed observed (response session))) = first :: rest) in Retained.
+ destruct Output as [Output|Output]; rewrite Output, Retained;
+   destruct (compacting_context session); repeat split; reflexivity.
 Qed.
 
-Lemma insert_completed_item_keeps_provider_order : forall values item,
- StronglySorted (fun left right => completed_index left < completed_index right) values ->
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (insert_completed item values).
+Theorem public_nonterminal_events_cannot_release_durable_output : forall session event,
+ let observed := provider_event session event in
+ str observed "type" <> "response.completed" ->
+ str (stream_reply session event) "action" <> "terminal".
 Proof.
- intros values item Ordered; induction Ordered as [|first rest Ordered IH Above].
- - cbn [insert_completed]; repeat constructor.
- - cbn [insert_completed].
-   destruct (completed_index item <? completed_index first) eqn:Before.
-   + apply N.ltb_lt in Before. constructor.
-     * now constructor.
-     * constructor; [exact Before|]. eapply Forall_impl; [|exact Above].
-       intros value Later; cbn in *; lia.
-   + destruct (N.eqb (completed_index item) (completed_index first)) eqn:Equal.
-     * apply N.eqb_eq in Equal. constructor; [exact Ordered|].
-       eapply Forall_impl; [|exact Above]. intros value Later; cbn in *; lia.
-     * constructor; [exact IH|]. apply insert_completed_preserves_forall; [|exact Above].
-       apply N.ltb_ge in Before; apply N.eqb_neq in Equal; lia.
-Qed.
-
-Lemma response_step_preserves_provider_order : forall event state,
- StronglySorted (fun left right => completed_index left < completed_index right) (completed_items state) ->
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (fst (step event state))).
-Proof.
- intros event state Ordered; unfold step; cbn [exposed completed_items].
- destruct (String.eqb (str event "type") "response.output_text.delta"); [exact Ordered|].
- destruct (String.eqb (str event "type") "response.output_item.done").
- - destruct (wire_natural (get event "output_index")) as [index|]; destruct (is_object (get event "item"));
-     cbn [fst completed_items]; try exact Ordered.
-   destruct (conflict (completed_items state) index (get event "item")); cbn [fst completed_items];
-     [exact Ordered|now apply insert_completed_item_keeps_provider_order].
- - destruct (String.eqb (str event "type") "response.completed"); [exact Ordered|].
-   destruct (existsb (String.eqb (str event "type")) ["error";"response.failed";"response.incomplete"]); exact Ordered.
-Qed.
-
-Theorem public_stream_step_preserves_provider_order : forall source,
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (decode_stream (get source "state"))) ->
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (decode_stream (get (get (Api.call "backend.stream_step" source) "value") "state"))).
-Proof.
- intros source Ordered.
- pose proof (response_step_preserves_provider_order (get source "event")
-   (decode_stream (get source "state")) Ordered) as Preserved.
- change (Api.call "backend.stream_step" source) with (stream_step source).
- unfold stream_step.
- destruct (step (get source "event") (decode_stream (get source "state"))) as [next action]; cbn [fst] in Preserved.
- destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); destruct action;
-   change (StronglySorted (fun left right => completed_index left < completed_index right)
-     (completed_items (decode_stream (encode_stream next))));
-   now rewrite response_stream_roundtrip.
-Qed.
-
-Theorem public_codex_stream_step_preserves_provider_order : forall source,
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (decode_stream (get source "state"))) ->
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (decode_stream (get (get (Api.call "backend.codex_stream_step" source) "value") "state"))).
-Proof.
- intros source Ordered.
- pose proof (public_stream_step_preserves_provider_order
-   (JObject [("effect",get source "effect");
-     ("event",codex_event (get source "event") (decode_stream (get source "state")));
-     ("state",get source "state")]) Ordered) as Preserved.
- change (StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (decode_stream
-   (get (get (codex_stream_step source) "value") "state")))).
- exact Preserved.
-Qed.
-
-Theorem public_finalized_output_retains_every_item : forall source index,
- str (get source "event") "type" = "response.output_item.done" ->
- wire_natural (get (get source "event") "output_index") = Some index ->
- is_object (get (get source "event") "item") = true ->
- StronglySorted (fun left right => completed_index left < completed_index right)
-   (completed_items (decode_stream (get source "state"))) ->
- Forall (fun previous => completed_index previous <> index)
-   (completed_items (decode_stream (get source "state"))) ->
- exists retained,
- decode_stream (get (get (Api.call "backend.stream_step" source) "value") "state") =
-   ResponseStream true retained /\
- str (get (Api.call "backend.stream_step" source) "value") "action" = "continue" /\
- Permutation retained (CompletedItem index
-   (get (get source "event") "item") :: completed_items (decode_stream (get source "state"))) /\
- StronglySorted (fun left right => completed_index left < completed_index right) retained.
-Proof.
- intros source index Kind Index Item Ordered Fresh.
- set (incoming := CompletedItem index (get (get source "event") "item")).
- set (retained := insert_completed incoming (completed_items (decode_stream (get source "state")))).
- assert (NoConflict : conflict (completed_items (decode_stream (get source "state")))
-   index (get (get source "event") "item") = false)
-   by (apply (fresh_completed_item_has_no_conflict _ incoming); exact Fresh).
- assert (Step : Api.call "backend.stream_step" source = encode_action (ResponseStream true retained) Continue).
- { change (stream_step source = encode_action (ResponseStream true retained) Continue).
-   unfold stream_step, step; rewrite Kind; cbn -[wire_natural].
-   rewrite Index, Item; cbn [andb exposed completed_items conflict decode_stream].
-   unfold conflict, decode_stream in NoConflict; cbn [completed_items] in NoConflict; rewrite NoConflict.
-   destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); reflexivity. }
- exists retained; rewrite Step; split.
- - change (decode_stream (encode_stream (ResponseStream true retained)) = ResponseStream true retained).
-   apply response_stream_roundtrip.
- - split; [reflexivity|]. split.
-   + apply insert_fresh_completed_item_keeps_all_outputs; exact Fresh.
-   + now apply insert_completed_item_keeps_provider_order.
-Qed.
-
-Theorem public_conflicting_finalized_output_fails : forall source previous index,
- str (get source "event") "type" = "response.output_item.done" ->
- wire_natural (get (get source "event") "output_index") = Some index ->
- is_object (get (get source "event") "item") = true ->
- In previous (completed_items (decode_stream (get source "state"))) ->
- completed_index previous = index ->
- JsonObjects.equivalent (completed_value previous) (get (get source "event") "item") = false ->
- str (get (Api.call "backend.stream_step" source) "value") "action" = "failure" /\
- get (get (Api.call "backend.stream_step" source) "value") "recoverable" = JBool false.
-Proof.
- intros source previous index Kind Index Item Member Coordinate Different.
- assert (Conflict : conflict (completed_items (decode_stream (get source "state")))
-   index (get (get source "event") "item") = true).
- { unfold conflict; apply existsb_exists; exists previous; split; [exact Member|].
-   now rewrite Coordinate, N.eqb_refl, Different. }
- change (Api.call "backend.stream_step" source) with (stream_step source).
- unfold stream_step, step; rewrite Kind; cbn -[wire_natural].
- rewrite Index, Item; cbn [andb exposed completed_items conflict decode_stream].
- unfold conflict, decode_stream in Conflict; cbn [completed_items] in Conflict; rewrite Conflict.
- destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); split; reflexivity.
-Qed.
-
-Theorem public_completed_response_preserves_durable_output : forall source first rest,
-  str (get source "event") "type" = "response.completed" ->
-  str (get (get source "event") "response") "status" = "completed" ->
-  get (get (get source "event") "response") "output" = JArray (first :: rest) ->
-  str (get (Api.call "backend.stream_step" source) "value") "action" = "terminal" /\
-  get (get (Api.call "backend.stream_step" source) "value") "output" = JArray (first :: rest).
-Proof.
- intros source first rest kind completed output.
- change (str (get (BackendResponses.stream_step source) "value") "action" = "terminal" /\
-   get (get (BackendResponses.stream_step source) "value") "output" = JArray (first :: rest)).
- unfold BackendResponses.stream_step,step. rewrite kind. cbn.
- rewrite completed,String.eqb_refl. unfold terminal_action. rewrite output. cbn [is_array items].
- destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); split; reflexivity.
-Qed.
-
-Theorem public_completed_response_retains_finalized_output : forall source first rest,
- str (get source "event") "type" = "response.completed" ->
- str (get (get source "event") "response") "status" = "completed" ->
- (get (get (get source "event") "response") "output" = JNull \/
-  get (get (get source "event") "response") "output" = JArray []) ->
- completed_items (decode_stream (get source "state")) = first :: rest ->
- str (get (Api.call "backend.stream_step" source) "value") "action" = "terminal" /\
- get (get (Api.call "backend.stream_step" source) "value") "output" =
-   JArray (map completed_value (first :: rest)) /\
- get (get (Api.call "backend.stream_step" source) "value") "output_indices" =
-   JArray (map (fun item => number (completed_index item)) (first :: rest)).
-Proof.
- intros source first rest Kind Completed Output Retained.
- change (Api.call "backend.stream_step" source) with (stream_step source).
- unfold stream_step, step; rewrite Kind; cbn.
- rewrite Completed, String.eqb_refl. unfold terminal_action.
- destruct Output as [Output|Output]; rewrite Output; cbn [is_array items length Nat.eqb negb andb exposed completed_items];
-   rewrite Retained; destruct (String.eqb (str (get source "effect") "kind") "context_compaction");
-   repeat split; reflexivity.
-Qed.
-
-Theorem public_nonterminal_events_cannot_release_durable_output : forall source,
-  str (get source "event") "type" <> "response.completed" ->
-  str (get (Api.call "backend.stream_step" source) "value") "action" <> "terminal".
-Proof.
- intros source nonterminal.
- change (str (get (BackendResponses.stream_step source) "value") "action" <> "terminal").
- unfold BackendResponses.stream_step,step.
- destruct (String.eqb (str (get source "event") "type") "response.output_text.delta");
-   [destruct (wire_natural (get (get source "event") "output_index"));
-    destruct (is_text (get (get source "event") "delta"))|];
-   try (destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); discriminate).
- destruct (String.eqb (str (get source "event") "type") "response.output_item.done").
- - destruct (wire_natural (get (get source "event") "output_index"));
-     destruct (is_object (get (get source "event") "item"));
-     try (destruct (conflict _ _ _));
-     destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); discriminate.
- - apply String.eqb_neq in nonterminal. rewrite nonterminal.
-   destruct (existsb (String.eqb (str (get source "event") "type"))
-     ["error";"response.failed";"response.incomplete"]);
-     destruct (String.eqb (str (get source "effect") "kind") "context_compaction"); discriminate.
+ intros session event observed Nonterminal.
+ unfold stream_reply, Api.provider_stream_step, advance_stream. fold observed.
+ unfold step.
+ destruct (String.eqb (str observed "type") "response.output_text.delta");
+   [destruct (wire_natural (get observed "output_index"));
+     destruct (is_text (get observed "delta"))|];
+   try (destruct (compacting_context session); discriminate).
+ destruct (String.eqb (str observed "type") "response.output_item.done").
+ - destruct (wire_natural (get observed "output_index")); destruct (is_object (get observed "item"));
+     try (destruct (conflicts_at _ _ _)); destruct (compacting_context session); discriminate.
+ - apply String.eqb_neq in Nonterminal. rewrite Nonterminal.
+   destruct (existsb (String.eqb (str observed "type")) ["error";"response.failed";"response.incomplete"]);
+     destruct (compacting_context session); discriminate.
 Qed.
 
 Theorem public_frozen_account_rejects_another_identity : forall source,

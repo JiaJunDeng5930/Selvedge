@@ -1,6 +1,6 @@
 import { callStructured, createDispatch, createRpc, createAudioSession, createAudioTransport,
   createRemoteTransport, createRemoteConnector, createRemotePairing, createLocalResource, createCloudResource,
-  createHostStream, prepareProviderEffect as prepareNativeProviderEffect } from './generated/host-model.mjs';
+  createHostStream, createProviderStream, prepareProviderEffect as prepareNativeProviderEffect } from './generated/host-model.mjs';
 import { JsonNumber, numberFromJsonToken, parseJson, stringifyJson } from './json-tokens.mjs';
 
 export function unwrapResult(envelope) {
@@ -65,3 +65,4 @@ export const remotePairing = () => openController(createRemotePairing).call;
 export const localResource = input => openController(createLocalResource, input);
 export const cloudResource = input => openController(createCloudResource, input);
 export const hostStreamController = () => openController(createHostStream).call;
+export const providerStream = input => openController(createProviderStream, input).call;

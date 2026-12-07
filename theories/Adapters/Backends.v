@@ -125,8 +125,6 @@ Definition call (select_history : list json -> string -> list json) operation so
   else if String.eqb operation "backend.request_size" then request_size source
   else if String.eqb operation "backend.http_headers" then http_headers source
   else if String.eqb operation "backend.http_failure" then http_failure source
-  else if String.eqb operation "backend.stream_step" then BackendResponses.stream_step source
-  else if String.eqb operation "backend.codex_stream_step" then BackendResponses.codex_stream_step source
   else if String.eqb operation "backend.retry" then BackendRetry.retry source
   else if String.eqb operation "backend.support" then support source
   else if String.eqb operation "backend.echo" then echo source

@@ -1,7 +1,7 @@
 From Stdlib Require Import String.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Kernel Require Import Context Domain Compaction Conversation ContextSelection.
-From Selvedge.Adapters Require Import Common Rpc Configuration Http Effects Audio AccountTransport BrowserAdapters BrowserObservations Plugins Evaluator Accounts Web Backends.
+From Selvedge.Adapters Require Import Common Rpc Configuration Http Effects Audio AccountTransport BrowserAdapters BrowserObservations Plugins Evaluator Accounts Web Backends BackendResponses.
 From Selvedge.Adapters Require Import HostDispatch HostResources HostRemote HostRemoteTransport HostContext HostProcess HostAudio.
 Open Scope string_scope.
 
@@ -25,6 +25,8 @@ Definition cloud_resource_initial := HostResources.cloud_initial.
 Definition cloud_resource_step := HostResources.cloud_step.
 Definition browser_live_stream_initial := BrowserAdapters.host_stream_initial.
 Definition browser_live_stream_step := BrowserAdapters.host_stream_step.
+Definition provider_stream_initial := BackendResponses.begin_stream.
+Definition provider_stream_step := BackendResponses.advance_stream.
 
 Definition call (operation : string) (source : json) : json :=
   if starts operation "control.resource" then HostResources.call operation source

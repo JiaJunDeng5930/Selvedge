@@ -359,6 +359,57 @@ test('a large reply becomes durable and reaches the next model request within bu
   assert.equal(page.messages[0].content.item.content[0].text, large.last);
 });
 
+test('a multi-item model stream settles finalized output within the reading budget', { timeout: 60000 }, async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  const headers = { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' };
+  async function command(input) {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers, body: JSON.stringify(input),
+    });
+    const reply = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(reply).slice(0, 400));
+    assert.equal(reply.ok, true, JSON.stringify(reply).slice(0, 400));
+    return reply.result;
+  }
+  const event = value => `data: ${JSON.stringify(value)}\n\n`;
+  async function completeStream(size) {
+    const request = fixture.requests.length;
+    const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Collect the finalized records.' });
+    const deadline = performance.now() + 10000;
+    while (!fixture.requests[request] && performance.now() < deadline) await delay(5);
+    assert.ok(fixture.requests[request], 'The model receives the report request');
+
+    const id = index => `msg_${request}_${index}`;
+    const frames = Array.from({ length: size }, (_, offset) => {
+      const index = size - offset - 1;
+      return event({ type: 'response.output_item.done', output_index: 2 * index,
+        item: { id: id(index), type: 'message', role: 'assistant',
+          content: [{ type: 'output_text', text: `Finalized record ${index}.` }] },
+      });
+    }).join('');
+    const terminal = event({ type: 'response.completed', response: { status: 'completed' } });
+    const started = performance.now();
+    fixture.requests[request].response.end(frames + terminal);
+    const { cursor } = await taskIdle(fixture.running.service, task_id, 35000);
+    const tail = await command({ op: 'read', task_id, after: cursor - 1, limit: 1 });
+    const elapsed = performance.now() - started;
+    assert.ok(cursor >= size, `The stream settled ${cursor} positions for ${size} records`);
+    assert.equal(tail.messages[0].content.item.id, id(size - 1));
+
+    for (const offset of [0, size / 2, size - 8]) {
+      const page = await command({ op: 'read', task_id, after: cursor - size + offset, limit: 8 });
+      assert.deepEqual(page.messages.map(message => [message.origin.part, message.content.item.id]),
+        Array.from({ length: 8 }, (_, index) => [2 * (offset + index), id(offset + index)]));
+    }
+    return elapsed;
+  }
+  const small = await completeStream(128);
+  const large = await completeStream(4096);
+  assert.ok(large < 4 * small + 2000,
+    `Finalized output took ${small.toFixed(0)} ms for 128 items and ${large.toFixed(0)} ms for 4,096`);
+});
+
 test('opening and continuing a long committed conversation stays within the reading budget', { timeout: 120000 }, async t => {
   const fixture = await browserFixture(t);
   const { page, command, running } = fixture;
