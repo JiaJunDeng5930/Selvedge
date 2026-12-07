@@ -7,6 +7,7 @@ const checkout = path.resolve(plugin, '../..');
 const sources = {
   'host-model.mjs': '.build/host-model.mjs',
   'json-tokens.mjs': 'host/public/json-tokens.mjs',
+  'lossless-json.mjs': 'host/public/lossless-json.mjs',
   'model-boundary.mjs': 'host/public/model-boundary.mjs',
   'opaque-credentials.mjs': 'host/opaque-credentials.mjs',
   'file-io.mjs': 'host/file-io.mjs',
