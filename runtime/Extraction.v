@@ -42,6 +42,18 @@ Extract Constant Json.reuse_projection =>
          | None -> observe source
          | Some (prior, result) -> advance prior source result in
        cached := Some (source, result); result)".
+Extract Constant Json.reuse_transition =>
+ "(fun observe ->
+   let module Js = Js_of_ocaml.Js in
+   let cache = Js.Unsafe.new_obj (Js.Unsafe.pure_js_expr ""WeakMap"") [||] in
+   fun before after advance ->
+   let prior = match Js.Optdef.to_option
+     (Js.Unsafe.meth_call cache ""get"" [| Js.Unsafe.inject before |]) with
+     | Some projection -> projection
+     | None -> observe before in
+   let projection, result = advance prior in
+   ignore (Js.Unsafe.meth_call cache ""set"" [| Js.Unsafe.inject after; Js.Unsafe.inject projection |]);
+   result)".
 
 (* Native strings report their byte length without recursively copying suffixes.
    Convert that representable native length to the exact extracted nat. *)
