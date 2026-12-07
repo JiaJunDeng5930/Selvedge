@@ -1,8 +1,8 @@
 import { callStructured as browserCall, publishBrowserDocument } from './generated/browser-model.mjs';
 import { callStructured as interactionCall, prepareInteraction, rebaseInteraction, preparedInteractionCall,
   publishNativeDocument, publishNativeRegion, publishNativeStream } from './generated/interaction-model.mjs';
-import { invoke, numberText, unwrapResult } from './model-boundary.mjs';
-import { numberFromJsonToken } from './json-tokens.mjs';
+import { invoke, unwrapResult } from './model-boundary.mjs';
+import { numberFromJsonToken, numberText } from './lossless-json.mjs';
 import { programObservation } from './program-updates.mjs';
 
 export const browser = (operation, source) => invoke(browserCall, operation, source);

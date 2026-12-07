@@ -1,5 +1,6 @@
 import { parentPort } from 'node:worker_threads';
 import * as model from '../.build/kernel-model.mjs';
+import { parseJson, numberText } from './public/lossless-json.mjs';
 
 let world = model.initial();
 let candidate;
@@ -24,11 +25,17 @@ parentPort.on('message', ({ input, operation, committed }) => {
       });
       return;
     }
-    const output = operation === 'assess' ? model.assess(input, world) : model.packet(input, world);
-    if (output.inputError) {
-      parentPort.postMessage({ inputError: output.inputError });
+    let decoded;
+    try {
+      // The journal has already encoded this private frame and checked its byte limit.
+      decoded = model.decodeInput(parseJson(input), numberText);
+    // DEFENSE: A serialized callback can contain text or nesting rejected by native domain admission.
+    } catch (error) {
+      if (!(error instanceof TypeError || error instanceof RangeError)) throw error;
+      parentPort.postMessage({ inputError: { name: error.name, message: error.message } });
       return;
     }
+    const output = operation === 'assess' ? model.assess(decoded, world) : model.packet(decoded, world);
     if (operation === 'assess') {
       parentPort.postMessage({ text: output.envelope });
       return;

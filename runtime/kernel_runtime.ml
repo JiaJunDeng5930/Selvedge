@@ -140,16 +140,9 @@ let storage before next impact changes =
     "tasks", Js.Unsafe.inject (task_writes changes);
     "entities", Js.Unsafe.inject (entity_writes impact);
     "titles", Js.Unsafe.inject (title_writes impact.Publication.task_changes) |]
-let input_error name message =
-  Js.Unsafe.obj [| "inputError", Js.Unsafe.inject (Js.Unsafe.obj [|
-    "name", Js.Unsafe.inject (Js.string name);
-    "message", Js.Unsafe.inject (Js.string message)
-  |]) |]
-let with_input source apply =
-  match Model.selvedge_parse_input_json (Js.to_string source) with
-  | TextJson.InputAccepted value -> apply value
-  | TextJson.InputInvalid -> input_error "TypeError" "Invalid domain JSON input"
-  | TextJson.InputNestingExceeded -> input_error "RangeError" Model.selvedge_input_nesting_error
+let decode_input source number_text =
+  Json.of_js_exn source ~number_text:(fun value ->
+    Js.Unsafe.fun_call number_text [| value |])
 let observe world =
   let program, task_tools = Model.selvedge_kernel_world_observation world in
   let catalogs = Js.Unsafe.new_obj (Js.Unsafe.pure_js_expr "Map") [||] in
@@ -214,7 +207,7 @@ let observe_patch next impact changes =
     "tasks", Js.Unsafe.inject (Js.array (Array.of_list tasks));
     "references", Js.Unsafe.inject (Js.array (Array.of_list references))
   |]
-let packet source world = with_input source (fun input ->
+let packet input world =
   match Model.selvedge_kernel_journal_publication Stored_state.same_world Stored_state.same_task input world with
   (* DEFENSE: Archival retains task and title identities; deletion cannot publish a partial commit. *)
   | None -> invalid_arg "The committed task or title registry cannot lose an identity"
@@ -231,12 +224,13 @@ let packet source world = with_input source (fun input ->
       "programUpdate", update;
       "reconcileRemote", Js.Unsafe.inject (Js.bool (world != next && Model.selvedge_kernel_remote_reconciliation_needed world next));
       "envelope", Js.Unsafe.inject (Js.string (Json.stringify envelope))
-    |])
-let assess source world = with_input source (fun input ->
+    |]
+let assess input world =
   Js.Unsafe.obj [| "envelope", Js.Unsafe.inject
-    (Js.string (Json.stringify (Model.selvedge_kernel_assess input world))) |])
+    (Js.string (Json.stringify (Model.selvedge_kernel_assess input world))) |]
 let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeKernel" (Js.Unsafe.obj [|
   "initial", Js.Unsafe.inject (Js.wrap_callback initial);
+  "decodeInput", Js.Unsafe.inject (Js.wrap_callback decode_input);
   "packet", Js.Unsafe.inject (Js.wrap_callback packet);
   "initialShared", Js.Unsafe.inject (Js.wrap_callback initial_shared);
   "restoreState", Js.Unsafe.inject (Js.wrap_callback restore_state);
