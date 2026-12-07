@@ -437,6 +437,33 @@ test('opening and continuing a long committed conversation stays within the read
   assert.ok(large.search < small.search + 15,
     `P90 first-page search latency went from ${small.search.toFixed(1)} ms to ${large.search.toFixed(1)} ms`);
 
+  const middle = reading.getByText(`Stored report item ${largeSize / 2}.`, { exact: true });
+  const viewport = await reading.boundingBox();
+  assert.ok(viewport);
+  const offset = await middle.evaluate(node => {
+    const message = node.getBoundingClientRect();
+    const reader = node.closest('[data-reading-root]').getBoundingClientRect();
+    return (message.top + message.bottom - reader.top - reader.bottom) / 2;
+  });
+  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
+  await page.mouse.wheel(0, offset);
+  const inReader = node => {
+    const message = node.getBoundingClientRect();
+    const reader = node.closest('[data-reading-root]').getBoundingClientRect();
+    return message.top >= reader.top && message.bottom <= reader.bottom;
+  };
+  const passage = await middle.elementHandle();
+  await page.waitForFunction(inReader, passage, { timeout: 5000 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await passage.evaluate(inReader), 'The older passage stays in view after layout settles');
+  assert.equal(await passage.evaluate(node => {
+    const message = node.closest('[data-surface-role="assistant-message"]');
+    return getComputedStyle(message.querySelector('[data-agent-attribution]')).display;
+  }), 'none', 'Consecutive paragraphs retain a single visible assistant attribution');
+  const latest = page.getByRole('button', { name: '返回最新消息', exact: true });
+  await latest.click();
+  await latest.waitFor({ state: 'hidden' });
+
   const next = fixture.requests.length;
   const followUp = 'Continue the stored report.';
   await page.getByRole('main').getByRole('combobox', { name: 'Message', exact: true }).fill(followUp);

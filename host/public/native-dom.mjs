@@ -105,6 +105,24 @@ export class Presentation {
     this.markdownRecords = new Set();
     this.pendingMarkdown = new Set();
     this.readingRoots = new Set();
+    this.readingBlockNodes = new Set();
+    this.readingBlockWidths = new WeakMap();
+    // Let the browser skip an off-screen block only after normal layout has measured it.
+    this.readingBlocks = new ResizeObserver(entries => {
+      for (const { target, contentBoxSize: [size] } of entries) {
+        if (!target.isConnected || size.blockSize === 0) continue;
+        const previousWidth = this.readingBlockWidths.get(target);
+        this.readingBlockWidths.set(target, size.inlineSize);
+        if (previousWidth !== size.inlineSize && target.hasAttribute('data-reading-block-measured')) {
+          this.invalidateReadingBlock(target);
+          continue;
+        }
+        const reserved = `${size.blockSize}px`;
+        if (target.style.getPropertyValue('--reading-block-size') !== reserved)
+          target.style.setProperty('--reading-block-size', reserved);
+        target.toggleAttribute('data-reading-block-measured', true);
+      }
+    });
     this.prefixFields = new Set();
     this.prefixActions = new Set();
     this.styleTexts = new Map();
@@ -324,6 +342,10 @@ export class Presentation {
     }
     if (next.has('data-reading-root')) this.readingRoots.add(node);
     else if (record.attributes.has('data-reading-root')) this.readingRoots.delete(node);
+    if (next.has('data-reading-block') && !record.attributes.has('data-reading-block')) {
+      this.readingBlockNodes.add(node);
+      this.readingBlocks.observe(node);
+    }
     record.attributes = next;
     if (next.has('value') && 'value' in node && !this.isolated && this.callbacks.fieldSession) {
       const identity = stringifyJson({ key: record.key, owner: record.metadata.field_session?.owner });
@@ -500,6 +522,7 @@ export class Presentation {
     this.markdownRecords.delete(record);
     this.pendingMarkdown.delete(record);
     this.readingRoots.delete(record.node);
+    if (this.readingBlockNodes.delete(record.node)) this.readingBlocks.unobserve(record.node);
     this.prefixFields.delete(record.node);
     this.prefixActions.delete(record);
     if (this.records.get(record.key) === record) this.records.delete(record.key);
@@ -901,6 +924,17 @@ export class Presentation {
       if (!this.markdownPending(record)) this.pendingMarkdown.delete(record);
     return this.pendingMarkdown.size === 0;
   }
+  invalidateReadingBlock(node) {
+    node.removeAttribute('data-reading-block-measured');
+    this.readingBlocks.unobserve(node);
+    this.readingBlocks.observe(node);
+  }
+  prepareReadingBlockLayout(width, fontSize) {
+    if (width === this.readingBlockViewport && fontSize === this.readingBlockFontSize) return;
+    this.readingBlockViewport = width;
+    this.readingBlockFontSize = fontSize;
+    for (const node of this.readingBlockNodes) this.invalidateReadingBlock(node);
+  }
   async whenCaughtUp() {
     const pending = [];
     for (const record of this.pendingMarkdown)
@@ -922,6 +956,8 @@ export class Presentation {
     reconcile(this.root, []); this.records.clear(); this.targets.clear(); this.modal = null;
     this.markdownRecords.clear(); this.pendingMarkdown.clear(); this.prefixFields.clear(); this.prefixActions.clear();
     this.readingRoots.clear();
+    this.readingBlocks.disconnect();
+    this.readingBlockNodes.clear();
     this.mounts.clear(); this.mountRoots.clear(); this.pendingTargets.clear();
     this.document = null; this.focusScope = []; this.pendingFocus = null;
     this.targetUpdates.clear(); this.updatedTargets.clear();

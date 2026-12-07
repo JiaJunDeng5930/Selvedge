@@ -751,7 +751,9 @@ async function refreshPhysical() {
   measuring = (async () => {
     do {
       measureAgain = false;
-      const requestedRootFontSize = physical.viewport().root_font_size_milli;
+      const viewport = physical.viewport();
+      const requestedRootFontSize = viewport.root_font_size_milli;
+      renderer.prepareReadingBlockLayout(viewport.width, requestedRootFontSize);
       const specs = browser('font_specs', { root_font_size_milli: requestedRootFontSize });
       const observedGeneration = publication.generation;
       let observations;
@@ -1149,17 +1151,26 @@ function tableHeadingInView(row, top, bottom) {
   const bounds = heading.getBoundingClientRect();
   return bounds.bottom > top && bounds.top < bottom ? heading : null;
 }
-function visibleTableReadingRow(reader, top, bottom) {
-  for (const table of reader.querySelectorAll('[data-reading-anchor] .physical-markdown > .markdown > .table-scroll')) {
-    const anchor = table.closest('[data-reading-anchor]');
-    const bounds = table.getBoundingClientRect();
+function* visibleReadingSections(reader, top, bottom) {
+  for (const section of reader.children) {
+    const bounds = section.getBoundingClientRect();
     if (bounds.top >= bottom) break;
-    if (bounds.bottom <= top) continue;
-    for (const row of table.querySelectorAll('tbody > tr')) {
-      const bounds = row.getBoundingClientRect();
+    if (bounds.bottom > top) yield section;
+  }
+}
+function visibleTableReadingRow(reader, top, bottom) {
+  for (const section of visibleReadingSections(reader, top, bottom)) {
+    for (const table of section.querySelectorAll('[data-reading-anchor] .physical-markdown > .markdown > .table-scroll')) {
+      const anchor = table.closest('[data-reading-anchor]');
+      const bounds = table.getBoundingClientRect();
       if (bounds.top >= bottom) break;
-      if (bounds.top >= top && bounds.bottom <= bottom) {
-        return { anchor, node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+      if (bounds.bottom <= top) continue;
+      for (const row of table.querySelectorAll('tbody > tr')) {
+        const bounds = row.getBoundingClientRect();
+        if (bounds.top >= bottom) break;
+        if (bounds.top >= top && bounds.bottom <= bottom) {
+          return { anchor, node: row, offset: bounds.top - top, heading: tableHeadingInView(row, top, bottom) };
+        }
       }
     }
   }
@@ -1258,6 +1269,14 @@ function observeReadingAnchor(node, state, selected) {
   const retained = visibleReadingAnchors.get(node);
   const retainedBox = retained && node.contains(retained) && retained.getBoundingClientRect();
   const spansTop = bounds => bounds && bounds.top <= top && bounds.bottom > top;
+  function* visibleTargets(root, selector) {
+    if (root !== node) { yield* root.querySelectorAll(selector); return; }
+    // A coordinate read inside a skipped block forces Chromium to lay it out.
+    for (const section of visibleReadingSections(node, top, bottom)) {
+      if (section.matches(selector)) yield section;
+      yield* section.querySelectorAll(selector);
+    }
+  }
   const firstVisible = (root, selector, outermost = true) => {
     // Jump straight to the painted passage after a scrollbar jump. Retain
     // document order if several matching elements enclose the same point.
@@ -1269,7 +1288,7 @@ function observeReadingAnchor(node, state, selected) {
       if (spansTop(bounds)) return hit;
     }
     // Gaps between articles and overlays can cover the sampling point.
-    for (const target of root.querySelectorAll(selector)) {
+    for (const target of visibleTargets(root, selector)) {
       const bounds = target.getBoundingClientRect();
       if (bounds.bottom > top && bounds.top < bottom) return target;
     }

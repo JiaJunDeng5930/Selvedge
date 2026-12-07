@@ -28,6 +28,17 @@
   contain: layout;
   container: conversation-reader / inline-size;
 }
+[data-reading-block] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--reader-message-gap);
+  min-inline-size: 0;
+}
+[data-reading-block][data-reading-block-measured] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--reading-block-size);
+}
 @container conversation-reader (max-width: 440px) {
   [data-surface-role="user-message"] {
     max-inline-size: calc(100% - 12px) !important;
@@ -1043,7 +1054,13 @@ button[data-tool-call-toggle]:has([data-tool-approval-denied]) {
 [data-task-commentary] > [data-agent-attribution],
 :is([data-task-process-shell], [data-surface-role="assistant-message"]) +
   :is([data-task-process-shell], [data-surface-role="assistant-message"]) > [data-agent-attribution],
+[data-reading-block]:has(> :is([data-task-process-shell], [data-surface-role="assistant-message"]):last-child) +
+  [data-reading-block] > :is([data-task-process-shell], [data-surface-role="assistant-message"]):first-child > [data-agent-attribution],
+[data-reading-block]:has(> :is([data-task-process-shell], [data-surface-role="assistant-message"]):last-child) +
+  :is([data-task-process-shell], [data-surface-role="assistant-message"]) > [data-agent-attribution],
 :is([data-task-process-shell], [data-surface-role="assistant-message"]) +
+  [data-semantic-key="timeline-tail"] > [data-semantic-key="generated-output"]:first-child > [data-agent-attribution],
+[data-reading-block]:has(> :is([data-task-process-shell], [data-surface-role="assistant-message"]):last-child) +
   [data-semantic-key="timeline-tail"] > [data-semantic-key="generated-output"]:first-child > [data-agent-attribution],
 [data-semantic-key="generated-output"] + [data-semantic-key="generated-output"] > [data-agent-attribution] {
   display: none;

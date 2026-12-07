@@ -36,6 +36,20 @@ Definition card_title_parts (text : string) : list DOM.node :=
  end.
 Definition flag (value:bool) := if value then "true" else "false".
 Definition empty := JObject [].
+Definition reading_history_block key index children :=
+ DOM.Element (key++"/reading-block/"++show_nat index)%string "div"
+   [("data-reading-block","")] [] [] empty children.
+Fixpoint reading_history_blocks key index count pending blocks (children : list DOM.node) :=
+ match children with
+ | [] => List.rev_append blocks (List.rev pending)
+ | [tail] => List.rev_append blocks (List.rev_append pending [tail])
+ | child :: rest =>
+   let pending := child :: pending in
+   if Nat.eqb (S count) 64 then
+     reading_history_blocks key (S index) 0 []
+       (reading_history_block key index (List.rev pending) :: blocks) rest
+   else reading_history_blocks key index (S count) pending blocks rest
+ end.
 Definition task_row_native_key key := (key++"/row")%string.
 Definition event key generation name kind gesture :=
  DOM.Binding name kind (DOM.ElementTarget key (Gesture.gesture_name gesture) generation).
@@ -1329,7 +1343,8 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
     |_=>[] end) [] empty children
  |S.ReadingTimeline task_view reader_generation=>element "section"
  [("data-reading-root","true");("data-task-id",text_number(NavigationIdentity.task_view_task task_view));
-  ("data-reader-generation",text_number reader_generation)] [] empty children
+  ("data-reader-generation",text_number reader_generation)] [] empty
+   (reading_history_blocks key 0 0 [] [] children)
  |S.PageBody page=>DOM.Element key (role_tag role) attrs (styles++Layout.page_properties env page) [] empty children
  |S.PageRegion region position=>
    let region_attr:=[("data-page-region",Composition.region_name region)] in
