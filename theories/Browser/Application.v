@@ -121,6 +121,22 @@ Record region_update := RegionUpdate {
   region_scopes : option (list Focus.scope);
   region_with_workspace : bool
 }.
+Record region_change := RegionChange {
+  changed_identity : string;
+  changed_roots : list region_root;
+  changed_nodes : list (S.node Input.input);
+  changed_owner : option string
+}.
+Record region_plan := RegionPlan {
+  plan_changes : list region_change;
+  plan_placements : list json;
+  plan_row_cache : list mounted_region;
+  plan_scopes : option (list Focus.scope);
+  plan_page : bool;
+  plan_route_changed : bool;
+  plan_layers : bool;
+  plan_theme : bool
+}.
 (** Native inputs use the bindings of the committed presentation. Full and
     partial publications replace bindings only after their DOM is installed. *)
 Record prepared := Prepared {
@@ -132,27 +148,33 @@ Record prepared := Prepared {
   prepared_stream_update : option (list LiveUpdate.part_update);
   prepared_controls : option published_controls;
   prepared_region_update : option region_update;
+  prepared_region_plan : option region_plan;
   prepared_input : option Input.input
 }.
 Definition context_for_state snapshot current encoded env :=
- Prepared snapshot current encoded env None None None None None.
+ Prepared snapshot current encoded env None None None None None None.
 Definition with_controls context controls :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
    (prepared_environment context) (prepared_previous context) (prepared_stream_update context) controls (prepared_region_update context)
-   (prepared_input context).
+   None (prepared_input context).
 Definition last_publication context :=
  Some (prepared_world context, prepared_state context, prepared_encoding context, prepared_environment context).
 Definition carry_publication previous context :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
    (prepared_environment context) (prepared_previous previous) (prepared_stream_update context) (prepared_controls previous)
-   (prepared_region_update context) (prepared_input context).
+   (prepared_region_update context) None (prepared_input context).
 Definition committed context controls :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
-   (prepared_environment context) (last_publication context) None (Some controls) None None.
+   (prepared_environment context) (last_publication context) None (Some controls) None None None.
 Definition with_input context input :=
  Prepared (prepared_world context) (prepared_state context) (prepared_encoding context)
    (prepared_environment context) (prepared_previous context) (prepared_stream_update context) (prepared_controls context)
-   (prepared_region_update context) (Some input).
+   (prepared_region_update context) None (Some input).
+Definition retain_region_plan (selected : prepared) plan (current : prepared) :=
+ let ready := if shared_value (prepared_state selected) (prepared_state current) then plan else None in
+ Prepared (prepared_world current) (prepared_state current) (prepared_encoding current)
+   (prepared_environment current) (prepared_previous current) (prepared_stream_update current)
+   (prepared_controls current) (prepared_region_update current) ready (prepared_input current).
 Definition previous_context context :=
  publication<-prepared_previous context;;
  let '(world, current, encoding, env):=publication in
@@ -276,25 +298,9 @@ Definition refresh_roots context (roots : list region_root) decision :=
  let available:=flat_map (fun root=>S.node_actions (snd (region_node root))) roots in
  SA.append decision (SA.refresh (prepared_world context) available (SA.result_state decision)).
 
-Record region_change := RegionChange {
-  changed_identity : string;
-  changed_roots : list region_root;
-  changed_nodes : list (S.node Input.input);
-  changed_owner : option string
-}.
 Definition broad_change name roots previous := RegionChange name roots previous None.
 Definition child_change view name roots previous :=
  RegionChange name roots previous (Some (conversation_owner view)).
-Record region_plan := RegionPlan {
-  plan_changes : list region_change;
-  plan_placements : list json;
-  plan_row_cache : list mounted_region;
-  plan_scopes : option (list Focus.scope);
-  plan_page : bool;
-  plan_route_changed : bool;
-  plan_layers : bool;
-  plan_theme : bool
-}.
 Definition region_node_keys nodes := map (@S.node_key Input.input) nodes.
 Definition cached_region_entry controls key :=
  find (fun entry=>String.eqb key (mounted_identity entry)) (published_regions controls).
@@ -834,7 +840,8 @@ Definition planned_regions (context : prepared) : option region_plan :=
   flat_map local_placements visible)%list in
  Some (RegionPlan changes places (map fst rows) scopes main route_changed layers_changed theme).
 Definition native_planned request context : option ((json * list DOM.node) * prepared) :=
- plan<-planned_regions context;; controls<-prepared_controls context;;
+ plan<-match prepared_region_plan context with Some plan=>Some plan |None=>planned_regions context end;;
+ controls<-prepared_controls context;;
  env<-prepared_environment context;; generation<-natural_field "generation" request;;
  let changes:=plan_changes plan in
  let roots:=flat_map changed_roots changes in
@@ -891,8 +898,8 @@ Definition native_region request context :=
  |None=>native_planned request context end.
 Definition refresh context decision :=
  match planned_regions context with
- |Some plan=>refresh_roots context (flat_map changed_roots (plan_changes plan)) decision
- |None=>decision end.
+ |Some plan=>(refresh_roots context (flat_map changed_roots (plan_changes plan)) decision,Some plan)
+ |None=>(decision,None) end.
 
 Definition input_publication input current updated :=
  let changed:=if Input.semantic_change input then "advance" else "present" in
@@ -955,19 +962,20 @@ Definition finish_input context input raw project stepped :=
  let updated:=prepare(SA.result_state stepped) in
  let changed:=negb (Json.equal (prepared_encoding context) (prepared_encoding updated)) in
  let region:=bind project (fun choose=>choose context updated) in
- let decision:=restore_rejected_field input raw
-  (match region with
-   |Some patch=>if region_with_workspace patch then
-      refresh_roots updated (region_roots patch) (refresh updated stepped)
-     else refresh_roots updated (region_roots patch) stepped
+ let '(observed,plan):=match region with
+   |Some patch=>
+     let '(decision,plan):=if region_with_workspace patch then refresh updated stepped else (stepped,None) in
+     (refresh_roots updated (region_roots patch) decision,plan)
    |None=>match input with Input.Snapshot|Input.EnvironmentObserved=>refresh updated stepped
-     |_=>if changed then refresh updated stepped else stepped end end) in
+     |_=>if changed then refresh updated stepped else (stepped,None) end end in
+ let decision:=restore_rejected_field input raw observed in
  let final:=prepare(SA.result_state decision) in
  let region:=if Json.equal (prepared_encoding updated) (prepared_encoding final) then region
     else bind project (fun choose=>choose context final) in
  let published:=Prepared (prepared_world final) (prepared_state final) (prepared_encoding final)
-    (prepared_environment final) (prepared_previous final) None (prepared_controls final) region (Some input) in
- (decision,input_publication input (prepared_encoding context) (prepared_encoding final),published).
+   (prepared_environment final) (prepared_previous final) None (prepared_controls final) region None (Some input) in
+ (decision,input_publication input (prepared_encoding context) (prepared_encoding final),
+   retain_region_plan updated plan published).
 Definition run_input request context namespace input raw:=
  let stepped:=native_step namespace (prepared_world context) (flag "semantic_lagged" request)
     input raw (prepared_state context) in
@@ -1014,15 +1022,15 @@ Definition run_stream_with_synchronization request context namespace source :=
  let prepare_current current:=with_input (with_state context current) input in
  match stream_projection namespace source context next with
  |None=>let observed:=prepare_current(SA.result_state stepped)in
-   let decision:=refresh observed stepped in
-   finish decision (prepare_current(SA.result_state decision))
+   let '(decision,plan):=refresh observed stepped in
+   finish decision (retain_region_plan observed plan (prepare_current(SA.result_state decision)))
  |Some change=>
    let decision:=stepped in
    let final:=next in
    let present document patch :=
     if stable_stream_context context final document then
      Some(Prepared snapshot (prepared_state final)(prepared_encoding final)
-       (prepared_environment final)(prepared_previous context) patch(prepared_controls context) None (Some input))
+       (prepared_environment final)(prepared_previous context) patch(prepared_controls context) None None (Some input))
     else None in
    match change with
    |HiddenStream document=>match present document None with
@@ -1067,7 +1075,7 @@ Definition append_stream_preview context namespace event : option (SA.result * p
    |[]=>None
    |parts=>let encoded:=SC.encode_state current in
      Some (SA.keep current, Prepared snapshot current encoded (Some env)
-       (prepared_previous context) (Some parts) (Some controls) None None)
+       (prepared_previous context) (Some parts) (Some controls) None None None)
    end else None else None
  |_=>None end.
 

@@ -378,7 +378,11 @@ test('opening and continuing a long committed conversation stays within the read
       id: `msg_${requestIndex}_${index}`, type: 'message', role: 'assistant',
       content: [{ type: 'output_text', text }],
     })) });
-    await taskIdle(running.service, task, 60000);
+    const settled = await taskIdle(running.service, task, 60000);
+    assert.ok(settled.cursor >= size, `The fixture retained ${settled.cursor} of at least ${size} records`);
+    const storedTail = await command({ op: 'read', task_id: task, after: settled.cursor - 8, limit: 8 });
+    assert.ok(JSON.stringify(storedTail.messages).includes(paragraphs.at(-1)),
+      `The stored report is incomplete. ${JSON.stringify(storedTail.messages).slice(0, 600)}`);
 
     const query = { op: 'search_history', query: 'Stored report item', limit: 1 };
     const searches = [];

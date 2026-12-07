@@ -286,7 +286,7 @@ export class Presentation {
   }
   properties(record, properties, styles) {
     const node = record.node;
-    const next = new Map(properties.map(({ name, value }) => [name, value]));
+    const next = new Map(properties);
     // The appearance projection has already resolved the theme. Upstream token
     // aliases use :root, including content physically mounted through portals.
     if (!this.isolated && next.get('data-layout') === 'workspace' && next.has('data-theme')) {
@@ -316,13 +316,13 @@ export class Presentation {
     const previousStyles = record.styles;
     // Rebuild from an empty declaration list so CSS shorthand and logical properties keep source order.
     if (styles.length !== previousStyles.length ||
-        styles.some(({ name, value }, index) => name !== previousStyles[index].name || value !== previousStyles[index].value)) {
+        styles.some(([name, value], index) => name !== previousStyles[index][0] || value !== previousStyles[index][1])) {
       const signature = JSON.stringify(styles);
       const cached = this.styleTexts.get(signature);
       if (cached !== undefined) node.style.cssText = cached;
       else {
         node.style.cssText = '';
-        for (const { name, value } of styles) node.style.setProperty(name, value);
+        for (const [name, value] of styles) node.style.setProperty(name, value);
         // Store the browser's normalized declaration rather than concatenating
         // values into CSS source. Catalog rows often share these declarations.
         if (this.styleTexts.size === 128) this.styleTexts.delete(this.styleTexts.keys().next().value);
@@ -571,13 +571,13 @@ export class Presentation {
   nativeOperations({ used, retired, mounts, codes }) {
     return {
       text: value => this.root.ownerDocument.createTextNode(value),
-      element: (identity, value, handles) => {
+      element: (identity, tag, attributes, styles, events, metadata, handles) => {
         used?.add(identity);
         let children = handles.filter(Boolean);
-        const record = this.recordFor(identity, value.tag, value.metadata);
-        if (value.metadata?.code) codes?.push(value.metadata.code);
-        record.events = value.events;
-        this.properties(record, value.attributes, value.styles);
+        const record = this.recordFor(identity, tag, metadata);
+        if (metadata?.code) codes?.push(metadata.code);
+        record.events = events;
+        this.properties(record, attributes, styles);
         const previous = record.node.childNodes;
         if (record.attributes.has('data-chinese-word-breaks') && children.length === 1 && children[0].nodeType === 3) {
           const text = children[0].data;
@@ -597,10 +597,10 @@ export class Presentation {
         this.elementChildren(record, children, retired);
         return record.node;
       },
-      markdown: value => {
-        used?.add(value.key);
-        const record = this.recordFor(value.key, 'div', value.metadata);
-        this.updateMarkdown(record, value);
+      markdown: (key, value, complete, metadata) => {
+        used?.add(key);
+        const record = this.recordFor(key, 'div', metadata);
+        this.updateMarkdown(record, { value, complete, metadata });
         return record.node;
       },
       mount: (target, handles) => {
