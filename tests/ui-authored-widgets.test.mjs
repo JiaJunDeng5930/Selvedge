@@ -203,6 +203,7 @@ test('authored motion, metrics and tables remain readable in the conversation', 
     assert.deepEqual(await comparison(), { columns: width === 390 ? 2 : 1, aligned: true, fits: true },
       `${width}px: metric cards reflow without clipping and align within each row`);
     assert.equal(await amountFits(), true, `${width}px: the emphasized amount still fits on one line`);
+    assert.ok(await fontSize(sales) > await fontSize(number), `${width}px: the emphasized amount retains its larger value`);
     await metricOrder('总预算', '¥9,000.00');
     await metricOrder('应付金额', '¥219.00');
   }

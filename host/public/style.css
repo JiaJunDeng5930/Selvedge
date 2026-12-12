@@ -2059,8 +2059,13 @@ main:has(> [data-page-region="task-graph-entries"]) { overflow-y: auto !importan
     & > [data-semantic-key="interactive-markdown/text"] { overflow-wrap: anywhere; }
     & > [data-interactive-component="metric"] { flex: 1; }
     & > [data-interactive-component="metric"] > [data-semantic-key="interactive-markdown/metric-value"] {
-      font-size: min(var(--interactive-metric-value-size, var(--rich-title-size)),
-        max(var(--rich-body-size), 15cqi)) !important;
+      --metric-preferred-size: var(--interactive-metric-value-size, var(--rich-title-size));
+      /* Keep part of the size difference when the card narrows. */
+      font-size: min(
+        var(--metric-preferred-size),
+        calc(max(var(--rich-body-size) + 1px, 15cqi)
+          + (var(--metric-preferred-size) - var(--rich-title-size)) / 3)
+      ) !important;
     }
   }
 }
