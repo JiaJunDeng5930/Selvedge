@@ -20,6 +20,19 @@ On Linux, install system `chromium` or `chromium-browser`. Set
 `SELVEDGE_CHROMIUM_EXECUTABLE_PATH` to test another executable. The tests report
 a missing browser as a setup error.
 
+After a production build, run `bun run bench --scenario reading` to measure
+opening and continuing a long conversation during a busy session. The full
+workload keeps 3,000 Tasks, archives 2,850 of them and forks a conversation
+with 8,192 replies three times. It exercises update preparation, writer
+handoff and restart on the same temporary SQLite journal. Three independent
+Chromium sessions open the conversation together, receive a live reply and
+keep an unsent draft in the first session. The report includes timings for
+21 searches during that reply, decoded response sizes, browser heap usage and
+process RSS. The Bun process also hosts the test provider and measurement
+driver. Compare runs on the same machine and browser. The latest report is in
+`.workpad/reading-benchmark.json`. Add `--quick` to check the workflow on a
+smaller journal with two readers.
+
 To enable the configured hooks, install `pre-commit`, then run
 `pre-commit install` and `pre-commit install --hook-type pre-push`.
 `just hooks` runs both configured stages manually.
