@@ -35,7 +35,7 @@ Qed.
 Theorem adoption_keeps_the_original_history : forall snapshot candidate current,
  exists suffix, adopt snapshot candidate current = (current ++ suffix)%list.
 Proof.
- intros. unfold adopt. destruct (history_extends snapshot current).
+ intros. unfold adopt, adoption_messages, append_adoption. destruct (history_extends snapshot current).
  - eexists. reflexivity.
  - exists []. now rewrite app_nil_r.
 Qed.
@@ -78,7 +78,7 @@ Qed.
 Theorem a_current_snapshot_can_be_adopted : forall history candidate,
  adopt history candidate history = (history ++ [record history candidate])%list.
 Proof.
- intros. unfold adopt, history_extends, history_json. cbn beta zeta.
+ intros. unfold adopt, adoption_messages, history_extends, history_json. cbn beta zeta.
  rewrite length_map, Nat.leb_refl.
  rewrite firstn_all2; [rewrite equivalent_is_reflexive; reflexivity|].
  rewrite length_map. apply Nat.le_refl.
@@ -88,7 +88,7 @@ Theorem an_extended_snapshot_can_be_adopted : forall snapshot suffix candidate,
  adopt snapshot candidate (snapshot ++ suffix) =
  (snapshot ++ suffix ++ [record snapshot candidate])%list.
 Proof.
- intros snapshot suffix candidate. unfold adopt, history_extends, history_json.
+ intros snapshot suffix candidate. unfold adopt, adoption_messages, history_extends, history_json.
  rewrite map_app, length_map, length_app.
  assert (Fits : Nat.leb (List.length snapshot) (List.length snapshot + List.length suffix) = true).
  { apply Nat.leb_le. apply Nat.le_add_r. }

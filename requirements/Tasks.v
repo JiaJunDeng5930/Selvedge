@@ -55,7 +55,7 @@ Export ExecutionSettingsProofs(admitted_execution_settings_take_effect,
     introduce a failure case that the accepted callback cannot produce. *)
 
 From Selvedge.Kernel Require EntryBehaviorProofs ForkConstructionProofs TasksProofs
-  ForkCommitProofs ForkIdentityProofs NativeForkPacketProofs PacketSettlementProofs.
+  ForkCommitProofs ForkIdentityProofs ForkHistoryProofs NativeForkPacketProofs PacketSettlementProofs.
 Export EntryBehaviorProofs(
   every_resolved_exported_creation_returns_and_installs_its_fresh_reference).
 Export ForkConstructionProofs(constructed_children_have_the_requested_count,
@@ -64,6 +64,7 @@ Export TasksProofs(actual_fork_rejects_observed_ancestor_capacity).
 Export ForkCommitProofs(a_fork_with_an_admitted_output_budget_is_delivered).
 Export ForkIdentityProofs(manual_fork_identity_selects_the_same_name,
   manual_fork_identity_fresh_history, manual_fork_identity_fresh_pending, manual_fork_identity_fresh_operation).
+Export ForkHistoryProofs(a_fork_inserts_its_receipt_before_the_final_user_message).
 Export NativeForkPacketProofs(a_selected_native_fork_commits_within_its_delivery_budget).
 Export PacketSettlementProofs(every_owned_terminal_callback_commits_at_the_public_packet).
 
@@ -89,8 +90,10 @@ Export PacketSettlementProofs(every_owned_terminal_callback_commits_at_the_publi
     fork combines the longest historical call identity with pending calls and
     current operations. It keeps the same generated identity as examining
     every original record, including the later winner when lengths match.
-    The source
-    of a native fork comes from the call context; a manual fork uses its command's
+    An inherited final user message stays last. Inserting the fork receipt
+    before it preserves the preceding history and yields the same observation
+    as reading the resulting sequence after restart.
+    The source of a native fork comes from the call context. A manual fork uses its command's
     requested Task. Comparing those two identity copies, or treating a native
     call as a manual one when they differ, adds no valid fork behavior.
     Ancestor capacity failure must reject the whole fork without changing the

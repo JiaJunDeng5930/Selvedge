@@ -681,6 +681,7 @@ Theorem an_oversized_portable_validation_stops :
 Proof.
  intros id task input purpose first rest preview scope tokens budget entry value Relevant Preview Oversized.
  unfold A.finish_validation; rewrite Relevant; cbn [ContextSelection.consumes].
+ fold (ContextSelection.adopt (captured_history input) (PortableArtifact first rest) (task_history task)).
  rewrite Preview, Oversized; eexists; reflexivity.
 Qed.
 
@@ -697,7 +698,9 @@ Theorem an_oversized_native_validation_keeps_portable_fallback :
 Proof.
  intros id task input purpose head tail first rest preview scope tokens budget entry value candidate Relevant Consumes Preview Oversized.
  unfold candidate in *.
- unfold A.finish_validation; now rewrite Relevant, Consumes, Preview, Oversized.
+ unfold A.finish_validation; rewrite Relevant, Consumes.
+ fold (ContextSelection.adopt (captured_history input) (NativeArtifact head tail first rest) (task_history task)).
+ now rewrite Preview, Oversized.
 Qed.
 
 Theorem an_oversized_portable_validation_frame_stops :
@@ -770,14 +773,15 @@ Theorem validated_compaction_extends_the_committed_history :
  task_history next = (task_history task ++ appended)%list.
 Proof.
  intros id task input purpose candidate preview scope tokens budget entry value Found Relevant Consumes Same Fits.
- unfold A.finish_validation. rewrite Relevant, Consumes, Same, Fits.
- destruct (ContextSelectionProofs.adoption_keeps_the_original_history (captured_history input) candidate (task_history task))
-   as [appended History].
- exists (with_history (ContextSelection.adopt (captured_history input) candidate (task_history task)) task), appended.
+ unfold A.finish_validation. rewrite Relevant, Consumes.
+ fold (ContextSelection.adopt (captured_history input) candidate (task_history task)).
+ rewrite Same, Fits.
+ set (appended := ContextSelection.adoption_messages (captured_history input) candidate (task_history task)).
+ exists (append_history appended task), appended.
  split.
  - unfold A.commit, A.acknowledged. cbn -[A.store K.put_task].
    rewrite storing_maintenance_preserves_tasks. eapply find_put_task; exact Found.
- - now rewrite task_history_with_history.
+ - apply task_history_append.
 Qed.
 
 Theorem compaction_failure_preserves_history_and_retires_its_receivers :
