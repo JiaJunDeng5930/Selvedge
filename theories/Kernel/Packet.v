@@ -61,12 +61,12 @@ Definition history_length := @ChunkedSequence.length message.
 Definition history_parent value := hd_error (task_lineage value).
 Definition task_for_history := find_task.
 Definition inherited_history_length :=
- @ChunkedSequence.shared_prefix message (@shared_value (list message)) (@shared_value message).
-Definition history_prefix (count : nat) (value : ChunkedSequence.t message) :=
- if Nat.eqb count (ChunkedSequence.length value) then value
- else extend_messages (ChunkedSequence.range 0 count value) empty_history.
+ @ChunkedSequence.shared_prefix message (@shared_value (IndexedRegistry.Slots.t (list message)))
+  (@shared_value (list message)) (@shared_value message).
 Definition history_publication := Publication.history_json.
-Definition history_references_valid := HistoryReferences.valid.
+Definition empty_history_references := HistoryReferences.empty_physical_references.
+Definition append_history_references := @HistoryReferences.append_physical_references.
+Definition history_references_valid := @HistoryReferences.validate_physical_references.
 Definition task_publication_references := Publication.task_publication_references.
 Definition task_fork_affected := Publication.fork_affected.
 Definition remote_reconciliation_needed := Notifications.remote_reconciliation_needed.

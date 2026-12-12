@@ -11,46 +11,115 @@ let shared_writes before next =
   |> Array.of_list |> Js.array
 let initial_shared () = shared_writes None (initial ())
 
-let restore_state sequence shared tasks titles entities contracts receipts =
-  let number row key = Js.float_of_number (Js.Unsafe.get row key) in
-  let bytes row = Js.to_bytestring (Js.Unsafe.get row "data") in
-  let decode_task contracts inherited row =
-    let history =
-      Array.fold_left (fun history chunk ->
-        let messages = Stored_state.decode_history_exn (bytes chunk) in
-        (* DEFENSE: Stored history must be contiguous and each chunk must add messages. *)
-        if number chunk "start" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
-          || messages = [] then raise State_wire.Invalid_state;
-        Model.selvedge_kernel_extend_history messages history)
-      inherited (Js.to_array (Js.Unsafe.get row "history")) in
-    (* DEFENSE: The task record retains its expected length even if its last chunk is missing. *)
-    if number row "length" <> Big_int_Z.float_of_big_int (Model.selvedge_kernel_history_length history)
+module History_offsets = Map.Make(struct
+  type t = Big_int_Z.big_int
+  let compare = Big_int_Z.compare_big_int
+end)
+
+let stored_number row key = Js.float_of_number (Js.Unsafe.get row key)
+let stored_offset row key = Big_int_Z.big_int_of_string (Printf.sprintf "%.0f" (stored_number row key))
+let stored_bytes row = Js.to_bytestring (Js.Unsafe.get row "data")
+
+let history_inheritances rows =
+  Array.mapi (fun id row -> match Js.Opt.to_option (Js.Unsafe.get row "inherited") with
+    | None -> None
+    | Some reference ->
+        let owner = int_of_float (stored_number reference "parent") in
+        let count = stored_offset reference "length" in
+        (* DEFENSE: A stored prefix must be owned by an earlier restored Task. *)
+        if owner < 0 || owner >= id then raise State_wire.Invalid_state;
+        Some (owner, count)) rows
+
+let history_checkpoints inheritances =
+  (* Plan descendants' cutoffs before restoring Tasks in identity order. *)
+  let required = Array.make (Array.length inheritances) History_offsets.empty in
+  for id = Array.length inheritances - 1 downto 0 do
+    Option.iter (fun (parent, count) ->
+      (* A cutoff inside an inherited prefix belongs to its source Task. *)
+      let lower, _, _ = History_offsets.split count required.(id) in
+      required.(parent) <- History_offsets.fold History_offsets.add lower
+        (History_offsets.add count () required.(parent))) inheritances.(id)
+  done;
+  required
+
+let split_history_chunk count messages =
+  let rec split remaining reversed messages =
+    if remaining = 0 then List.rev reversed, messages else
+    match messages with
+    | first :: rest -> split (remaining - 1) (first :: reversed) rest
+    (* DEFENSE: A corrupt stored chunk cannot supply a declared checkpoint beyond its contents. *)
+    | [] -> raise State_wire.Invalid_state in
+  split count [] messages
+
+let append_restored_chunk references (history, checkpoints, pending) chunk =
+  let messages = Stored_state.decode_history_exn (stored_bytes chunk) in
+  let start = Model.selvedge_kernel_history_length history in
+  (* DEFENSE: Stored history must be contiguous and each chunk must add messages. *)
+  if stored_number chunk "start" <> Big_int_Z.float_of_big_int start || messages = []
+    then raise State_wire.Invalid_state;
+  references := Model.selvedge_kernel_append_history_references messages !references;
+  match pending with
+  | [] -> Model.selvedge_kernel_extend_history messages history, checkpoints, pending
+  | _ ->
+      let finish = Big_int_Z.add_int_big_int (List.length messages) start in
+      let rec install history checkpoints position messages = function
+        | (cutoff, ()) :: rest when Big_int_Z.eq_big_int cutoff finish ->
+            let history = Model.selvedge_kernel_extend_history messages history in
+            history, History_offsets.add cutoff history checkpoints, rest
+        | (cutoff, ()) :: rest when Big_int_Z.lt_big_int cutoff finish ->
+            let distance = Big_int_Z.int_of_big_int (Big_int_Z.sub_big_int cutoff position) in
+            let prefix, suffix = split_history_chunk distance messages in
+            let history = Model.selvedge_kernel_extend_history prefix history in
+            install history (History_offsets.add cutoff history checkpoints) cutoff suffix rest
+        | pending -> Model.selvedge_kernel_extend_history messages history, checkpoints, pending in
+      install history checkpoints start messages pending
+
+let restore_tasks contracts rows =
+  let inheritances = history_inheritances rows in
+  let required = history_checkpoints inheritances in
+  let installed = Array.make (Array.length rows) History_offsets.empty in
+  let checkpoint owner cutoff =
+    match History_offsets.find_opt cutoff installed.(owner) with
+    | Some history -> history
+    (* DEFENSE: The parent Task must contain every committed cutoff it supplies. *)
+    | None -> raise State_wire.Invalid_state in
+  let references = ref Model.selvedge_kernel_empty_history_references in
+  let tasks = Array.to_list (Array.mapi (fun id row ->
+    let inherited, checkpoints, pending = match inheritances.(id) with
+      | None -> Model.selvedge_kernel_empty_history, History_offsets.empty, required.(id)
+      | Some (owner, count) ->
+          let inherited = checkpoint owner count in
+          let lower, at_cutoff, pending = History_offsets.split count required.(id) in
+          let checkpoints = History_offsets.mapi (fun cutoff () -> checkpoint owner cutoff) lower in
+          let checkpoints = match at_cutoff with
+            | Some () -> History_offsets.add count inherited checkpoints | None -> checkpoints in
+          inherited, checkpoints, pending in
+    let history, checkpoints, pending = Array.fold_left (append_restored_chunk references)
+      (inherited, checkpoints, History_offsets.bindings pending) (Js.to_array (Js.Unsafe.get row "history")) in
+    (* DEFENSE: The Task record retains its expected length even if its last chunk is missing. *)
+    if pending <> [] || not (Big_int_Z.eq_big_int (stored_offset row "length") (Model.selvedge_kernel_history_length history))
       then raise State_wire.Invalid_state;
-    Stored_state.decode_task_exn (bytes row) contracts.(int_of_float (number row "contract")) history in
+    let task = Stored_state.decode_task_exn (stored_bytes row) contracts.(int_of_float (stored_number row "contract")) history in
+    Option.iter (fun (owner, _) ->
+      (* DEFENSE: A stored prefix may point to an earlier Task outside this Task's lineage. *)
+      match Model.selvedge_kernel_history_parent task with
+      | Some parent when Big_int_Z.eq_big_int parent (Big_int_Z.big_int_of_int owner) -> ()
+      | _ -> raise State_wire.Invalid_state) inheritances.(id);
+    installed.(id) <- checkpoints;
+    task
+  ) rows) in
+  tasks, !references
+
+let restore_state sequence shared tasks titles entities contracts receipts =
   try
     let contracts = Array.map (fun contract -> Stored_state.decode_task_contract_exn (Js.to_bytestring contract))
       (Js.to_array contracts) in
-    let rows = Js.to_array tasks in
-    let restored = Array.make (Array.length rows) None in
-    let tasks = Array.to_list (Array.mapi (fun id row ->
-      let inherited = match Js.Opt.to_option (Js.Unsafe.get row "inherited") with
-        | None -> Model.selvedge_kernel_empty_history
-        | Some reference ->
-            let owner = int_of_float (number reference "parent") in
-            let count = Big_int_Z.big_int_of_int (int_of_float (number reference "length")) in
-            (* DEFENSE: A stored prefix must be owned by an earlier restored Task. *)
-            if owner < 0 || owner >= id then raise State_wire.Invalid_state;
-            match restored.(owner) with
-            | Some task -> Model.selvedge_kernel_history_prefix count (Stored_state.task_messages task)
-            | None -> raise State_wire.Invalid_state in
-      let task = decode_task contracts inherited row in
-      restored.(id) <- Some task;
-      task) rows) in
+    let tasks, references = restore_tasks contracts (Js.to_array tasks) in
     let sequence = Big_int_Z.big_int_of_string (Js.to_string sequence) in
     let sections = Array.map Js.to_bytestring (Js.to_array shared) in
     let titles = Model.selvedge_kernel_title_registry_restore
       (Array.to_list (Array.map (fun row ->
-        Big_int_Z.big_int_of_int (int_of_float (number row "id")), Stored_state.decode_title_exn (bytes row))
+        stored_offset row "id", Stored_state.decode_title_exn (stored_bytes row))
         (Js.to_array titles))) in
     let tasks = Model.selvedge_kernel_task_registry_restore titles tasks in
     let entities = Js.to_array entities in
@@ -63,18 +132,17 @@ let restore_state sequence shared tasks titles entities contracts receipts =
     let workflow_definitions = Model.selvedge_kernel_workflow_definition_registry_restore
       (rows 4 Stored_state.decode_workflow_definition_exn) in
     let sparse_rows kind decode = Array.to_list (Array.map (fun row ->
-        Big_int_Z.big_int_of_string (Printf.sprintf "%.0f" (number row "id")),
-        decode (bytes row)) (Js.to_array entities.(kind))) in
+        stored_offset row "id", decode (stored_bytes row)) (Js.to_array entities.(kind))) in
     let work_owners = Model.selvedge_kernel_work_ownership_restore
       (sparse_rows 5 Stored_state.decode_work_owner_exn) in
     let compaction_entries = Model.selvedge_kernel_compaction_registry_restore
       (sparse_rows 6 Stored_state.decode_compaction_entry_exn) in
     let remote_receipts = Array.to_list (Array.map (fun row ->
-      Stored_state.decode_receipt_exn (Js.to_bytestring (Js.Unsafe.get row "key")) (bytes row))
+      Stored_state.decode_receipt_exn (Js.to_bytestring (Js.Unsafe.get row "key")) (stored_bytes row))
       (Js.to_array receipts)) in
     let restored = Stored_state.restore_exn sections ~sequence ~tasks ~titles ~projects ~cards ~workflows
       ~work_definitions ~workflow_definitions ~work_owners ~compaction_entries ~remote_receipts in
-    if Model.selvedge_kernel_history_references_valid restored then Js.Unsafe.inject restored
+    if Model.selvedge_kernel_history_references_valid restored references then Js.Unsafe.inject restored
     else Js.Unsafe.inject Js.null
   with State_wire.Invalid_state -> Js.Unsafe.inject Js.null
 

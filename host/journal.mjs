@@ -119,11 +119,13 @@ export function readState(database) {
       throw new Error('Invalid Selvedge stored task history prefix');
     }
   }
-  for (const row of database.prepare('SELECT task_id, start, data FROM task_history ORDER BY task_id, start').all()) {
+  for (const row of database.prepare('SELECT task_id, start, data FROM task_history ORDER BY task_id, start').iterate()) {
     const task = tasks[row.task_id];
     // DEFENSE: External editing can remove the task owned by a history row.
     if (task === undefined) throw new Error('Invalid Selvedge stored history owner');
-    task.history.push({ start: integer(row.start, 'history offset'), data: Buffer.from(row.data).toString('latin1') });
+    const { buffer, byteOffset, byteLength } = row.data;
+    task.history.push({ start: integer(row.start, 'history offset'),
+      data: Buffer.from(buffer, byteOffset, byteLength).toString('latin1') });
   }
   const shared = database.prepare('SELECT id, data FROM state_sections ORDER BY id').all().map((row, index) => {
     // DEFENSE: An omitted section must not shift later sections to other meanings.

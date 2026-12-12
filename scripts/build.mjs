@@ -319,8 +319,9 @@ export async function build(options = {}) {
         : name === 'interaction' ? 'runtime/prepared_interaction.ml.in'
         : name === 'browser' ? 'runtime/browser_native.ml.in' : null;
       const nativeWrapper = nativeEntry ? (await readInput(nativeEntry)).toString('utf8') : '';
-      const preparedExtraction = name === 'interaction'
-        ? (await readInput('runtime/InteractionExtraction.v')).toString('utf8') : '';
+      const targetExtractionFile = name === 'kernel' ? 'runtime/KernelExtraction.v'
+        : name === 'interaction' ? 'runtime/InteractionExtraction.v' : null;
+      const targetExtraction = targetExtractionFile ? (await readInput(targetExtractionFile)).toString('utf8') : '';
       const runtime = (runtimeSource + nativeRuntime + nativeWrapper)
         .replaceAll('@MODEL@', target.model).replaceAll('@GLOBAL@', target.global)
         .replaceAll('@ENTRY@', `selvedge_${name}_call`).replaceAll('@MATERIALIZE@', `selvedge_${name}_materialize_native_roots`);
@@ -331,7 +332,7 @@ export async function build(options = {}) {
         generator: digest(await readInput(persistenceGenerator)),
         domain: next[persistenceModule],
       } : null;
-      const key = digest(JSON.stringify([extractionIdentity, next[filename], next['theories/Foundation/TextJson.v'], runtime, jsonIo, preparedExtraction, persistence]));
+      const key = digest(JSON.stringify([extractionIdentity, next[filename], next['theories/Foundation/TextJson.v'], runtime, jsonIo, targetExtraction, persistence]));
       const output = `.build/${name}-model.mjs`;
       const conversionOutput = '.build/state-conversion.mjs';
       const actual = await Promise.all((persistence ? [output, conversionOutput] : [output]).map(fingerprint));
@@ -356,7 +357,7 @@ export async function build(options = {}) {
       // Each target owns its OCaml units; ocamldep supplies their compilation order.
       const persistenceImport = persistence ? 'From Selvedge.Kernel Require Import Persistence.' : '';
       const persistences = persistence ? persistenceEntries.map(entry => `Selvedge.${entry}`).join(' ') : '';
-      const extraction = `From Selvedge.${target.module.split('.')[0]} Require Import ${target.module.split('.')[1]}.\nFrom Selvedge.Foundation Require Import TextJson.\n${persistenceImport}\nLoad "runtime/Extraction.v".\n${preparedExtraction}\n${aliases}\n${jsonAliases}\nSet Extraction Output Directory "${directory}".\nSeparate Extraction ${target.entry.map(entry => `selvedge_${name}_${entry}`).join(' ')} ${Object.keys(jsonEntries).join(' ')} ${persistences}.\n`;
+      const extraction = `From Selvedge.${target.module.split('.')[0]} Require Import ${target.module.split('.')[1]}.\nFrom Selvedge.Foundation Require Import TextJson.\n${persistenceImport}\nLoad "runtime/Extraction.v".\n${aliases}\n${targetExtraction}\n${jsonAliases}\nSet Extraction Output Directory "${directory}".\nSeparate Extraction ${target.entry.map(entry => `selvedge_${name}_${entry}`).join(' ')} ${Object.keys(jsonEntries).join(' ')} ${persistences}.\n`;
       const extractionFile = path.relative(root, path.join(publicationDirectory, `Extract${target.model}.v`));
       await writeChanged(extractionFile, extraction);
       await run('rocq', ['c', ...flags, extractionFile]);

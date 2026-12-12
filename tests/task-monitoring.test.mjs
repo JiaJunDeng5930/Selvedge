@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
 import { Service } from '../host/service.mjs';
 import { defaultConfig, validateConfig } from '../host/config.mjs';
 import { home, responsesServer, taskIdle } from './support.mjs';
@@ -61,6 +63,12 @@ async function fixture(t, responders) {
     idle: id => taskIdle(service, id),
     waiting: id => until(id, page => page.task.phase === 'waiting_for_input'),
     restart: async () => { await service.close(); service = await open(); },
+    editJournal: async edit => {
+      await service.close();
+      const database = new DatabaseSync(path.join(directory, 'journal.sqlite'));
+      try { edit(database); }
+      finally { database.close(); }
+    },
   };
 }
 
@@ -144,6 +152,53 @@ test('creation monitoring follows commentary and later turns through final answe
   await runtime.restart();
   assert.deepEqual(monitored(await runtime.read(observer)), monitored(page),
     'Archiving the source preserves the output already delivered to the observer');
+});
+
+test('restoration rejects a monitored reference to output authored by a different task', async t => {
+  const ready = Promise.withResolvers();
+  t.after(() => ready.resolve());
+  const authored = 'The monitored report.';
+  const foreign = 'A report from an unrelated task.';
+  const runtime = await fixture(t, {
+    observer: [
+      [call('create-watched', 'create_task', { profile: 'source', message: 'Give an update.', monitor: true })],
+      [call('wait-for-report', 'wait')],
+      [reply('I received the update.')],
+    ],
+    source: [async () => { await ready.promise; return [reply(authored)]; }],
+    replacement: [[reply(foreign)]],
+  });
+  const { task_id: observer } = await runtime.command({ op: 'create', profile: 'observer', message: 'Watch a report.' });
+  const waiting = await runtime.waiting(observer);
+  const source = result(waiting, 'create-watched').content.result.task_id;
+  const { task_id: other } = await runtime.command({ op: 'create', profile: 'replacement', message: 'Make an independent report.' });
+  const otherDone = await runtime.idle(other);
+  ready.resolve();
+  const sourceDone = await runtime.idle(source);
+  const observed = await runtime.idle(observer);
+  assert.deepEqual(monitored(observed).map(message => message.content), [authored]);
+  const position = (page, text) => page.messages.findIndex(message =>
+    ['assistant', 'model_context'].includes(message.role) && JSON.stringify(message.content).includes(text));
+  const sourcePosition = position(sourceDone, authored);
+  const otherPosition = position(otherDone, foreign);
+  assert.ok(sourcePosition >= 0 && otherPosition >= 0);
+
+  await runtime.editJournal(database => {
+    const getChunk = database.prepare(`
+      SELECT chunk.start, chunk.data, COALESCE((
+        SELECT MIN(next.start) FROM task_history AS next WHERE next.task_id = chunk.task_id AND next.start > chunk.start
+      ), tasks.history_length) - chunk.start AS length
+      FROM task_history AS chunk JOIN tasks ON tasks.id = chunk.task_id
+      WHERE chunk.task_id = ? AND chunk.start <= ? ORDER BY chunk.start DESC LIMIT 1
+    `);
+    const sourceChunk = getChunk.get(source, sourcePosition);
+    const otherChunk = getChunk.get(other, otherPosition);
+    assert.equal(sourceChunk.length, otherChunk.length);
+    assert.equal(sourcePosition - sourceChunk.start, otherPosition - otherChunk.start);
+    database.prepare('UPDATE task_history SET data = ? WHERE task_id = ? AND start = ?')
+      .run(otherChunk.data, source, sourceChunk.start);
+  });
+  await assert.rejects(runtime.restart(), /Invalid Selvedge stored state/);
 });
 
 test('a monitored native fork follows each child without forwarding inherited history', { timeout: 30000 }, async t => {
