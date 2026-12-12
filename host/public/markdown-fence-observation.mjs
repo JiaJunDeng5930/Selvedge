@@ -38,12 +38,12 @@ export function createMarkdownFenceParser(onChange) {
       const first = firstUnfinished();
       prefix += chunk;
       smd.parser_write(parser, chunk);
-      onChange(fences, prefix, first);
+      onChange(fences, prefix, first, false);
     },
     finish() {
       const first = firstUnfinished();
       smd.parser_end(parser);
-      onChange(fences, prefix, first);
+      onChange(fences, prefix, first, true);
     },
   };
 }
