@@ -759,9 +759,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
    |_=>snapshot end in
  let command_state_changed:=section_changed "authoring" ["pending"] before context ||
     section_changed "services" ["connection"] before context in
- let sender_titles_changed:=if snapshot then flat_map (fun '(old,new) =>
-   if changed_fields ["title"] old new then some_list (natural_field "id" new) else [])
-   (World.changed_task_rows (prepared_world before) world) else [] in
+ (* Only an already mounted conversation can need a sender label refreshed.
+    The first snapshot builds the whole view from the current titles. *)
+ let sender_titles_changed:=match snapshot, visible with
+ |true, _::_=>flat_map (fun '(old,new) =>
+    if changed_fields ["title"] old new then some_list (natural_field "id" new) else [])
+    (World.changed_task_rows (prepared_world before) world)
+ |_, _=>[] end in
  let per_task view :=
    let task:=task_view_task view in
    let parent:=V.task_parent view in
