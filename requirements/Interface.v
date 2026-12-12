@@ -115,6 +115,20 @@ Export SurfaceProofs(unavailable_control_cannot_press,
     control from submission. An adjustable range displays its current value
     with the track so the reader can connect their change to its result. *)
 
+(** A conversation may outlive many browser sessions. A visit opens at the
+    latest reply or at the original position chosen in search. Scrolling in
+    either direction keeps the visible passage in place. Its cost is bounded
+    by the new page and the retained excerpt, independently of the age of the
+    conversation. A failed read leaves the passage, draft, and other readers
+    usable. Retry belongs to the visit that asked for the missing records. *)
+From Selvedge.Interaction Require HistoryWindowProofs.
+From Selvedge.Browser Require HistoryReaderProof.
+Export HistoryWindowProofs(read_plan_preserves_passage, lookup_uses_committed_position,
+  read_plan_bounds).
+Export HistoryReaderProof(latest_ends_at_commit, search_opens_at_original_position,
+  reader_bounds_resident_span, scrolling_reads_at_most_one_page, failed_read_waits_for_retry,
+  append_is_contiguous_and_bounded).
+
 From Selvedge.Browser Require ApplicationProof.
 From Selvedge.Browser Require IncrementalSceneProof.
 Export IncrementalSceneProof(retained_live_preview_has_no_action).
