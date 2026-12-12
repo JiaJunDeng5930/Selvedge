@@ -4,6 +4,7 @@ From Selvedge.Interaction Require Import Codec Identity.
 From Selvedge.Browser.Session Require Import Input Services Speech.
 From Selvedge.Browser.Session Require State NavigationCodec.
 From Selvedge.Interaction.Interactive Require Types.
+From Selvedge.Browser Require HistoryReader.
 Import ListNotations.
 Open Scope string_scope.
 Definition service_receipts := ["connect";"command_assessed";"workspace_git_completed";"cloud_repository_completed";
@@ -50,5 +51,8 @@ Definition decode_runtime value:option Input.input:=
  |"code_observed"=>Some(Input.CodeObserved value)
  |"interactive"=>option_map Input.Interactive(bind(field "input" value)Types.decode_input)
  |"appearance_restored"=>option_map Input.AppearanceRestored(bind(string_field "value" value)Appearance.decode_appearance)
+ |"history_edge"=>task<-natural_field "task" value;;generation<-natural_field "generation" value;;
+   earlier<-bool_field "earlier" value;;
+   Some(Input.ReadPage task generation (HistoryReader.Extend (if earlier then HistoryReader.Earlier else HistoryReader.Later)))
  |"read_timeline"=>task<-natural_field "task" value;;generation<-natural_field "generation" value;;intent<-bind(field "intent" value)NavigationCodec.decode_reading;;Some(Input.ReadTimeline task generation intent)
  |_=>None end.

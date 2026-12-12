@@ -275,6 +275,11 @@ let storage before next impact changes =
 let decode_input source number_text =
   Json.of_js_exn source ~number_text:(fun value ->
     Js.Unsafe.fun_call number_text [| value |])
+let observe_outline world = Js.string (Json.stringify (Model.selvedge_kernel_world_outline world))
+let observe_history input world =
+  Js.string (Json.stringify (Model.selvedge_kernel_browser_history_read input world))
+let observe_preview_messages hits world =
+  Js.string (Json.stringify (Model.selvedge_kernel_history_preview_messages hits world))
 let observe world =
   let program, task_tools = Model.selvedge_kernel_world_observation world in
   let catalogs = Js.Unsafe.new_obj (Js.Unsafe.pure_js_expr "Map") [||] in
@@ -297,6 +302,59 @@ let observe world =
     "taskToolCatalogs", Js.Unsafe.inject (Js.array (Array.of_list references))
   |]
 
+type publication_detail = {
+  task_id : int;
+  through : Big_int_Z.big_int;
+  context : bool;
+  tools : bool;
+  complete_after : Big_int_Z.big_int option;
+  outline_after : Big_int_Z.big_int option;
+}
+
+let update_details changes =
+  List.filter_map (fun change ->
+    let context = Model.selvedge_kernel_task_publication_includes_context
+      change.previous (Option.map snd change.history) in
+    let tools = Option.is_none change.previous in
+    let complete_after = match change.inherited with
+      | Some _ -> Some Big_int_Z.zero_big_int
+      | None -> Option.map (fun (start, _) -> Big_int_Z.big_int_of_int start) change.history in
+    if context || tools || Option.is_some complete_after then
+      let outline_after = Option.bind change.history (fun (start, messages) ->
+        Option.map (fun _ -> Big_int_Z.big_int_of_int start) (Model.selvedge_kernel_task_publication_appended
+          (Option.is_some change.inherited) change.task messages)) in
+      let through = Model.selvedge_kernel_history_length (Stored_state.task_messages change.task) in
+      Some { task_id = change.id; through; context; tools; complete_after; outline_after }
+    else None
+  ) changes
+
+let render_update_details details world visible =
+  let visible = Js.Opt.to_option visible in
+  (* The retained coordinates select the original prefix in the current Task. *)
+  let publish {task_id; through; context; tools; complete_after; outline_after} =
+    let complete = Option.is_none visible in
+    let published = match visible with
+      | None -> true
+      | Some tasks -> Js.to_bool (Js.Unsafe.meth_call tasks "has"
+        [| Js.Unsafe.inject (Js.string (string_of_int task_id)) |]) in
+    let context = complete && context in
+    let after = if complete then complete_after else outline_after in
+    if not (published && (context || tools || Option.is_some after)) then None else
+      let identity = Big_int_Z.big_int_of_int task_id in
+      let task = match Model.selvedge_kernel_task_for_history identity world with
+        | Some task -> task
+        (* DEFENSE: A full increment cannot be supplied if a published Task loses its identity. *)
+        | None -> invalid_arg "Missing Task for a committed publication" in
+      let result = Js.Unsafe.obj [| "id", Js.Unsafe.inject (Js.number_of_float (float_of_int task_id)) |] in
+      let set name value = Js.Unsafe.set result name (Js.string (Json.stringify value)) in
+      if context then set "contextText" (Model.selvedge_kernel_task_context_publication through task);
+      if tools then set "toolsText" (Model.selvedge_kernel_task_tools_publication task);
+      Option.iter (fun start -> set "appendedText"
+        (Model.selvedge_kernel_complete_history_publication world identity task start through)) after;
+      Some result in
+  List.filter_map publish details
+  |> Array.of_list |> Js.array
+
 let observe_patch next impact changes =
   let task_impact = impact.Publication.task_changes in
   let observe_row project id task world =
@@ -307,14 +365,7 @@ let observe_patch next impact changes =
     let appended_messages = Option.map snd change.history in
     let project = Model.selvedge_kernel_task_publication change.previous appended_messages
       (fun () -> fork_changed change.id change.task) in
-    let result = row change.id (observe_row project change.id change.task next) in
-    let appended = match change.history with
-      | None -> "[]"
-      | Some (_, messages) -> Json.stringify
-          (Model.selvedge_kernel_history_publication next (Big_int_Z.big_int_of_int change.id) messages) in
-    Js.Unsafe.set result "appended" (Js.string appended);
-    Js.Unsafe.set result "inherited" (inherited_row change.inherited);
-    result) changes in
+    row change.id (observe_row project change.id change.task next)) changes in
   let references = List.map (fun change ->
     let id = Big_int_Z.int_of_big_int change.Publication.reference_id in
     let task = change.Publication.reference_task in
@@ -345,16 +396,20 @@ let packet input world =
   (* DEFENSE: Archival retains task and title identities; deletion cannot publish a partial commit. *)
   | None -> invalid_arg "The committed task or title registry cannot lose an identity"
   | Some ((next, envelope), impact) ->
-    let records, update = match impact with
-      | None -> Js.Unsafe.inject Js.null, Js.Unsafe.inject Js.null
+    let records, update, details = match impact with
+      | None -> Js.Unsafe.inject Js.null, Js.Unsafe.inject Js.null, Js.Unsafe.inject Js.null
       | Some impact ->
         let changes = changed_tasks world impact.Publication.task_changes in
+        let details = update_details changes in
         Js.Unsafe.inject (storage world next impact changes),
-        Js.Unsafe.inject (observe_patch next impact changes) in
+        Js.Unsafe.inject (observe_patch next impact changes),
+        (match details with [] -> Js.Unsafe.inject Js.null
+         | _ -> Js.Unsafe.inject (Js.wrap_callback (render_update_details details))) in
     Js.Unsafe.obj [|
       "world", Js.Unsafe.inject next;
       "storage", records;
       "programUpdate", update;
+      "programUpdateDetails", details;
       "reconcileRemote", Js.Unsafe.inject (Js.bool (world != next && Model.selvedge_kernel_remote_reconciliation_needed world next));
       "envelope", Js.Unsafe.inject (Js.string (Json.stringify envelope))
     |]
@@ -368,5 +423,8 @@ let () = Js.Unsafe.set Js.Unsafe.global "__selvedgeKernel" (Js.Unsafe.obj [|
   "initialShared", Js.Unsafe.inject (Js.wrap_callback initial_shared);
   "restoreState", Js.Unsafe.inject (Js.wrap_callback restore_state);
   "observe", Js.Unsafe.inject (Js.wrap_callback observe);
+  "observeOutline", Js.Unsafe.inject (Js.wrap_callback observe_outline);
+  "observeHistory", Js.Unsafe.inject (Js.wrap_callback observe_history);
+  "observePreviewMessages", Js.Unsafe.inject (Js.wrap_callback observe_preview_messages);
   "assess", Js.Unsafe.inject (Js.wrap_callback assess)
 |])

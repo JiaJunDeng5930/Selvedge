@@ -53,10 +53,11 @@ export function interpretConnectorFrame(action: FrameAction, io: ConnectorFrameI
   const exhaustive: never = action;
   throw new TypeError(`Unknown connector action: ${String(exhaustive)}`);
 }
-export function interpretConnectorCapture(action: CaptureAction, io: {snapshot(): void; unsubscribed(): void}): void {
+export function interpretConnectorCapture(action: CaptureAction,
+  io: {snapshot(): void | Promise<void>; unsubscribed(): void}): void | Promise<void> {
   switch (action.kind) {
     case 'ignore': return;
-    case 'snapshot': io.snapshot(); return;
+    case 'snapshot': return io.snapshot();
     case 'unsubscribed': io.unsubscribed(); return;
   }
   const exhaustive: never = action;

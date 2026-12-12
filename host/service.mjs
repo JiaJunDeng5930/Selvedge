@@ -22,7 +22,7 @@ import { observeContextSources, observeSkillCatalog } from './context-sources.mj
 import { requestApproval } from './approvals.mjs';
 import { requestTaskText } from './task-text.mjs';
 import { browserHistoryReply } from './history-preview.mjs';
-import { browserOutline, browserOutlineUpdate, browserSnapshotProgram, programTask } from './public/program-updates.mjs';
+import { browserSnapshotProgram, indexProgram } from './public/program-updates.mjs';
 import { observeBoardCommand, observeMessageImages } from './board-files.mjs';
 import { requestModel, requestCompaction, observeModelRequest, cancelModelTask, ContextLimitError } from './providers.mjs';
 import { canonicalWorkspace } from './sandbox.mjs';
@@ -120,8 +120,7 @@ export class Service extends EventEmitter {
         else service.#scheduleContinuation();
       });
       service.journal.on('commit', (decision, browserRequest) => {
-        const update = service.journal.programUpdates(decision.sequence - 1, decision.sequence)?.[0];
-        for (const row of update?.tasks ?? [])
+        for (const row of decision.programUpdate.tasks)
           if (!row.value.working) service.#contextDiscovery.delete(String(row.id));
         service.notify({ type: 'commit', sequence: decision.sequence, browser_request_id: browserRequest });
         if (service.#heldStartup) service.#heldStartup.decisions.push(decision);
@@ -818,12 +817,12 @@ export class Service extends EventEmitter {
     return this.journal.assess({ ...candidate, command }, { signal });
   }
 
-  async command(command, browserRequest) {
+  async command(command, browserRequest, observe) {
     this.#admitSubmission(command);
     // DEFENSE: HTTP commands already in flight can reach the service after a fatal operation or shutdown.
     if (this.#failure) return Promise.reject(this.#failure);
     if (this.#closing) return Promise.reject(new Error('Service is stopping'));
-    return this.#trackSubmission(this.#submitCommand(command, browserRequest));
+    return this.#trackSubmission(this.#submitCommand(command, browserRequest, observe));
   }
 
   /** Remote intent, authorization and receipt share the ordinary native commit. */
@@ -857,7 +856,8 @@ export class Service extends EventEmitter {
     // DEFENSE: A relay authorization check can arrive after local shutdown or a journal failure.
     if (this.#failure) return Promise.reject(this.#failure);
     if (this.#closing) return Promise.reject(new Error('Service is stopping'));
-    return this.journal.execute({ kind: 'remote_check', controller_id, grant_epoch }, observe);
+    return this.journal.execute({ kind: 'remote_check', controller_id, grant_epoch },
+      (result, read) => observe(result, () => this.#browserSnapshot(read)));
   }
 
   async #observeCommandWorkspace(command, localGuidance) {
@@ -990,9 +990,9 @@ export class Service extends EventEmitter {
       : { command: observed, creation_facts: rootFacts };
   }
 
-  async #submitCommand(intent, browserRequest) {
+  async #submitCommand(intent, browserRequest, observe) {
     const submission = await this.#prepareSubmission(intent);
-    return this.journal.execute({ kind: 'command', ...submission }, undefined, browserRequest);
+    return this.journal.execute({ kind: 'command', ...submission }, observe, browserRequest);
   }
 
   refreshAccounts() {
@@ -1189,10 +1189,7 @@ export class Service extends EventEmitter {
       execution_environments: this.executionEnvironments.choices() };
   }
 
-  #browserUpdates(sequence, after, historyTasks) {
-    let updates = this.journal.programUpdates(after, sequence);
-    if (updates === undefined) return undefined;
-    if (historyTasks !== undefined) updates = updates.map(update => browserOutlineUpdate(update, historyTasks));
+  #browserUpdates(after, updates) {
     if (updates.length) {
       const latest = updates.at(-1);
       updates[updates.length - 1] = { ...latest, shared: this.#browserProgram(latest.shared) };
@@ -1200,27 +1197,35 @@ export class Service extends EventEmitter {
     return { after, updates };
   }
 
-  browserSnapshot(after, outline = false, historyTasks) {
+  async #browserSnapshot(read, after, visible = null) {
+    const { namespace, sequence, program } = this.journal;
+    const updates = this.journal.programUpdates(after, sequence);
+    if (updates === undefined) {
+      const observed = visible === null ? indexProgram(await read.program()) : program;
+      return { namespace, sequence, program: this.#browserProgram(browserSnapshotProgram(observed)) };
+    }
+    const selected = visible?.size === 0 ? updates : await read.publicationUpdates(after, updates, visible);
+    return { namespace, sequence, ...this.#browserUpdates(after, selected) };
+  }
+
+  async browserSnapshot(after, outline = false, historyTasks = new Set()) {
     // DEFENSE: A browser/relay request may reach snapshot delivery after shutdown or a fatal journal failure.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
-    const { namespace, sequence, program } = this.journal;
-    const update = this.#browserUpdates(sequence, after, historyTasks);
-    return { namespace, sequence, ...(update ?? {
-      program: this.#browserProgram(outline ? browserOutline(program) : browserSnapshotProgram(program)),
-    }) };
+    const visible = outline ? historyTasks : null;
+    if (visible?.size === 0) return this.#browserSnapshot(undefined, after, visible);
+    return this.journal.observe(read => this.#browserSnapshot(read, after, visible));
   }
 
-  browserTaskHistory(id, after) {
+  browserTaskHistory(request) {
     // DEFENSE: A browser history request can race service shutdown or a journal failure.
     if (this.#failure) throw this.#failure;
     if (this.#closing) throw new Error('Service is stopping');
-    const task = programTask(this.journal.program.tasks, id);
-    if (task === undefined) return null;
-    // DEFENSE: A requested cursor can exceed the committed history.
-    if (after > task.history.length) throw new RangeError('Invalid conversation history cursor');
-    return { namespace: this.journal.namespace, task_id: task.id, after,
-      history: after === 0 ? task.history : task.history.slice(after), tools: task.tools };
+    return this.journal.observe(async read => {
+      const result = await read.history(request);
+      if (result.status !== 'page') return result;
+      return { ...result, value: { namespace: this.journal.namespace, ...result.value } };
+    });
   }
 
   browserStreams() {
@@ -1238,15 +1243,20 @@ export class Service extends EventEmitter {
   }
 
   async browserCommand(command, browserRequest, after, historyTasks) {
-    const result = await this.command(command, browserRequest);
     let observation = { snapshot_required: true };
-    if (after === result.sequence) observation = { after, updates: [] };
-    else if (after === result.sequence - 1 && result.programUpdate) {
-      const update = historyTasks === undefined ? result.programUpdate : browserOutlineUpdate(result.programUpdate, historyTasks);
-      observation = { after, updates: [update] };
-    }
+    let reply;
+    const result = await this.command(command, browserRequest, async (decision, read) => {
+      if (after === decision.sequence) observation = { after, updates: [] };
+      else if (after === decision.sequence - 1 && decision.programUpdate) {
+        const outline = [decision.programUpdate];
+        const updates = historyTasks?.size === 0 ? outline
+          : await read.publicationUpdates(after, outline, historyTasks ?? null);
+        observation = { after, updates };
+      }
+      reply = await browserHistoryReply(command, decision.reply, read.previewMessages);
+    });
     return { namespace: this.journal.namespace, sequence: result.sequence,
-      ...observation, reply: browserHistoryReply(command, result) };
+      ...observation, reply };
   }
 
   async browserObservation(observation) {

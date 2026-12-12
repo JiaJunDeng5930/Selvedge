@@ -4,10 +4,10 @@ From Selvedge.Programming Require Import Schema.
 From Selvedge.Interaction Require Import Codec CommandAssessment.
 From Selvedge.Browser Require Import Application.
 From Selvedge.Kernel Require Streams.
-From Selvedge.Interaction Require Origin.
+From Selvedge.Interaction Require Origin HistoryWindow.
 From Selvedge.Interaction.Submission Require Draft.
 From Selvedge.Browser.Session Require State Authoring Navigation.
-From Selvedge.Browser Require AuditReading DocumentState.
+From Selvedge.Browser Require AuditReading DocumentState HistoryReader.
 From Selvedge.Interaction.Experience Require Read.
 From Selvedge.Interaction.Experience Require Activity Model Observation.
 From Selvedge.Interaction.Submission Require Parameters.
@@ -46,11 +46,10 @@ Proof.
    as [[index query]|]; try solve [split; [reflexivity|constructor]].
  unfold Authoring.locate_history_message.
  destruct (DocumentState.find_task _ snapshot) as [value|]; try solve [split; [reflexivity|constructor]].
- destruct (Read.task_history_loaded _ snapshot); try solve [split; [reflexivity|constructor]].
- destruct (nth_error (Selvedge.Interaction.Codec.items "history" value) (N.to_nat index));
+ destruct (HistoryReader.installed value index); try solve [split; [reflexivity|constructor]].
+ destruct (HistoryWindow.message value index);
    try solve [split; [reflexivity|constructor]].
- destruct (AuditReading.commentary_process (N.to_nat index) (Selvedge.Interaction.Codec.items "history" value)
-   (Selvedge.Interaction.Codec.items "operations" value)).
+ destruct (AuditReading.commentary_process_in value (N.to_nat index)).
  - unfold Navigation.disclose.
    destruct (Navigation.task_visible (Navigation.set_search_message None state) task).
    + split; [reflexivity|apply Forall_cons; [reflexivity|apply Forall_nil]].

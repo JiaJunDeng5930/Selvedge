@@ -1617,15 +1617,15 @@ main:has(> [data-page-region="creation-introduction"]) {
   background: var(--selvedge-accent) !important;
 }
 [data-semantic-key="composer/submit"][aria-busy="true"] > svg { display: none; }
-[data-semantic-key="history/submit"][aria-busy="true"] { position: relative; }
-[data-semantic-key="history/submit"][aria-busy="true"] > span { visibility: hidden; }
+:is([data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"] { position: relative; }
+:is([data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"] > span { visibility: hidden; }
 [data-composer-dock] [data-semantic-key="composer/submit"][aria-busy="true"]::after { content: none; }
-[data-semantic-key="history/submit"][aria-busy="true"]::before {
+:is([data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"]::before {
   position: absolute;
   inset: 0;
   margin: auto;
 }
-:is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"])[aria-busy="true"]::before {
+:is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"]::before {
   content: "";
   flex: none;
   inline-size: 1rem;
@@ -1636,7 +1636,7 @@ main:has(> [data-page-region="creation-introduction"]) {
   animation: interactive-spin .75s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"])[aria-busy="true"]::before { animation: none; }
+  :is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"]::before { animation: none; }
 }
 main:has(> [data-page-region="task-graph-entries"]) { overflow-y: auto !important; }
 [data-semantic-key="task-graph/actions"] {

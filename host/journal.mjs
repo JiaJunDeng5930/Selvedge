@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Kernel, isKernelInputRejection } from './kernel.mjs';
 import { integer } from './codec.mjs';
 import { durableDirectory } from './control-records.mjs';
-import { applyProgramUpdates, indexProgram, programTask } from './public/program-updates.mjs';
+import { applyProgramUpdates, indexProgram } from './public/program-updates.mjs';
 
 const retainedProgramUpdates = 16;
 
@@ -154,20 +154,6 @@ export function readState(database) {
     shared, tasks, titles, entities, contracts, receipts };
 }
 
-function expandInheritedHistories(program, update) {
-  if (!update.tasks.some(row => row.inherited)) return update;
-  const tasks = update.tasks.map(({ inherited, ...row }) => {
-    if (inherited === undefined) return row;
-    const previous = programTask(program.tasks, inherited.parent)?.history;
-    // DEFENSE: An unpublished parent history cannot supply a committed inherited prefix.
-    if (previous === undefined || previous.length < inherited.length)
-      throw new Error('Missing Selvedge parent history during submission');
-    const prefix = previous.length === inherited.length ? previous : previous.slice(0, inherited.length);
-    return { ...row, appended: prefix.concat(row.appended) };
-  });
-  return { ...update, tasks };
-}
-
 function closeJournalDatabase(database) {
   // DEFENSE: Failed startup can reach cleanup before either SQLite handle was opened.
   if (!database) return;
@@ -218,7 +204,7 @@ export class Journal extends EventEmitter {
         try {
           reader.exec('BEGIN');
           const prepared = readState(reader);
-          await journal.#kernel.loadState(prepared);
+          await journal.#kernel.validateState(prepared);
           preparedNamespace = prepared.namespace;
         } finally { closeJournalDatabase(reader); }
         await waitForOwnership();
@@ -266,6 +252,47 @@ export class Journal extends EventEmitter {
     this.emit('retired', error);
   }
 
+  async #workerObservation(read) {
+    try { return await read(); }
+    // DEFENSE: A failed observation can retire the worker that owns future execution.
+    catch (error) { if (!isKernelInputRejection(error)) this.#poison(error); throw error; }
+  }
+
+  // These reads run in the caller's Journal turn, after any commit has been acknowledged.
+  #observations = {
+    program: async () => (await this.#workerObservation(() => this.#kernel.observeProgram())).program,
+    history: request => this.#workerObservation(() => this.#kernel.observeHistory(request)),
+    previewMessages: hits => this.#workerObservation(() => this.#kernel.observePreviewMessages(hits)),
+    publicationUpdates: async (after, updates, visible) => {
+      if (!updates.some(update => update.tasks.length)) return updates;
+      const details = await this.#workerObservation(() => this.#kernel.observeUpdateDetails(
+        updates.map((_, offset) => after + offset + 1), visible === null ? null : [...visible]));
+      return updates.map((update, offset) => {
+        if (!details[offset].length) return update;
+        const byId = new Map(details[offset].map(row => [row.id, row]));
+        return { ...update, tasks: update.tasks.map(row => {
+          const detail = byId.get(row.id);
+          if (detail === undefined) return row;
+          const { appended = row.appended, id, ...fields } = detail;
+          return { ...row, value: { ...row.value, ...fields }, appended };
+        }) };
+      });
+    },
+  };
+
+  observe(read) {
+    // DEFENSE: An observer can reach the Journal while it is shutting down.
+    if (this.#closing) return Promise.reject(rejected(new Error('Journal is closed'), 'rejected'));
+    const result = this.#tail.then(() => {
+      // DEFENSE: A failed SQLite commit can leave the durable state unknown until reopen.
+      if (this.#failure) throw this.#failure;
+      return read(this.#observations);
+    });
+    // DEFENSE: A failed read must settle before close releases the Worker.
+    this.#tail = result.catch(() => {});
+    return result;
+  }
+
   assess(candidate, { signal } = {}) {
     // DEFENSE: An assessment may be queued just before the journal closes.
     if (this.#closing) return Promise.reject(rejected(new Error('Journal is closed'), 'rejected'));
@@ -308,9 +335,9 @@ export class Journal extends EventEmitter {
         throw error;
       }
       if (!response.value.durable) {
-        const decision = { sequence: this.sequence, program: this.program, ...response.value };
+        const decision = { sequence: this.sequence, ...response.value };
         // Capture an authorized publication before the next input can replace this world.
-        if (observeRead) observeRead(decision);
+        if (observeRead) await observeRead(decision, this.#observations);
         // Noncommitting packets can only carry an in-process scheduler wakeup.
         if (decision.effects.length) this.#publish('transient', decision);
         return decision;
@@ -320,7 +347,7 @@ export class Journal extends EventEmitter {
       let programUpdate;
       let committing = false;
       try {
-        programUpdate = expandInheritedHistories(this.program, response.programUpdate);
+        programUpdate = response.programUpdate;
         program = applyProgramUpdates(this.program, [programUpdate]);
         this.#database.exec('BEGIN IMMEDIATE');
         const { shared, tasks, titles, entities, receipts } = response.storage;
@@ -388,13 +415,14 @@ export class Journal extends EventEmitter {
         this.#poison(error, committing ? 'unknown' : 'rejected');
         throw error;
       }
-      this.#kernel.acknowledgeCommit();
+      this.#kernel.acknowledgeCommit(sequence, sequence - retainedProgramUpdates);
       this.program = program;
       this.sequence = sequence;
       this.#programUpdates.push(programUpdate);
       if (this.#programUpdates.length > retainedProgramUpdates) this.#programUpdates.shift();
-      const committed = { sequence, program: this.program, programUpdate, ...response.value };
+      const committed = { sequence, programUpdate, ...response.value };
       this.#publish('commit', committed, browserRequest);
+      if (observeRead) await observeRead(committed, this.#observations);
       return committed;
     });
     // DEFENSE: execute's caller receives the failure; queue cleanup must still reach close and later callers' explicit poisoned-world rejection.

@@ -18,6 +18,14 @@ async function write(filename, contents) {
   return filename;
 }
 
+async function historyRange(fixture, task, position, length = 1) {
+  const query = new URLSearchParams({ history: task, after: position, limit: length,
+    window_start: position, window_limit: length });
+  const response = await fetch(`${fixture.running.address}/api/browser/state?${query}`, { headers: fixture.headers });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
 async function matchingFiles(directory, bytes) {
   const matches = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -55,10 +63,41 @@ test('a task can continue before a running command completes and receives its ou
 
   assert.ok(await Promise.race([continuing.promise, delay(8000, false, { ref: false })]),
     'A command waiting on external input must leave the task free to continue');
+  const read = () => fixture.command({ op: 'read', task_id });
+  const runningHistory = await read();
+  const invocation = runningHistory.messages.findIndex(item =>
+    item.role === 'function_call' && item.content.id === callId);
+  assert.ok(invocation >= 0);
+  const unsettled = await historyRange(fixture, task_id, invocation);
+  assert.equal(unsettled.history[0].content.id, callId);
+  assert.equal(unsettled.history_evidence.rows[0].call.result, null);
+  const process = unsettled.history_evidence.rows[0].process;
+
   await writeFile(path.join(directory, 'release-process'), 'release');
   const output = await Promise.race([completed.promise, delay(8000, null, { ref: false })]);
   assert.equal(output, 'Completed process output');
   await fixture.idle(task_id);
+
+  const committed = await read();
+  const settlement = committed.messages.findIndex(item =>
+    item.role === 'operation_result' && item.call_id === callId);
+  assert.ok(settlement > invocation, 'The result arrived in a different range from the call');
+  const late = await historyRange(fixture, task_id, settlement);
+  assert.equal(late.history[0].call_id, callId);
+  assert.equal(late.history_evidence.rows[0], null,
+    'The result is absent from the reading activity at its receipt position');
+  assert.ok(Number.isSafeInteger(late.history_evidence.preceding) && late.history_evidence.preceding < settlement,
+    'The result page can find the preceding reading anchor without loading the gap');
+  const refreshed = (await historyRange(fixture, task_id, invocation)).history_evidence.rows[0];
+  assert.equal(refreshed.process, process, 'The earlier process retains its original disclosure identity');
+  assert.equal(refreshed.call.result.position, settlement);
+  assert.equal(refreshed.call.result.message.content.stdout, output);
+
+  const together = await historyRange(fixture, task_id, invocation, settlement - invocation + 1);
+  assert.equal(together.history_evidence.start, invocation);
+  assert.deepEqual(together.history_evidence.rows[0].call.result, { position: settlement },
+    'The window already contains the result, so the evidence refers to its position');
+  assert.equal(together.history[settlement - invocation].content.stdout, output);
 });
 
 test('a side conversation refers to the parent operation without settling it again', async t => {
@@ -91,6 +130,17 @@ test('a side conversation refers to the parent operation without settling it aga
   assert.equal(inherited.length, 1);
   assert.equal(inherited[0].parent_task_id, parent);
   assert.equal(messages.some(item => item.role === 'operation_result' && item.call_id === callId), false);
+  const inheritedPosition = messages.indexOf(inherited[0]);
+  const birth = messages.find(item => item.role === 'task_context'
+    && item.type === 'side_conversation' && item.owner_task === side);
+  assert.ok(birth && inheritedPosition < birth.start);
+  const { history_evidence: reading } = await historyRange(fixture, side, inheritedPosition);
+  assert.equal(reading.side_start, birth.start);
+  assert.equal(reading.rows[0].side.kind, 'support');
+  const [sourceProcess] = reading.side_groups.processes;
+  assert.equal(sourceProcess.process, reading.rows[0].side.process);
+  assert.equal(sourceProcess.ended, false, 'The discussion does not close the source passage');
+  assert.equal(reading.primary_groups.processes[0].ended, true, 'A complete reading includes the later discussion');
 
   await writeFile(path.join(directory, 'release-process'), 'release');
   await fixture.idle(parent);

@@ -443,6 +443,9 @@ Definition read_current task generation intent state:=
  keep(store_reader(set State.reader_position(fun _=>intent)(reader_for state task))state)
  else keep state.
 Definition follow_latest task state:=if task_visible state task then
+ let state:=match State.location (State.navigation_state state) with
+ | Conversation active => if N.eqb active task then set_search_message None state else state
+ | _ => state end in
  changed(store_reader(set State.reader_position(fun _=>State.FollowingLatest)(reader_for state task))state)
  [FollowTaskLatest task]
  else keep state.

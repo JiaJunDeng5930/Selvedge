@@ -42,6 +42,7 @@ Definition title_registry_restore (entries : list (N * Selvedge.Features.Domain.
   entries (IndexedRegistry.Slots.empty Selvedge.Features.Domain.title_state).
 Definition world_json := Publication.world_json.
 Definition world_observation := Publication.world_observation.
+Definition world_outline := Publication.world_outline.
 Definition tool_catalog_json := Publication.tool_catalog_json.
 Definition card_publication_at := Publication.card_publication_at.
 Definition workflow_instance_at := Publication.workflow_instance_at.
@@ -54,6 +55,11 @@ Definition compaction_publication_at id value :=
  | None => JNull
  end.
 Definition task_publication := Publication.task_publication.
+Definition task_publication_includes_context := Publication.task_publication_includes_context.
+Definition task_publication_appended := Publication.task_publication_appended.
+Definition task_context_publication (through : N) task :=
+ Publication.context_json (task_history_range 0 (N.to_nat through) task).
+Definition task_tools_publication task := Publication.tool_catalog_json (contract_tools (task_contract task)).
 Definition task_history_since := task_history_after.
 Definition empty_history := @ChunkedSequence.empty message.
 Definition extend_history := extend_messages.
@@ -63,7 +69,10 @@ Definition task_for_history := find_task.
 Definition inherited_history_length :=
  @ChunkedSequence.shared_prefix message (@shared_value (IndexedRegistry.Slots.t (list message)))
   (@shared_value (list message)) (@shared_value message).
-Definition history_publication := Publication.history_json.
+Definition browser_history_read := Publication.browser_history_read.
+Definition history_preview_messages := Publication.history_preview_messages.
+Definition complete_history_publication value id task (start through : N) :=
+ Publication.history_json value id (task_history_range (N.to_nat start) (N.to_nat (through - start)%N) task).
 Definition empty_history_references := HistoryReferences.empty_physical_references.
 Definition append_history_references := @HistoryReferences.append_physical_references.
 Definition history_references_valid := @HistoryReferences.validate_physical_references.

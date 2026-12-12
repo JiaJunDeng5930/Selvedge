@@ -19,10 +19,10 @@ Definition activity_sources {Action} (node : S.node Action) : option (list json)
     source produced by Audit.faces. *)
 Theorem timeline_activity_groups_retain_exact_sources_for_every_disclosure :
  forall {Action} (action : AR.actions Action) context retained interactive task
-   disclosures history first rest view,
+   disclosures history observed first rest view,
  activity_sources
    (AR.in_view view
-     (AR.group action context retained interactive task disclosures history
+     (AR.group_with_reading action context retained interactive task disclosures history observed
        (Audit.Activity first rest))) =
  Some (map Audit.face_source (Audit.faces history (first :: rest))).
 Proof. reflexivity. Qed.

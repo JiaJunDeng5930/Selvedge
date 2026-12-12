@@ -256,6 +256,7 @@ Definition core namespace snapshot lagged input state:Authoring.result:=match in
  (set SS.awaiting(map(SS.unknown_outcome ticket reason))(SS.authoring_state state))state)
 |Input.NativeFailed reason=>Authoring.alert_diagnostic state(JString reason)
 |Input.CopyPath value|Input.CopyDraft value=>Authoring.changed state[Authoring.emit "clipboard"[("text",JString value)]]
+|Input.ReadPage task generation action=>Authoring.read_page snapshot state task generation action
 |Input.Snapshot=>Authoring.resume_history_location snapshot state
 |Input.EnvironmentObserved=>Authoring.keep state
 |Input.Stream source=>apply_stream_observation (decode_stream_observation namespace source) state
@@ -359,7 +360,7 @@ Definition prepares_authoring input before := match input with
  |Input.ToggleProjectGroup _|Input.ToggleTaskBranches _|Input.OpenNavigation _ _
  |Input.OpenObjectActions _ _|Input.OpenInformation _ _|Input.InspectSource _ _ _
  |Input.NavigationExpanded _|Input.TaskListVisible _|Input.ReadTimeline _ _ _
- |Input.FollowLatest _|Input.SetDisclosure _ _ _ _|Input.SkillsLoaded _ _
+ |Input.ReadPage _ _ _|Input.FollowLatest _|Input.SetDisclosure _ _ _ _|Input.SkillsLoaded _ _
  |Input.ActivityFocus _ _ _|Input.ActivitySearch _ _|Input.CodeObserved _
  |Input.Interactive _|Input.Stream _|Input.ServiceInput(Services.CommandAssessed _ _)=>false
  |Input.ClosePanel=>match SS.layers(SS.navigation_state before) with

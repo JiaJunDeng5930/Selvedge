@@ -127,7 +127,7 @@ Export HistoryWindowProofs(read_plan_preserves_passage, lookup_uses_committed_po
   read_plan_bounds).
 Export HistoryReaderProof(latest_ends_at_commit, search_opens_at_original_position,
   reader_bounds_resident_span, scrolling_reads_at_most_one_page, failed_read_waits_for_retry,
-  append_is_contiguous_and_bounded).
+  receipt_identifies_both_ranges).
 
 From Selvedge.Browser Require ApplicationProof.
 From Selvedge.Browser Require IncrementalSceneProof.
@@ -191,6 +191,8 @@ From Selvedge.Browser Require DocumentsProof.
 From Selvedge.Interaction.Interactive Require Guarantees SemanticsGuarantees PlotProof.
 From Selvedge.Browser.Interactive Require RenderProof.
 Export DocumentsProof(inherited_document_has_no_external_capability,
+  committed_part_leaves_the_open_previews,
+  a_partial_page_cannot_interrupt_a_preview,
   accepted_observation_uses_registered_visible_document,
   accepted_parser_prefix_never_regresses,
   continuous_document_preserves_epoch_and_observation,
@@ -225,6 +227,10 @@ Export PlotProof(chart_axis_covers_values, chart_axis_coordinates_reach_both_plo
     produced it. Filling the composer preserves existing text and attachments
     and explains when they prevented the fill.
 
+    A preview can finish outside the reader's current passage. A partial
+    passage cannot establish interruption. The producer's committed history
+    resolves the operation and part, even when the reader has switched Tasks.
+    Streams that the reader never opened do not create document lifetimes.
     Interrupted text is retained within shared bounds and eventually becomes a
     literal archive instead of a remounted interactive source. Preview and
     interrupted documents cannot perform authored external actions. Snapshot

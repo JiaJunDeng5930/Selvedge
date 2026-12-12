@@ -586,6 +586,12 @@ test('opening and continuing a long committed conversation stays within the read
   const { page, command, running } = fixture;
   const reading = page.getByRole('region', { name: 'Conversation', exact: true });
 
+  const reads = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/browser/state' && url.searchParams.has('history'))
+      reads.push(Object.fromEntries(url.searchParams));
+  });
   async function openHistory(size) {
     await page.goto('about:blank');
     const requestIndex = fixture.requests.length;
@@ -651,6 +657,9 @@ test('opening and continuing a long committed conversation stays within the read
     const elapsed = await page.evaluate(() => globalThis.historyOpened);
     const visibleHistory = await reading.getByText(/^Stored report item \d+\.$/).allTextContents();
     assert.deepEqual(visibleHistory.slice(-8), paragraphs.slice(-8));
+    const request = reads.find(read => Number(read.history) === task);
+    assert.ok(request && Number(request.limit) <= 96 && Number(request.after) + Number(request.limit) === settled.cursor,
+      `Opening the conversation reads just the ending at the committed cursor: ${JSON.stringify(request)}`);
     return { task, elapsed, search };
   }
 
@@ -663,16 +672,20 @@ test('opening and continuing a long committed conversation stays within the read
   assert.ok(large.search < small.search + 15,
     `P90 first-page search latency went from ${small.search.toFixed(1)} ms to ${large.search.toFixed(1)} ms`);
 
-  const middle = reading.getByText(`Stored report item ${largeSize / 2}.`, { exact: true });
-  const viewport = await reading.boundingBox();
-  assert.ok(viewport);
-  const offset = await middle.evaluate(node => {
-    const message = node.getBoundingClientRect();
-    const reader = node.closest('[data-reading-root]').getBoundingClientRect();
-    return (message.top + message.bottom - reader.top - reader.bottom) / 2;
-  });
-  await page.mouse.move(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2);
-  await page.mouse.wheel(0, offset);
+  const target = `Stored report item ${largeSize / 2}.`;
+  assert.equal(await reading.getByText(target, { exact: true }).count(), 0);
+  const beforeSearch = reads.length;
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  const query = page.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  await query.fill(target);
+  await query.press('Enter');
+  await page.getByRole('main').getByRole('button', { name: / · 助手$/ }).click();
+  const middle = reading.getByText(target, { exact: true });
+  await middle.waitFor();
+  assert.equal(reads.length, beforeSearch + 1, 'The hit opens with one direct read, without walking from either end');
+  const located = reads.at(-1);
+  assert.ok(Number(located.limit) <= 96 && Number(located.after) > 0 && Number(located.after) < largeSize / 2,
+    `The requested passage is local to the hit: ${JSON.stringify(located)}`);
   const inReader = node => {
     const message = node.getBoundingClientRect();
     const reader = node.closest('[data-reading-root]').getBoundingClientRect();
@@ -689,6 +702,8 @@ test('opening and continuing a long committed conversation stays within the read
   const latest = page.getByRole('button', { name: '返回最新消息', exact: true });
   await latest.click();
   await latest.waitFor({ state: 'hidden' });
+  await reading.getByText(`Stored report item ${largeSize}.`, { exact: true }).waitFor();
+  assert.ok(reads.every(read => Number(read.window_limit) <= 256));
 
   const next = fixture.requests.length;
   const followUp = 'Continue the stored report.';

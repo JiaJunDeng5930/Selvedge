@@ -3,6 +3,8 @@ From Selvedge.Foundation Require Import Json Numbers Utf8.
 From Selvedge.Kernel Require Import Conversation Streams OutputClassification.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Origin CodeSource.
+From Selvedge.Interaction Require HistoryWindow.
+From Selvedge.Browser Require HistoryReader.
 From Selvedge.Browser Require Import DocumentState DocumentPublication.
 From Selvedge.Interaction.Interactive Require Import Types.
 From Selvedge.Interaction.Interactive Require Bounds.
@@ -50,9 +52,9 @@ Definition live_documents_with_previews viewing observation previews :=
    match find_task viewing (context_world observation) with
    | None=>[]
    | Some task=>match bind (field "model_pending" task) (fun pending=>bind (string_field "mode" pending) decode_mode) with
-     | None|Some Plain=>[]
-     | Some InteractiveV1=>map (fun '(part,text)=>Document viewing
-         (OutputOrigin (Streams.output_task output) (Streams.output_operation output) part InteractiveV1) text false)
+     | None=>[]
+     | Some mode=>map (fun '(part,text)=>Document viewing
+         (OutputOrigin (Streams.output_task output) (Streams.output_operation output) part mode) text false)
          (Streams.output_parts output) end end else []) previews.
 Definition documents_for_with_previews viewing observation previews :=
  history_documents viewing (context_world observation) ++ live_documents_with_previews viewing observation previews.
@@ -62,7 +64,8 @@ Definition documents_for viewing observation :=
 Definition authoritative_documents observation :=
  if valid_namespace (context_namespace observation)
  then let previews:=current_previews observation in
-      flat_map (fun viewing=>documents_for_with_previews viewing observation previews) (visible_tasks observation)
+      filter (fun doc=>interactive_origin (provenance doc))
+        (flat_map (fun viewing=>documents_for_with_previews viewing observation previews) (visible_tasks observation))
  else [].
 Definition stamp_in_namespace namespace stamp:=
  valid_namespace namespace&&interactive_origin(document_origin stamp)&&
@@ -85,7 +88,10 @@ Definition retained_stamps observation r :=
    existsb (N.eqb (document_viewer stamp)) viewers && negb (stamp_is_current observation stamp))
    (document_lifetimes r).
 Definition task_retained_stamps observation r viewing :=
- let stamps:=filter (fun stamp=>unfinished_stamp observation stamp && N.eqb (document_viewer stamp) viewing)
+ let stamps:=filter (fun stamp=>N.eqb (document_viewer stamp) viewing &&
+   match document_ending stamp with
+   |Types.Open=>String.eqb (context_namespace observation) (document_namespace stamp)
+   |_=>unfinished_stamp observation stamp end)
    (document_lifetimes r) in
  match stamps with []=>[]|_=>let current:=documents_for viewing observation in
    filter (fun stamp=>negb (stamp_is_current_in observation current stamp)) stamps end.
@@ -156,10 +162,50 @@ Definition pending_stamp world stamp:=
    |Some operation,Some mode=>same_origin origin(OutputOrigin(producer origin)operation(part origin)mode)
    |_,_=>false end end end.
 
+(** Absence from a page is inconclusive. A reply that has left the live
+    stream can finish anywhere in this producer's committed history. *)
+Definition output_key stamp :=
+ let origin := document_origin stamp in
+ HistoryWindow.output_key (operation origin) (part origin).
+Definition output_receipt world stamp :=
+ if N.eqb (producer (document_origin stamp)) (document_viewer stamp) then
+   row <- find_task (document_viewer stamp) world;;
+   answer <- find (fun receipt => String.eqb (text "output" receipt) (output_key stamp))
+     (items "history_outputs" row);;
+   bool_field "committed" answer
+ else None.
+Definition absent_from_history world stamp :=
+ match output_receipt world stamp with
+ | Some committed => negb committed
+ | None => match find_task (document_viewer stamp) world with
+   | Some row => HistoryWindow.available row && N.eqb (HistoryWindow.start row) 0 && HistoryWindow.at_end row
+   | None => false end end.
+Definition awaiting_receipt world stamp :=
+ match document_ending stamp with
+ | Types.Open => interactive_origin (document_origin stamp) &&
+   N.eqb (producer (document_origin stamp)) (document_viewer stamp) &&
+   negb (pending_stamp world stamp) &&
+   match output_receipt world stamp with None => true | Some _ => false end
+ | _ => false end.
+Definition retain_after_read world stamp :=
+ match document_ending stamp with
+ | Types.Open => negb (value_or false (output_receipt world stamp))
+ | _ => retain_completed_source stamp end.
+(** Plain Markdown needs its last visible prefix only until the reader
+    observes the committed records. It never owns a fence or an archive. *)
+Definition retain_for_reader observation stamp :=
+ let world:=context_world observation in
+ if interactive_origin (document_origin stamp) then retain_after_read world stamp else
+ let task:=document_viewer stamp in
+ existsb (N.eqb task) (visible_tasks observation) &&
+ (pending_stamp world stamp ||
+   match find_task task world with
+   |Some row=>N.ltb (HistoryReader.observed row (HistoryWindow.known row)) (HistoryWindow.cursor row)
+   |None=>false end).
 Definition interrupt_document observation lagged stamp :=
  if same_ending (document_ending stamp) Types.Open && stamp_in_namespace (context_namespace observation) stamp &&
     context_connected observation && negb lagged && negb (pending_stamp (context_world observation) stamp) &&
-    negb (stamp_is_current observation stamp) then
+    absent_from_history (context_world observation) stamp && negb (stamp_is_current observation stamp) then
    Some (update_stamp (document_source stamp) Types.Interrupted (document_archived stamp) (document_revealed stamp)
     (document_observed_prefix stamp) (document_observations stamp) stamp)
  else None.
@@ -235,15 +281,14 @@ Definition synchronize_documents observation lagged r :=
  let r:=scoped_retention namespace (context_world observation) r in
  let previews:=current_previews observation in
  let unfinished:=filter (fun stamp => unfinished_stamp observation stamp) (document_lifetimes r) in
- let viewers:=nodup N.eq_dec (visible_tasks observation ++ map document_viewer unfinished ++
-   map Streams.output_task previews) in
  let open := filter (fun stamp => same_ending (document_ending stamp) Types.Open) unfinished in
  let relevant doc := if may_host_interactive_fence (markdown doc) then true else needs_completion open doc in
  let docs:=if valid_namespace namespace then
    flat_map (fun viewing=>selected_history_documents viewing (context_world observation) relevant ++
-     live_documents_with_previews viewing observation previews) viewers else [] in
+     live_documents_with_previews viewing observation previews) (visible_tasks observation) else [] in
  let next:=remember_documents namespace docs r in
- let ended:=filter retain_completed_source (map (mark_interrupted observation lagged) (document_lifetimes next)) in
+ let ended:=filter (retain_for_reader observation)
+   (map (mark_interrupted observation lagged) (document_lifetimes next)) in
  limit_retained_documents next ended.
 
 Definition live_documents viewing observation :=
@@ -258,6 +303,8 @@ Fixpoint same_live_documents left right := match left,right with
 (** The committed world and visible owners stay fixed across a stream event.
     Only live sources for those viewers can change. *)
 Definition synchronize_stream_documents before after lagged viewers retained :=
+ let visible := visible_tasks after in
+ let viewers := filter (fun task => existsb (N.eqb task) visible) viewers in
  let updates:=fold_right (fun viewing updates=>
    let current:=live_documents viewing after in
    if same_live_documents (live_documents viewing before) current then updates

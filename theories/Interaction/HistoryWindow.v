@@ -1,5 +1,5 @@
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Foundation Require Import Json.
+From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Interaction Require Import Codec.
 Open Scope string_scope.
 
@@ -7,6 +7,7 @@ Open Scope string_scope.
     visible row. A window owns [first, finish), never a renumbered transcript.
     The same limit bounds a page and the span for which it requests evidence. *)
 Definition maximum : N := 256%N.
+Definition output_key (operation part : N) := show_natural operation ++ "/" ++ show_natural part.
 Record interval := Interval { first : N; finish : N }.
 Definition width span := (finish span - first span)%N.
 Definition contains span position := (N.leb (first span) position && N.ltb position (finish span))%bool.

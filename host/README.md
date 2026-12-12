@@ -14,25 +14,33 @@ contract, and append-only history chunks have separate records. A lifecycle
 change never rewrites the contract or past chunks. Completing a managed
 Workspace can update the contract's bound Workspace. Each shared state
 section has its own record. Allocating a ticket touches only the ticket section. The
-sequence, task cursor, and new chunks commit together. On reopen it checks
-the chunk offsets and restores the committed
-records into the Worker. During managed updates, the candidate validates a
-read-only view, then loads the final records after acquiring the writer lock.
+sequence, task cursor, and new chunks commit together. On reopen it checks the
+chunk offsets and restores the committed records into the Worker. Forks share
+the reconstructed history at their recorded cutoff. During managed updates,
+the candidate validates a read-only view, then loads the final records after
+acquiring the writer lock. The host keeps the Task outline in memory and the
+Worker retains the histories used for execution and on-demand publication.
 
 `server.mjs` and `cli.mjs` expose the service. Browser snapshots use domain JSON
 at `/api/browser/state`; commands use `/api/browser/command`, and observations
 arrive through `/api/events`. A connected browser sends
 `x-selvedge-browser-sequence` with its installed commit. A retained range is
 returned as `after` and consecutive `updates` through `sequence`. Each update
-carries changed task facts, newly appended messages, any changed cross-task
-reference fields, and applicable shared fields. The service publishes them
+carries changed task facts, any changed cross-task reference fields, and
+applicable shared fields. The service publishes them
 after SQLite commits. The browser requests an outline on opening or recovering
 a gap. The outline includes Task facts without conversation messages. A
-browser fetches a history and its frozen tool metadata from
-`/api/browser/state?history=<task-id>&after=<offset>` when that conversation
-becomes visible. Incremental state reads carry new messages
-for visible conversations. A command receipt can also carry the new history
-of the tasks affected by that command.
+browser fetches a range of history with `history`, `after` and `limit` query
+parameters when that conversation becomes visible. It can request evidence
+for the visible window with `window_start` and `window_limit`, and omit frozen
+tool metadata it already has with `tools=0`. A repeated `output=operation/part`
+parameter asks whether each previously displayed live part was committed in
+this Task. After the reader closes, the browser can resolve these parts with
+a zero-length window without downloading any messages. Incremental outline reads carry
+the Task facts and committed history offsets. A caller can ask for short
+conversations' appends with `x-selvedge-browser-history-tasks`. Complete
+snapshot requests and history requests without `limit` still expose their
+complete payloads when requested.
 Domain JSON is independent of Gallina, OCaml and JavaScript runtime object
 layouts. Pure adapter decisions are called through
 `public/model-boundary.mjs` and come from the same extracted definitions as

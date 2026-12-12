@@ -88,7 +88,7 @@ export async function convertJournal(filename) {
       database.prepare('UPDATE state SET schema = ? WHERE id = 1').run(persistenceSchema);
       database.exec(`PRAGMA user_version = ${stateSchemaVersion}`);
       const validator = new Kernel();
-      try { await validator.loadState(readState(database)); }
+      try { await validator.validateState(readState(database)); }
       finally { await validator.close(); }
       database.exec('COMMIT');
       return { workDefinitions: works.length, workflowDefinitions: workflows.length, workOwners: owners.length };

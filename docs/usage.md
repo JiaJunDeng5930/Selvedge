@@ -7,6 +7,12 @@ by a question. It starts from the parent's captured conversation while the
 parent continues. Closing the side keeps its Task; the explicit return action
 sends only its new content back to the parent.
 
+Long conversations open at the latest reply. Scroll toward either end to
+read more, or use **加载更早的记录** and **加载后续记录**. You can switch Tasks
+and return to the same passage in this browser session. Choose **返回最新消息**
+to follow new replies again. If a page fails to load, **重试加载** requests
+the missing records. Your draft and the passage already open stay available.
+
 Conversation search finds current titles and user and assistant messages, with
 optional Project and Work filters. A title result opens the conversation.
 A message result opens the original message and highlights the matching text

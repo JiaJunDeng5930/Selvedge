@@ -24,7 +24,7 @@ From Selvedge.Generated Require Commands.
 From Selvedge.Kernel Require Context ContextUpdates ConversationProofs Domain Observation Packet PacketProofs Queries State.
 From Selvedge.Features Require BoardFacts.
 From Selvedge.Interaction Require Import Codec Identity.
-From Selvedge.Interaction Require Audit World.
+From Selvedge.Interaction Require Audit World HistoryWindow.
 From Selvedge.Interaction.Experience Require Publication Read.
 From Selvedge.Browser.Presentation Require Projection Collections Layers.
 From Selvedge.Browser.Scene Require Model Surface Construction.
@@ -143,11 +143,15 @@ Qed.
 
 Theorem local_publication_encodes_the_history_suffix value id task before appended :
  Domain.task_history task = (before ++ appended)%list ->
- Packet.history_publication value id (Packet.task_history_since (List.length before) task) =
+ Packet.complete_history_publication value id task (N.of_nat (List.length before))
+   (N.of_nat (List.length before + List.length appended)%nat) =
  Publication.history_json value id appended.
 Proof.
- intro History. unfold Packet.task_history_since, Packet.history_publication.
- now rewrite DomainHistoryProofs.task_history_suffix, History, skipn_app, skipn_all, Nat.sub_diag.
+ intro History. unfold Packet.complete_history_publication.
+ rewrite <- Nat2N.inj_sub, !Nat2N.id, DomainHistoryProofs.task_history_page,
+   History, skipn_app, skipn_all, Nat.sub_diag.
+ replace (List.length before + List.length appended - List.length before)%nat with (List.length appended) by lia.
+ apply f_equal. apply firstn_all.
 Qed.
 
 Theorem task_snapshot_preserves_context_and_predicts_the_board_stage id task features :
@@ -250,7 +254,7 @@ Qed.
 Theorem task_timeline_has_the_browser_audit_events snapshot id raw history :
  World.find_task id snapshot = Some raw ->
  array_field "history" raw = Some history ->
- Read.task_timeline id snapshot = Some (flat_map Audit.entries (Audit.groups 0 history)).
+ Read.task_timeline id snapshot = Some (flat_map Audit.entries (Audit.groups (N.to_nat (HistoryWindow.start raw)) history)).
 Proof.
  intros Selected History. unfold Read.task_timeline.
  rewrite Selected. cbn [bind]. rewrite History, Audit.grouping_preserves_events. reflexivity.

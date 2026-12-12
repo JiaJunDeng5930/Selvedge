@@ -3,7 +3,7 @@ From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Kernel Require Codec Domain Images Guidance Conversation.
 From Selvedge.Features Require BoardFilter BoardParameters Domain.
 From Selvedge.Interaction Require Import Codec Identity.
-From Selvedge.Interaction Require Attachments Audit World ModelSelection.
+From Selvedge.Interaction Require Attachments Audit World ModelSelection HistoryWindow.
 From Selvedge.Interaction.Experience Require ContextObservation.
 From Selvedge.Interaction.Submission Require Observation GraphAuthoring.
 Import ListNotations.
@@ -34,7 +34,7 @@ Definition tasks snapshot := bind (World.task_rows snapshot) (traverse observe_t
 Definition find_task id snapshot := bind(World.find_task id snapshot)observe_task.
 Definition task_history_loaded id snapshot :=
  match World.find_task id snapshot with
- | Some task => negb (flag "history_pending" task)
+ | Some task => HistoryWindow.available task
  | None => false end.
 Definition same_id lhs rhs := match lhs,rhs with
 |None,None=>true|Some lhs,Some rhs=>N.eqb lhs rhs|_,_=>false end.
@@ -184,7 +184,7 @@ Definition side_children snapshot parent :=
  value<-World.find_task parent snapshot;; list_field natural "side_children" value.
 Definition task_timeline id snapshot :=
  value<-World.find_task id snapshot;;
- option_map(Audit.retained 0)(array_field "history" value).
+ option_map (Audit.retained (N.to_nat (HistoryWindow.start value))) (array_field "history" value).
 
 Definition board_value snapshot := field "board" snapshot.
 Definition card_link_stage task snapshot :=

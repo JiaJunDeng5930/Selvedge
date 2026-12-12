@@ -1,6 +1,8 @@
-From Stdlib Require Import NArith Lia Bool.
-From Selvedge.Interaction Require Import HistoryWindow HistoryWindowProofs.
+From Stdlib Require Import NArith Lia Bool String.
+From Selvedge.Interaction Require Import Codec HistoryWindow HistoryWindowProofs.
+Open Scope string_scope.
 From Selvedge.Browser Require Import HistoryReader.
+From Selvedge.Foundation Require Import Json JsonProofs.
 Open Scope N_scope.
 
 Theorem latest_ends_at_commit extent :
@@ -23,15 +25,18 @@ Proof.
  destruct way; unfold width, adjacent; cbn [finish first]; lia.
 Qed.
 
-Lemma selection_bounded resident extent dest :
- width resident <= maximum -> width (selection dest extent resident) <= maximum.
+Lemma selection_bounded resident row dest :
+ width resident <= maximum -> width (selection dest row resident) <= maximum.
 Proof.
  intro Bound. assert (page <= maximum) by (unfold page, maximum; lia).
  destruct dest; unfold selection.
  - destruct (_ && _) eqn:Choice.
    + apply andb_true_iff in Choice as [_ Fits]. apply N.leb_le in Fits. exact Fits.
    + rewrite (proj2 (latest_ends_at_commit _)). lia.
- - destruct (_ =? _); [rewrite (proj2 (latest_ends_at_commit _)); lia|exact Bound].
+ - destruct (_ =? _); [|exact Bound]. unfold resume.
+   remember (value_or Json.JNull (Json.field "history_resume" row)) as saved.
+   destruct (natural_field "start" saved), (natural_field "count" saved);
+     unfold width, newest; cbn [first finish]; lia.
  - destruct (contains _ _); [exact Bound|]. unfold width, around. cbn [first finish]. lia.
 Qed.
 
@@ -92,16 +97,30 @@ Proof.
    end; cbn [requested first finish]; lia.
 Qed.
 
-Theorem failed_read_waits_for_retry row generation dest :
+Theorem failed_read_waits_for_retry row generation dest outputs :
  has_failure row generation = true ->
- plan row generation dest Synchronize = None /\
- exists request, plan row generation dest Retry = Some request.
-Proof. intro Failed. unfold plan. rewrite Failed. split; [reflexivity|eexists; reflexivity]. Qed.
+ plan row generation dest Synchronize outputs = None /\
+ exists request, plan row generation dest Retry outputs = Some request.
+Proof. intro Failed. unfold plan, blocked. rewrite Failed. split; [reflexivity|eexists; reflexivity]. Qed.
 
-Theorem append_is_contiguous_and_bounded offset previous next count :
- admit_append offset previous next count = true ->
- offset = 0 /\ previous + count = next /\ next <= maximum.
+
+Theorem receipt_identifies_both_ranges expected delivered :
+ valid_receipt expected delivered = true ->
+ (forall name, List.In name receipt_identity ->
+    exists supplied, field name expected = Some supplied /\ field name delivered = Some supplied) /\
+ natural_field "length" delivered = natural_field "limit" expected /\
+ exists before after, natural_field "cursor" expected = Some before /\
+   natural_field "cursor" delivered = Some after /\ before <= after.
 Proof.
- unfold admit_append, complete. cbn [first finish].
- rewrite !andb_true_iff, !N.eqb_eq, N.leb_le. lia.
+ unfold valid_receipt. rewrite andb_true_iff. intros [Identity Counts].
+ split.
+ - intros name Member. rewrite List.forallb_forall in Identity.
+   specialize (Identity name Member). unfold receipt_field in Identity.
+   destruct (field name expected) as [lhs|], (field name delivered) as [rhs|]; try discriminate.
+   apply equal_reflects_equality in Identity. subst. eexists. auto.
+ - destruct (natural_field "limit" expected), (natural_field "length" delivered),
+     (natural_field "cursor" expected), (natural_field "cursor" delivered); try discriminate.
+   rewrite !andb_true_iff, N.eqb_eq, N.leb_le in Counts.
+   destruct Counts as [[[Same Earlier] _] _]. subst. split; [reflexivity|].
+   do 2 eexists. auto.
 Qed.

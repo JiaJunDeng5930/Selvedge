@@ -48,7 +48,11 @@ Export AuthoringProof(a_draft_cannot_submit_while_its_dictation_is_unsettled).
 From Selvedge.Interaction Require TaskHistoryProofs.
 Export TaskHistoryProofs(grouping_preserves_visible_history_positions,
   the_source_discussion_boundary_preserves_visible_history_positions,
-  an_execution_receipt_is_disclosed_only_if_distinct_from_the_result).
+  progress_is_not_a_settled_result,
+  approval_survives_window_publication,
+  an_execution_receipt_is_disclosed_only_if_distinct_from_the_result,
+  the_reading_window_observes_the_selected_positions,
+  reading_evidence_preserves_its_original_message).
 
 (** A reader opens a bounded range of the committed conversation. Tool
     evidence is correlated before that range is selected. Late results keep

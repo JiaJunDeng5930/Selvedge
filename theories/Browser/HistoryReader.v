@@ -53,23 +53,24 @@ Definition extend row span way :=
    | None => next end
  end.
 
-(** A complete transcript has its own evidence. Excerpts need the evidence
-    that joins results to calls and commentary to processes across the cut. *)
-Definition complete span through := (first span =? 0) && (finish span =? through).
-Definition admit_append offset length next count :=
- complete (Interval offset (offset + length + count)) next && (next <=? maximum).
-Definition append_call input :=
- match natural_field "offset" input, natural_field "length" input,
-       natural_field "cursor" input, natural_field "count" input with
- | Some offset, Some length, Some next, Some count =>
-   success (JBool (admit_append offset length next count))
- | _, _, _, _ => failure "TypeError" "History append requires committed positions" end.
+(** Reopening a task restores the range containing its measured bookmark.
+    Only these two coordinates survive closing that reader. *)
+Definition bookmark row :=
+ let span := known row in
+ if 0 <? width span then JObject [("start",number (first span)); ("count",number (width span))]
+ else value_or JNull (field "history_resume" row).
+Definition resume row :=
+ let saved := value_or JNull (field "history_resume" row) in
+ match natural_field "start" saved, natural_field "count" saved with
+ | Some offset, Some count => Interval offset (N.min (cursor row) (offset + N.min count maximum))
+ | _, _ => newest (cursor row) end.
 
-Definition selection destination extent span :=
+Definition selection destination row span :=
+ let extent := cursor row in
  match destination with
  | Locate position =>
    if contains span position then span else around extent position
- | Stay => if width span =? 0 then newest extent else span
+ | Stay => if width span =? 0 then resume row else span
  | Latest =>
    if (0 <? width span) && (extent - first span <=? maximum) then Interval (first span) extent
    else newest extent
@@ -102,11 +103,15 @@ Definition current row span dest :=
       | Some prior => if forallb (Json.equal JNull) (items "rows" (evidence row))
           then newest (N.succ prior) else span
       | None => span end
-    else selection Latest (cursor row) span
- | _ => selection dest (cursor row) span
+    else selection Latest row span
+ | _ => selection dest row span
  end.
 
-Definition encode_request action span wanted row :=
+Definition arriving_edge action plan :=
+ if reuse_count plan =? 0 then match action with
+ | Extend Earlier => JString "bottom" | Extend Later => JString "top"
+ | _ => JNull end else JNull.
+Definition encode_request action span wanted row outputs :=
  let plan := read_plan span wanted in
  let part := requested plan in
  JObject [("action",JString (request_name action));
@@ -114,35 +119,59 @@ Definition encode_request action span wanted row :=
   ("after",number (first part)); ("limit",number (width part));
   ("window_start",number (first wanted)); ("window_limit",number (width wanted));
   ("keep_start",number (reuse_offset span plan)); ("keep_count",number (reuse_count plan));
-  ("prepend",JBool (prepend plan)); ("complete",JBool (complete wanted (cursor row)));
-  ("tools",JBool (match field "tools" row with Some _ => false | None => true end))].
+  ("prepend",JBool (prepend plan));
+  ("arrival",arriving_edge action plan); ("outputs",JArray (map JString outputs));
+  ("tools",JBool ((0 <? width wanted) && match field "tools" row with Some _ => false | None => true end))].
 
 Definition requested_window row span dest action :=
  match action with
  | Extend way => extend row span way
  | _ => current row span dest end.
-Definition plan row generation destination action :=
+Definition blocked row generation action :=
+ has_failure row generation &&
+ match action, failed_action row with
+ | Extend Earlier, Extend Later | Extend Later, Extend Earlier => false
+ | _, _ => true end.
+Definition plan row generation destination action outputs :=
  let span := known row in
  let request := match action with Retry => failed_action row | _ => action end in
  let wanted := requested_window row span destination request in
  match action with
- | Synchronize | Extend _ => if has_failure row generation then None else
-    if already_shown row span wanted then None else Some (encode_request request span wanted row)
- | Retry => Some (encode_request request span wanted row)
+ | Synchronize | Extend _ => if blocked row generation action then None else
+    if already_shown row span wanted && Nat.eqb (List.length outputs) 0 then None
+    else Some (encode_request request span wanted row outputs)
+ | Retry => Some (encode_request request span wanted row outputs)
  end.
+Definition resolve_outputs row generation outputs :=
+ if has_failure row generation then None else
+ let empty := Interval (cursor row) (cursor row) in
+ Some (encode_request Synchronize empty empty row outputs).
 
 (** Only a response from this request's task, source and exact subrange can
     supply a page. The service may already have accepted later appends. *)
+Definition receipt_field expected delivered name :=
+ match field name expected, field name delivered with
+ | Some lhs, Some rhs => Json.equal lhs rhs
+ | _, _ => false end.
+Definition receipt_identity := ["namespace"; "task_id"; "after"; "window_start"; "window_limit"].
+Fixpoint matching_outputs expected delivered :=
+ match expected,delivered with
+ | [],[] => true
+ | JString key :: keys,answer :: answers =>
+   match string_field "output" answer, bool_field "committed" answer with
+   | Some output,Some _ => String.eqb key output && matching_outputs keys answers
+   | _,_ => false end
+ | _,_ => false end.
 Definition valid_receipt expected delivered :=
- let same name := match field name expected, field name delivered with
-   | Some lhs, Some rhs => Json.equal lhs rhs
-   | _, _ => false end in
- same "namespace" && same "task_id" && same "after" && same "window_limit" &&
+ forallb (receipt_field expected delivered) receipt_identity &&
  match natural_field "limit" expected, natural_field "length" delivered,
        natural_field "cursor" expected, natural_field "cursor" delivered with
  | Some count, Some actual, Some previous, Some current =>
     (count =? actual) && (previous <=? current) &&
-    (negb (flag "tools" expected) || flag "tools" delivered)
+    (negb (flag "tools" expected) || flag "tools" delivered) &&
+    match array_field "outputs" expected, array_field "outputs" delivered with
+    | Some keys,Some answers => matching_outputs keys answers
+    | _,_ => false end
  | _, _, _, _ => false end.
 Definition receipt_call input :=
  match field "request" input, field "response" input with

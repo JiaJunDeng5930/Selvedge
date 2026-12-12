@@ -16,6 +16,7 @@ Inductive workspace_change := AddDirectory (path:string) (field:option string) |
 | ChoosePrimaryDirectory (path:string) | InheritWorkspace.
 Inductive selection_change := SelectionChanged | SelectionFocused | SelectionBlurred.
 Inductive search_page_action := FirstSearchPage | NextSearchPage | PreviousSearchPage | RetrySearchPage.
+From Selvedge.Browser Require HistoryReader.
 Inductive input :=
 | ToggleProjectGroup(project:N) | ToggleTaskBranches(task:N) | BeginTask(project:option N)
 | BeginGraphConversation | ReturnToGraphSetup
@@ -64,6 +65,7 @@ Inductive input :=
 | ReopenCollectionConversation(origin:State.collection_origin)(task:N)
 | OpenConversationLink(task:N) | OpenVoiceSupport
 | ReadTimeline(task generation:N)(intent:State.reading_intent)
+| ReadPage(task generation:N)(action:HistoryReader.request)
 | FollowLatest(task:N) | SetDisclosure(task group occurrence:N)(expanded:bool)
 | CardPlaced(id revision observed_at:N)(status:string)(before:option N)
 | CardField(id revision:N)(name:string)(value:json) | BoardProfile(profile:string)
@@ -79,7 +81,7 @@ Inductive input :=
 (* Geometry, motion, parser and reading observations change presentation, without
    making already published product content semantically stale. *)
 Definition semantic_change incoming := match incoming with
- |EnvironmentObserved|CodeObserved _|ReadTimeline _ _ _|FollowLatest _|CopyPath _|CopyDraft _=>false
+ |EnvironmentObserved|CodeObserved _|ReadTimeline _ _ _|ReadPage _ _ _|FollowLatest _|CopyPath _|CopyDraft _=>false
  |_=>true end.
 
 (* Only semantic user actions acknowledge a displayed command receipt. Focus,
@@ -87,7 +89,7 @@ Definition semantic_change incoming := match incoming with
 Definition acknowledges_feedback (incoming:input) := match incoming with
 |Completed _ _|CompletionReceived _|CompletionUnknown _ _|NativeFailed _|DirectoriesCompleted _ _|ClockObserved _|EnvironmentObserved
 |Snapshot|Stream _|CodeObserved _|AppearanceRestored _|SkillsLoaded _ _
-|ActivityFocus _ _ _|EditorSelection _ _ _ _ _ _|ReadTimeline _ _ _|CopyDraft _=>false
+|ActivityFocus _ _ _|EditorSelection _ _ _ _ _ _|ReadTimeline _ _ _|ReadPage _ _ _|CopyDraft _=>false
 |LoadSkills _ explicit=>explicit
 |ServiceInput service=>match service with
  |Services.CommandAssessed _ _|Services.RestoreModelPreference _

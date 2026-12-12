@@ -18,7 +18,7 @@ import { browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, 
 function browserHistories(request) {
   if (request.headers[browserOutlineHeader] !== 'true') return undefined;
   const visible = request.headers[browserHistoryTasksHeader];
-  return new Set(typeof visible === 'string' ? visible.split(',') : []);
+  return new Set(typeof visible === 'string' && visible ? visible.split(',') : []);
 }
 
 const compressAsset = promisify(gzip);
@@ -399,21 +399,22 @@ export async function startServer(options) {
           if (release) response.setHeader('x-selvedge-release', release.id);
           const requested = url.searchParams.get('history');
           if (requested !== null) {
-            const id = Number(requested);
-            const cursor = url.searchParams.get('after') ?? '0';
-            const after = Number(cursor);
-            // DEFENSE: A caller can request an invalid task or cursor.
-            if (!/^(0|[1-9]\d*)$/.test(requested) || !Number.isSafeInteger(id) ||
-                !/^(0|[1-9]\d*)$/.test(cursor) || !Number.isSafeInteger(after)) {
+            const history = await service.browserTaskHistory({ task: requested,
+              after: url.searchParams.get('after') ?? '0', limit: url.searchParams.get('limit'),
+              window_start: url.searchParams.get('window_start'), window_limit: url.searchParams.get('window_limit'),
+              tools: url.searchParams.get('tools'), outputs: url.searchParams.getAll('output'),
+            });
+            if (history.status === 'invalid') {
+              // DEFENSE: A caller can request an invalid task identity or range.
               browserJson(request, response, 400, { error: 'Invalid conversation history request' });
               return;
             }
-            const history = service.browserTaskHistory(id, after);
-            browserJson(request, response, history === null ? 404 : 200, history ?? { error: 'Conversation unavailable' });
+            const missing = history.status === 'missing';
+            browserJson(request, response, missing ? 404 : 200, missing ? { error: 'Conversation unavailable' } : history.value);
             return;
           }
           const outline = request.headers[browserOutlineHeader] === 'true';
-          const snapshot = service.browserSnapshot(browserSequence(request), outline, browserHistories(request));
+          const snapshot = await service.browserSnapshot(browserSequence(request), outline, browserHistories(request));
           browserJson(request, response, 200, snapshot);
           return;
         },

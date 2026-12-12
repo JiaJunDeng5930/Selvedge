@@ -261,19 +261,12 @@ export class RemoteConnector {
 
   async #authorize(session, connection, capture) {
     let allowed = false;
-    await this.#service.remoteCheck(connection.controllerId, connection.grantEpoch, result => {
+    await this.#service.remoteCheck(connection.controllerId, connection.grantEpoch, async (result, snapshot) => {
       allowed = this.#current(session) && connection.active && result.reply.ok;
-      if (allowed) capture();
+      if (allowed) await capture(snapshot);
       else this.#step('capture', { generation: session.generation, connection_id: connection.id, method: 'unsubscribe' });
     });
     return allowed;
-  }
-
-  #snapshot() {
-    const snapshot = this.#service.browserSnapshot();
-    return { namespace: snapshot.namespace, sequence: snapshot.sequence, program: snapshot.program,
-      streams: this.#service.browserStreams(), tool_activity: this.#service.browserToolActivity(),
-      notice_sequence: this.#control('notice') };
   }
 
   async #request(session, id, connection, request) {
@@ -283,10 +276,19 @@ export class RemoteConnector {
         if (connection.active) this.#send(session, { type: 'response', connection_id: id, response: { id: request.id, result: result } });
         return;
       }
-      const allowed = await this.#authorize(session, connection, () => {
+      const allowed = await this.#authorize(session, connection, snapshot => {
         const action = this.#step('capture', { generation: session.generation, connection_id: id, method: request.method });
         const reply = result => this.#send(session, { type: 'response', connection_id: id, response: { id: request.id, result } });
-        interpretConnectorCapture(action, { snapshot: () => reply(this.#snapshot()), unsubscribed: () => reply({ subscribed: false }) });
+        return interpretConnectorCapture(action, { snapshot: async () => {
+          // Observe the physical streams at the same notice cutoff as subscription.
+          const streams = this.#service.browserStreams();
+          const tool_activity = this.#service.browserToolActivity();
+          const notice_sequence = this.#control('notice');
+          const state = await snapshot();
+          // DEFENSE: The relay can close this connection while the worker projects the snapshot.
+          if (!this.#current(session) || !connection.active) return;
+          reply({ ...state, streams, tool_activity, notice_sequence });
+        }, unsubscribed: () => reply({ subscribed: false }) });
       });
       if (!allowed) {
         if (connection.active) this.#send(session, { type: 'response', connection_id: id,

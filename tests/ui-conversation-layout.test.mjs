@@ -477,7 +477,22 @@ test('opening a tool stack keeps its arrow at the same right inset', async t => 
   })) });
   await modelRequest(fixture, 1);
   fixture.finish(1, { text: 'Review complete.' });
-  await taskIdle(running.service, task_id);
+  const { messages } = await taskIdle(running.service, task_id);
+  const firstCall = messages.findIndex(item => item.role === 'function_call' && item.content.id === 'first-review');
+  const secondCall = messages.findIndex(item => item.role === 'function_call' && item.content.id === 'second-review');
+  assert.ok(firstCall >= 0 && secondCall > firstCall);
+  for (const position of [firstCall, secondCall]) {
+    const query = new URLSearchParams({ history: task_id, after: position, limit: 1,
+      window_start: position, window_limit: 1 });
+    const response = await fetch(`${running.address}/api/browser/state?${query}`,
+      { headers: { authorization: `Bearer ${running.token}` } });
+    assert.equal(response.status, 200);
+    const { history_evidence: evidence } = await response.json();
+    const [group] = evidence.primary_groups.groups;
+    assert.equal(evidence.rows[0].group, firstCall, 'Each range uses the same group disclosure identity');
+    assert.equal(group.tool_count, 2, 'The group count includes calls outside the selected range');
+    assert.equal(group.group_head, secondCall, 'The collapsed group previews the latest invocation');
+  }
   await (await conversationEntry(fixture, task_id)).click();
 
   const reading = page.locator('[data-reading-root]');

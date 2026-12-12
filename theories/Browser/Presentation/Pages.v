@@ -8,6 +8,7 @@ From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Context.
 From Selvedge.Browser.Session Require Import Input ObjectActions.
 From Selvedge.Browser Require Import AuditReading Documents.
+From Selvedge.Browser Require HistoryReader.
 From Selvedge.Interaction.Experience Require Model Observation Read HistoryObservation Activity.
 From Selvedge.Interaction.Submission Require Draft.
 From Selvedge.Browser.Session Require State Observation Navigation Services Authoring Speech.
@@ -320,14 +321,46 @@ Definition voice_reading s parent task : list (node Input.input) :=
     [read_only parent "voice-unconfirmed-text" "最后收到的转写" captured;
      declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))] else []
  |_=>[]end.
+Definition load_history s task parent key label action :=
+ let generation:=State.reader_generation (SessionNavigation.reader_for s task) in
+ declared parent Roles.Button (secondary key label (Input.ReadPage task generation action)).
+Definition history_failure s task parent row :=
+ if HistoryReader.has_failure row (State.reader_generation (SessionNavigation.reader_for s task)) then
+  let label:=match HistoryReader.failed_action row with
+   |HistoryReader.Extend HistoryReader.Earlier=>"未能加载更早的记录。"
+   |HistoryReader.Extend HistoryReader.Later=>"未能加载后续记录。"
+   |_=>"未能加载对话记录。" end in
+  let key:=part parent "history-error" in
+  [region parent "history-error" "对话记录" Roles.Section
+    [information key "history-error-message" Information.Status label;
+     load_history s task key "history-retry" "重试加载" HistoryReader.Retry]]
+ else [].
+Definition page_control s task parent row way :=
+ if HistoryReader.blocked row (State.reader_generation (SessionNavigation.reader_for s task))
+   (HistoryReader.Extend way) then [] else
+ match way with
+ | HistoryReader.Earlier =>
+   if HistoryReader.has_earlier row then
+     [load_history s task parent "history-earlier" "加载更早的记录" (HistoryReader.Extend way)] else []
+ | HistoryReader.Later =>
+   if HistoryReader.has_later row then
+     [load_history s task parent "history-later" "加载后续记录" (HistoryReader.Extend way)] else []
+ end.
 Definition timeline_tail snapshot s view parent task has_history :=
+ let row:=value_or JNull (DocumentState.find_task (task_id task) snapshot) in
  let context:=document_context snapshot s in
  let reply:=AuditReading.task_reading_tail reading_actions context
    (State.document_retention s) (State.interactive_state s) view in
+ (* A newer outline can announce completion before this reader receives
+    the records. Keep the visible preview until that same page takes over. *)
+ let content:=if HistoryReader.has_later row then
+   match HistoryReader.following row,reply with
+   |None,_::_=>reply
+   |_,_=>page_control s (task_id task) parent row HistoryReader.Later end else
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
- Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region
-   (reply ++ voice_reading s parent (task_id task) ++ fork)%list.
+ (reply ++ voice_reading s parent (task_id task) ++ fork)%list in
+ Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region content.
 Definition task_timeline_tail snapshot s view parent task :=
  timeline_tail snapshot s view parent task
    (AuditReading.has_history (document_context snapshot s) (task_id task)).
@@ -338,19 +371,21 @@ Definition task_latest_action s task parent : list (node Input.input) :=
  else [].
 Definition task_timeline snapshot s view parent task :=
  let id:=task_id task in
+ let row:=value_or JNull (DocumentState.find_task id snapshot) in
+ let problem:=history_failure s id parent row in
  if negb (Read.task_history_loaded id snapshot) then
   page_region parent Composition.TimelineContent Composition.BodyPosition
-    [information parent "history-request-progress" Information.Status "正在加载对话…"]
+    (match problem with []=>[information parent "history-request-progress" Information.Status "正在加载对话…"]|_=>problem end)
  else
  let history:=AuditReading.history reading_actions (document_context snapshot s)
    (State.document_retention s) (State.interactive_state s) view (reader_disclosures id s) in
  let has_history:=match history with []=>false|_=>true end in
  let tail:=timeline_tail snapshot s view parent task has_history in
  page_region parent Composition.TimelineContent Composition.BodyPosition
-   ([voice_activity s parent view;
+   (problem ++ [voice_activity s parent view;
      task_discarded_notice s id parent;
      Node(NavigationIdentity.task_view_key view "timeline")"timeline" "Conversation"Roles.Timeline
-      (ReadingTimeline view(State.reader_generation(SessionNavigation.reader_for s id)))(List.app history [tail]);
+      (ReadingTimeline view(State.reader_generation(SessionNavigation.reader_for s id)))(List.app (page_control s id parent row HistoryReader.Earlier) (List.app history [tail]));
      information parent "reading-initial-status" Information.Status "正在加载对话…"] ++
     task_latest_action s id parent).
 Definition task_contents snapshot s view parent task hide_details :=

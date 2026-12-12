@@ -3,6 +3,7 @@ From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Kernel Require Import OutputClassification.
 From Selvedge.Browser Require Import Document Keyboard Focus Reading Publication Observation Typography Layout FieldSession ControlContent.
 From Selvedge.Browser Require Import CodeBlock DirectDOM.
+From Selvedge.Browser Require HistoryReader.
 Module NativeAppearance := Selvedge.Browser.Appearance.
 Import ListNotations.
 Open Scope string_scope.
@@ -370,6 +371,7 @@ Definition call operation source := match operation with
  |"publication"=>publication_call source|"snapshot"=>snapshot_call source
  |"measurement_failure"=>measurement_failure_call source
  |"focus_cycle"=>focus_call source|"resolve_target"=>resolve_target_call source
+ |"history_receipt"=>HistoryReader.receipt_call source
  |"reading_bind"=>reading_bind source|"reading"=>reading_call source
  |"menu_viewport_correction"=>menu_viewport_correction_call source
  |"font_specs"=>font_specs source|"environment"=>environment_call source
