@@ -972,6 +972,9 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
   align-items: center !important;
   gap: .5rem !important;
 }
+[data-semantic-key="workspace-settings"] [data-semantic-key="workspace-member-heading"] {
+  max-inline-size: 100% !important;
+}
 [data-semantic-key="workspace-member-heading"] > [data-semantic-key="name"] {
   flex: 0 1 auto !important;
   inline-size: auto !important;

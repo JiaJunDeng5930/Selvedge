@@ -1370,31 +1370,17 @@ main:has(> [data-page-region="creation-introduction"]) {
 }
 @container creation-form (inline-size < 15rem) {
   [data-semantic-key="composer/context"] {
-    display: grid !important;
-    grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
     gap: .125rem .225rem !important;
     padding-inline: .25rem !important;
   }
-  [data-semantic-key="composer/context"] > :is([data-semantic-key="composer/project"], [data-semantic-key="project-workspace-source"]) {
-    grid-column: 1 / -1;
-  }
   [data-semantic-key="composer/context"] > button {
-    justify-self: start;
     min-block-size: 44px !important;
     gap: .125rem !important;
     padding: .125rem !important;
   }
-  [data-semantic-key="composer/context"] > [data-semantic-key="creation-worktree"] { white-space: nowrap !important; }
-}
-@container creation-form (inline-size < 330px) {
-  [data-semantic-key="composer/context"] { grid-template-columns: minmax(0, 1fr); }
-}
-@container creation-form (inline-size < 315px) {
-  [data-semantic-key="composer/context"] {
-    display: grid !important;
-    grid-template-columns: max-content minmax(0, 1fr);
-    justify-items: start;
-    & > [data-semantic-key="composer/project"] { grid-column: 1 / -1; }
+  [data-semantic-key="composer/context"] > [data-semantic-key="composer/workspace"] > svg:last-child {
+    inline-size: .625em !important;
+    block-size: .625em !important;
   }
 }
 @media (max-width: 480px) and (min-height: 620px) {

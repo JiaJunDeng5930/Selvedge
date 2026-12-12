@@ -361,8 +361,13 @@ test('the project and Workspace open independently and cloud selection disables 
   const menu = page.getByRole('dialog', { name: '工作环境', exact: true });
   const project = page.getByRole('dialog', { name: '选择项目', exact: true });
   const workspace = page.getByRole('dialog', { name: '工作目录', exact: true });
-  for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 620 }, { width: 740, height: 390 }]) {
+  const viewports = [{ width: 1280, height: 720 }, { width: 320, height: 620 }, { width: 740, height: 390 },
+    { width: 420, height: 720, textScale: 200 }];
+  for (const { width, height, textScale } of viewports) {
+    const viewport = { width, height };
     await page.setViewportSize(viewport);
+    if (textScale) await page.locator('html').evaluate((node, scale) =>
+      node.style.setProperty('font-size', `${scale}%`, 'important'), textScale);
     await creationProjectTrigger(page).click();
     await project.waitFor();
     assert.equal(await menu.isVisible(), false);
@@ -374,6 +379,11 @@ test('the project and Workspace open independently and cloud selection disables 
     await menu.locator('button[data-logical-key="composer/workspace"]').click();
     await workspace.getByRole('textbox', { name: '目录路径', exact: true }).waitFor();
     assert.ok(insideViewport(await workspace.boundingBox(), viewport));
+    const primary = workspace.getByText('主目录', { exact: true });
+    const label = await primary.boundingBox();
+    const dialog = await workspace.boundingBox();
+    assert.ok(label && label.x >= dialog.x && label.x + label.width <= dialog.x + dialog.width,
+      'The directory name leaves the primary directory marker visible');
     await page.keyboard.press('Escape');
     await menu.waitFor();
     await page.keyboard.press('Escape');
