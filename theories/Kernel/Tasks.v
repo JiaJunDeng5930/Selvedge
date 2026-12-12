@@ -498,19 +498,12 @@ Definition admit_fork_selection (parent : task) (value : world) (selected : task
    | false => fun _ => None end eq_refl
  end.
 (* A fork selects child settings; the retained parent's execution contract and operations stay its own. *)
-Definition fork_message_call_ids (message : Domain.message) : list string :=
- match message with
- | FunctionCall invocation | OperationResult _ invocation _ _
- | HookReceipt _ invocation _ _ | ApprovalReceipt _ _ invocation _
- | ToolReceipt _ _ invocation _ _ | ForkReceipt _ invocation _ => [call_id invocation]
- | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ | InheritedCall _ identity _ _ => [identity]
- | _ => [] end.
-Definition fork_call_ids (task : Domain.task) : list string :=
- flat_map fork_message_call_ids (task_history task) ++
+Definition fork_live_call_ids (task : Domain.task) : list string :=
  map call_id (History.pending_invocations (task_activity task)) ++
  map (fun operation => call_id (operation_call operation)) (task_operations task).
 Definition manual_fork_identity (ticket : N) (task : Domain.task) : string :=
- FreshNames.fresh_name ("manual-fork-" ++ number_text ticket ++ "-") (fork_call_ids task).
+ FreshNames.fresh_name ("manual-fork-" ++ number_text ticket ++ "-")
+   (task_longest_call_name task :: fork_live_call_ids task).
 
 Definition fork_result (entry : fork_entry) (origin:fork_settings_origin) (id : N) (count : TaskConstraints.fork_count)
  (messages : list content) (settings : option settings_request) (value : world) :=

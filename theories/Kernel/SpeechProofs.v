@@ -52,7 +52,8 @@ Lemma retained_speech_receipt address receipt entries observed :
  SpeechReceipts.find address (observed_speech_receipts (fold_left observe_history_entry entries observed)) = Some receipt.
 Proof.
  revert observed. induction entries as [|entry rest IH]; intros observed Found; cbn [fold_left]; [exact Found|].
- apply IH. cbn [observe_history_entry observed_speech_receipts].
+ apply IH. change (SpeechReceipts.find address
+   (remember_speech_receipt (observed_speech_receipts observed) entry) = Some receipt).
  destruct (speech_receipt_address entry) as [key|] eqn:Key.
  - destruct (SpeechReceiptAddress.eq_dec key address) as [Same|Other].
    + apply equal_speech_addresses in Same. subst key.
@@ -79,7 +80,9 @@ Proof.
  unfold task_speech_receipt,task_history_observation,history_observation_at,observe_messages,reuse_transition. cbn.
  change (ChunkedSequence.contents (task_messages task) = prefix ++ receipt :: suffix) in History.
  rewrite History, fold_left_app. cbn [fold_left]. apply retained_speech_receipt.
- cbn [observe_history_entry observed_speech_receipts].
+ change (SpeechReceipts.find address
+   (remember_speech_receipt
+     (observed_speech_receipts (fold_left observe_history_entry prefix empty_history_observation)) receipt) = Some receipt).
  unfold remember_speech_receipt. rewrite Address, speech_prefix_without_receipt,
    SpeechReceiptFacts.empty_o; [|exact Prefix].
  apply SpeechReceiptFacts.add_eq_o. apply SpeechReceiptAddress.eq_refl.

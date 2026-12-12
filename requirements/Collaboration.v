@@ -145,6 +145,7 @@ Export WorkflowProofs(completion_reports_all_paths_at_exits,
 From Selvedge.Features Require BoardProofs TitleProofs TitleRuntime.
 From Selvedge.Kernel Require FeatureAdmissionProofs.
 From Selvedge.Kernel Require TaskRegistryProofs.
+From Selvedge.Kernel Require TitleHistoryProofs.
 From Selvedge.Programming Require FeatureRequestProofs.
 From Selvedge.Kernel Require TitleCommit.
 From Selvedge.Features Require CardScopeProofs.
@@ -165,6 +166,8 @@ Export FeatureAdmissionProofs(admitted_title_resolves_without_rechecking,
 Export FeatureRequestProofs(every_feature_request_has_its_installed_receiver).
 Export TitleRuntime(issue).
 Export TitleCommit(candidate).
+Export TitleHistoryProofs(first_request_selects_the_earliest_eligible_text,
+  first_spoken_title_selects_the_earliest_eligible_text).
 Export TaskRegistryProofs(title_scope_matches_the_unissued_task,
   restored_title_scope_agrees, append_title_scope_agrees, replace_title_scope_agrees).
 Export TitleProofs(admitted_title_issues_observed_request,
@@ -272,6 +275,11 @@ Export TitleProofs(admitted_title_issues_observed_request,
     frozen settings and its completed title through public read. The selected
     theorems constrain admission and receiver construction; the public test
     covers their composed delivery through the service.
+    The first eligible user request supplies the conversation's title fallback.
+    A conversation without a request summary uses the first user transcript
+    that can supply a spoken title. The history observation retains the
+    original positions of those two records. Search and Task publication can
+    read their text directly even when the conversation has a long history.
     A card title and its linked conversation title remain independent.
     [board_text_without_current_lease_is_ignored] constrains the actual callback:
     stale completions cannot overwrite a newer request. Recovery marks
@@ -292,12 +300,13 @@ Export TitleProofs(admitted_title_issues_observed_request,
     The birth theorem establishes the captured guidance and initial handoff.
     A successful return advances its cursor to the observed history length;
     repeating it without new history cannot resend the same content. Refusal
-    preserves the complete world and emits no effects. These guarantees apply
-    to the actual [return_side] transition; diagnostic wording is not part of
-    the no-repeat contract. *)
+    preserves the complete world and emits no effects. The ready status checks
+    whether the same operation has content to return. It needs only the first
+    qualifying record in the unseen suffix. These guarantees apply to the
+    actual [return_side] transition. *)
 From Selvedge.Kernel Require SideConversationProofs CommandExecution History.
 Export SideConversationProofs(successful_open_side_records_private_birth_guidance,
   successful_side_return_consumes_the_observed_suffix,
-  a_refused_side_return_keeps_the_world_and_effects).
+  a_refused_side_return_keeps_the_world_and_effects, side_return_ready_reports_returnable_content).
 Export CommandExecution(return_side).
 Export History(returned_content).

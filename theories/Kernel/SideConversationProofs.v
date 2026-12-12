@@ -1,8 +1,8 @@
 From Selvedge.Kernel Require Import DomainHistoryProofs.
-From Stdlib Require Import List String NArith.
+From Stdlib Require Import List String NArith Bool.
 From Selvedge.Programming Require CommandResult.
 From Selvedge.Kernel Require TaskScope.
-From Selvedge.Foundation Require ChunkedSequence.
+From Selvedge.Foundation Require ChunkedSequence ChunkedSequenceProofs ChunkedSequenceCursorProofs.
 From Selvedge.Foundation Require Import Json JsonObjectsProofs.
 From Selvedge.Kernel Require Import Numbers Domain State.
 From Selvedge.Kernel Require Import TaskScopeProofs.
@@ -11,6 +11,29 @@ From Selvedge.Kernel Require Import CommandExecution LifecycleProofs.
 From Selvedge.Kernel Require TaskChangeProofs.
 Import ListNotations.
 Open Scope string_scope.
+
+Theorem side_return_ready_reports_returnable_content id source handoff :
+ task_side_handoff source = Some handoff ->
+ History.side_return_status id source = Some "ready" <->
+ History.side_return_messages (handoff_through handoff) source <> [].
+Proof.
+ intro Handoff. unfold History.side_return_status, History.side_return_messages, task_history_after.
+ rewrite Handoff, ChunkedSequenceCursorProofs.exists_after_observes_qualifying_records,
+   ChunkedSequenceProofs.after_contents.
+ generalize (skipn (N.to_nat (handoff_through handoff)) (ChunkedSequence.contents (task_messages source))) as records.
+ intro records. destruct (filter History.returned_content records) as [|first rest] eqn:Returned.
+ - assert (Empty : existsb History.returned_content records = false).
+   { destruct (existsb History.returned_content records) eqn:Found; [|reflexivity].
+     apply existsb_exists in Found as [item Included].
+     assert (IncludedInReturn : In item (filter History.returned_content records)) by now apply filter_In.
+     rewrite Returned in IncludedInReturn. inversion IncludedInReturn. }
+   rewrite Empty. destruct (history_side_start id source) as [start|];
+     [destruct (N.ltb start (handoff_through handoff))|];
+     split; try discriminate; intro Impossible; exfalso; exact (Impossible eq_refl).
+ - assert (Nonempty : existsb History.returned_content records = true).
+   { apply existsb_exists. exists first. apply filter_In. rewrite Returned. now left. }
+   rewrite Nonempty. split; [intros _ Equal; discriminate|intros _; reflexivity].
+Qed.
 
 Theorem side_birth_serializes_as_provider_context : forall owner parent start,
  JsonObjects.equivalent (Codec.message_json owner (SideConversationBirth owner parent start))

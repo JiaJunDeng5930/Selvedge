@@ -106,13 +106,6 @@ Definition board_json_in_world (value:world) := JObject
 Definition named_title (item:Selvedge.Features.Domain.title_state) :=
  match item with
  | Selvedge.Features.Domain.Named title=>Some title | _=>None end.
-Definition spoken_title (entry : message) : option string :=
- match entry with
- | SpeechTranscript _ _ _ UserSpeaker _ text =>
-   let title := Titles.spoken_preview text in
-   if String.eqb title "" then None else Some title
- | _ => None
- end.
 Definition task_title (id:N) (task:task) (features:Selvedge.Features.Domain.state) :=
  let named:=match IndexedRegistry.Slots.find (IndexedRegistry.key id)
    (Selvedge.Features.Domain.feature_titles features) with
@@ -121,7 +114,7 @@ Definition task_title (id:N) (task:task) (features:Selvedge.Features.Domain.stat
  let request:=Titles.preview (task_first_request task) in
  if String.eqb request "" then
    let number := Selvedge.Features.Domain.decimal_text id in
-   match Selvedge.Foundation.ChunkedSequence.find_map spoken_title (task_messages task) with
+   match task_first_spoken_title task with
    | Some title => ("语音 · " ++ title ++ " · #" ++ number)%string
    | None => ("Task #" ++ number)%string
    end

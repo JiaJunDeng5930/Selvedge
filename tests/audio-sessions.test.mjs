@@ -72,6 +72,57 @@ async function serviceFixture(t, wire = transport()) {
   return { service, wire, task_id, read, directory: home };
 }
 
+test('a spoken title and a later written title keep their first eligible source across restart', async t => {
+  const { service, wire, task_id, read, directory } = await serviceFixture(t);
+  const events = [];
+  service.on('audio', event => events.push(event));
+  const browser_id = 'voice-title';
+  const session = await service.audioCreate({ browser_id, connection: 'audio-fixture', task_id, sdp: 'v=0' });
+  await eventually(() => events.some(event => event.type === 'ready'));
+  const socket = wire.sockets[0];
+  async function transcript(id, role, text) {
+    socket.provider({ type: 'turn.done', turn: { role, id, transcript: text } });
+    await eventually(async () => (await read()).some(message => message.item_id === id));
+  }
+  const initialTitle = async () => (await service.command({ op: 'read', task_id })).reply.result.task.title;
+  await transcript('assistant', 'assistant', 'Read the entrance notice.');
+  await transcript('punctuation', 'user', '...!?');
+  assert.equal(await initialTitle(), `Task #${task_id}`);
+
+  const firstSpoken = 'Check the east entrance';
+  await transcript('first-spoken', 'user', firstSpoken);
+  await transcript('later-spoken', 'user', 'The north gate is open.');
+  await service.audioStop(session.id, browser_id);
+  await service.close();
+
+  const open = () => Service.open({ home: directory, cwd: directory, config: validateConfig({
+    ...defaultConfig, chatgpt: false, profiles: { demo: { provider: 'echo', model: 'echo' } },
+  }) });
+  let reopened = await open();
+  async function command(input) {
+    const { reply } = await reopened.command(input);
+    assert.equal(reply.ok, true, JSON.stringify(reply));
+    return reply.result;
+  }
+  try {
+    const spoken = await command({ op: 'search_history', query: firstSpoken, include_titles: true });
+    const spokenTitle = `语音 · ${firstSpoken} · #${task_id}`;
+    assert.deepEqual(spoken.hits.map(hit => [hit.kind ?? hit.role, hit.task.title]), [
+      ['title', spokenTitle], ['user', spokenTitle],
+    ]);
+    const firstWritten = 'Write down the entrance plan';
+    await command({ op: 'send', task_id, message: firstWritten });
+    await taskIdle(reopened, task_id);
+    await command({ op: 'send', task_id, message: 'Confirm the last point as well.' });
+    await taskIdle(reopened, task_id);
+    await reopened.close();
+    reopened = await open();
+    assert.equal((await command({ op: 'read', task_id })).task.title, firstWritten);
+  } finally {
+    await reopened.close();
+  }
+});
+
 test('voice control resolves referenced turns, commits before publication and flushes tails once', async t => {
   const { service, wire, task_id, read } = await serviceFixture(t);
   const published = [];
