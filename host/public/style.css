@@ -67,8 +67,9 @@ body { font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe U
     }
   }
 }
-/* The initial service scene uses the same frame while the world is unavailable. */
-:is(#selvedge-startup, [data-key="workspace-body"]:has(> [data-measure-region="main"] > main
+/* Keep the service scene inside the main region. Watching the workspace
+   here would also invalidate the task list when the conversation changes. */
+:is(#selvedge-startup, [data-measure-region="main"]:has(> main >
   :is([data-semantic-key="not-connected"], [data-semantic-key="connecting"], [data-semantic-key="connection-failed"]))) {
   display: flex;
   --startup-header-height: max(44px, 2.75rem);
@@ -411,15 +412,14 @@ button[data-activity-destination] > svg { flex: none; }
   border-radius: .25rem;
   padding: .35em .5em;
 }
-body:has(> #surface[data-viewport-clipped]) {
-  & #announcements[role="alert"], & [data-semantic-key="connection-notice"] {
-    inset-block-start: calc(var(--visible-top) + .5rem);
-    max-block-size: min(12rem, calc(.3 * var(--visible-height)));
-  }
-  & #selvedge-update-status {
-    inset-block-end: calc(var(--covered-bottom) + .5rem);
-    max-block-size: min(12rem, calc(.3 * var(--visible-height)));
-  }
+#surface[data-viewport-clipped] [data-semantic-key="connection-notice"],
+#surface[data-viewport-clipped] + #browser-notices #announcements[role="alert"] {
+  inset-block-start: calc(var(--visible-top) + .5rem);
+  max-block-size: min(12rem, calc(.3 * var(--visible-height)));
+}
+#surface[data-viewport-clipped] + #browser-notices #selvedge-update-status {
+  inset-block-end: calc(var(--covered-bottom) + .5rem);
+  max-block-size: min(12rem, calc(.3 * var(--visible-height)));
 }
 #announcements[role="alert"], #selvedge-update-status { pointer-events: auto; }
 #announcements[role="alert"], #selvedge-update-status, [data-semantic-key="connection-notice"] {
@@ -460,7 +460,7 @@ body:has(dialog[open] [data-semantic-key="editor-reconnect"], main [data-semanti
   display: none !important;
 }
 @media (max-width: 640px) {
-  body:has([data-surface-role="compact-header"]):not(:has(> #surface[data-viewport-clipped]))
+  #surface:not([data-viewport-clipped]):has([data-surface-role="compact-header"])
     [data-semantic-key="connection-notice"] {
     inset-block-start: calc(max(44px, 2.75rem) + .5rem);
   }

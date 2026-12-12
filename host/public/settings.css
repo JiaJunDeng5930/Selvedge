@@ -75,8 +75,7 @@ dialog[data-semantic-key="settings"][open] {
 dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canvas); }
 /* The Settings page moves out of the native top layer when its editor opens.
    Keep the workspace measured without letting its floating controls paint above Settings. */
-[data-selvedge-root]:has(> [data-layer-stack] > dialog[data-semantic-key="settings"][open])
-  > [data-measure-region="workspace"] {
+[data-measure-region="workspace"]:has(+ [data-layer-stack] > dialog[data-semantic-key="settings"][open]) {
   opacity: 0;
 }
 /* Settings owns these foreground dialogs. Keep its page visible beneath
@@ -524,25 +523,27 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
   min-block-size: 112px !important;
   resize: vertical;
 }
-:is([data-semantic-key="settings"], [data-semantic-key="settings-title-editor"], [data-semantic-key="settings-configuration-editor"]) :has(> :is(input[type="text"], select, textarea)) {
+/* Labeled fields use a div or label wrapper. Keep the subject explicit so
+   unrelated content insertions do not invalidate every possible wrapper. */
+:is([data-semantic-key="settings"], [data-semantic-key="settings-title-editor"], [data-semantic-key="settings-configuration-editor"]) :where(div, label):has(> :is(input[type="text"], select, textarea)) {
   min-inline-size: 0 !important;
   gap: 5px !important;
 }
-:is([data-semantic-key="settings"], [data-semantic-key="settings-title-editor"], [data-semantic-key="settings-configuration-editor"]) :has(> :is(input[type="text"], select, textarea)) > span {
+:is([data-semantic-key="settings"], [data-semantic-key="settings-title-editor"], [data-semantic-key="settings-configuration-editor"]) :where(div, label):has(> :is(input[type="text"], select, textarea)) > span {
   color: var(--selvedge-text) !important;
   font-size: .8125rem !important;
   font-weight: 550 !important;
   line-height: 1.35 !important;
   white-space: normal !important;
 }
-[data-semantic-key="settings-controls"] > :has(> :is(input, select)) {
+[data-semantic-key="settings-controls"] > :where(div, label):has(> :is(input, select)) {
   inline-size: var(--settings-control-width) !important;
   max-inline-size: 100% !important;
 }
-[data-semantic-key="settings-controls"] > :has(> input[data-semantic-key="setting-number"]) {
+[data-semantic-key="settings-controls"] > :where(div, label):has(> input[data-semantic-key="setting-number"]) {
   inline-size: var(--settings-number-width) !important;
 }
-[data-semantic-key="settings-controls"] > :has(> :is(input, select)) > span { display: none !important; }
+[data-semantic-key="settings-controls"] > :where(div, label):has(> :is(input, select)) > span { display: none !important; }
 :is([data-semantic-key="settings"], [data-semantic-key="settings-configuration-editor"]) button[data-semantic-key="setting-switch"] {
   --control-rest-background: light-dark(#d9d4cb, #514a42) !important;
   --control-hover-background: var(--control-rest-background) !important;
@@ -1053,11 +1054,11 @@ dialog[data-semantic-key="settings"]::backdrop { background: var(--selvedge-canv
     margin-inline-start: auto;
     padding: 0 !important;
   }
-  [data-semantic-key="settings-mobile-nav"] :has(> select) {
+  [data-semantic-key="settings-mobile-nav"] :where(div, label):has(> select) {
     display: block !important;
     padding: 0 !important;
   }
-  [data-semantic-key="settings-mobile-nav"] :has(> select) > span { display: none !important; }
+  [data-semantic-key="settings-mobile-nav"] :where(div, label):has(> select) > span { display: none !important; }
   [data-semantic-key="settings"] select[data-semantic-key="settings-section-picker"] {
     border-color: transparent !important;
     background-color: transparent !important;
@@ -1289,7 +1290,7 @@ dialog[data-semantic-key="settings-configuration-editor"]:has([data-semantic-key
   }
 }
 [data-semantic-key="settings-instructions-field"],
-[data-semantic-key="settings-instructions-field"] :has(> textarea) {
+[data-semantic-key="settings-instructions-field"] :where(div, label):has(> textarea) {
   flex: 1 1 0 !important;
   min-block-size: 0 !important;
   align-items: stretch !important;
@@ -1313,7 +1314,7 @@ dialog[data-semantic-key="settings-configuration-editor"] [data-semantic-key="se
   block-size: calc(round(down, 100cqb - var(--instructions-insets), 1lh) + var(--instructions-insets)) !important;
   resize: none !important;
 }
-[data-semantic-key="settings-instructions-field"] :has(> textarea) > span {
+[data-semantic-key="settings-instructions-field"] :where(div, label):has(> textarea) > span {
   display: none !important;
 }
 [data-semantic-key="settings-configuration-editor"] button[data-semantic-key="confirm-remove"]:not(:disabled, [aria-disabled="true"]) {
