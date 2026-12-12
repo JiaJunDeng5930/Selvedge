@@ -6,6 +6,49 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { browserFixture, enableCreationWorktree, openCreationEnvironment } from './fixtures/browser.mjs';
 
+test('the project directory chooser shows the complete names of folders at large text', async t => {
+  const { page, command, root } = await browserFixture(t);
+  const directoryName = 'a_very_long_unbroken_folder_name_for_project_directory_selection';
+  const children = ['alpha', 'omega'].map(suffix => `${directoryName}_${suffix}`);
+  const directory = path.join(root, directoryName);
+  await Promise.all(children.map(name => mkdir(path.join(directory, name), { recursive: true })));
+  const projectName = 'Directory review';
+  await command({ op: 'create_project', name: projectName, workspace: { roots: [directory] } });
+  await page.getByRole('navigation', { name: 'Global navigation', exact: true })
+    .getByRole('button', { name: '项目', exact: true }).click();
+  const row = page.getByRole('region', { name: projectName, exact: true });
+  await row.getByRole('button', { name: '项目操作', exact: true }).click();
+  await page.getByRole('button', { name: '编辑项目', exact: true }).click();
+  await page.setViewportSize({ width: 420, height: 720 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+  const editor = page.getByRole('dialog', { name: '编辑项目', exact: true });
+  await editor.getByRole('button', { name: '浏览…', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: '选择 Selvedge 主机上的目录', exact: true });
+  const folder = name => picker.getByRole('button', { name, exact: true });
+  const opened = name => picker.getByRole('heading', { name, exact: true });
+  async function assertReadable(control, name) {
+    await control.scrollIntoViewIfNeeded();
+    assert.equal(await control.evaluate(node => {
+      const row = node.getBoundingClientRect();
+      const port = node.closest('[data-semantic-key="folders"]').getBoundingClientRect();
+      const label = node.querySelector('[data-overflow-label]');
+      const range = document.createRange();
+      range.selectNodeContents(node.querySelector('[data-single-line-content]') ?? node);
+      const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+      return (!label || getComputedStyle(label).maskImage === 'none') && lines.length > 1 && lines.every(rect =>
+        rect.left >= Math.max(row.left, port.left) - 1 && rect.right <= Math.min(row.right, port.right) + 1 &&
+        rect.top >= Math.max(row.top, port.top) - 1 && rect.bottom <= Math.min(row.bottom, port.bottom) + 1);
+    }), true, `${name} wraps inside the folder list so its full name can be read`);
+  }
+  await assertReadable(opened(directoryName), directoryName);
+  for (const name of children) await assertReadable(folder(name), name);
+  await folder(children[1]).click();
+  await assertReadable(opened(children[1]), children[1]);
+  await picker.getByRole('button', { name: '使用此目录', exact: true }).click();
+  await picker.waitFor({ state: 'hidden' });
+  await editor.getByText(path.join(directory, children[1]), { exact: true }).waitFor();
+});
+
 test('the workspace directory browser identifies host directories and supports keyboard navigation', async t => {
   const { page, root } = await browserFixture(t);
   const folder = 'Selected workspace';
