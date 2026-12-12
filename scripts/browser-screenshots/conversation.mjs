@@ -24,10 +24,10 @@ const sourceReply = [
   '- Second reading check',
 ].join('\n');
 
-async function requestFor(fixture, prompt) {
+async function requestFor(fixture, prompt, after = -1) {
   const deadline = Date.now() + 10_000;
   do {
-    const request = fixture.requests.find(entry => !entry.closed && entry.input.input.some(item =>
+    const request = fixture.requests.find(entry => entry.index > after && !entry.closed && entry.input.input.some(item =>
       item.role === 'user' && JSON.stringify(item.content).includes(prompt)));
     if (request) return request.index;
     await delay(10);
@@ -71,8 +71,7 @@ async function captureConversation(page, fixture) {
   const side = page.locator(key('side-conversation'));
   const details = page.locator(key('task-details'));
   const actions = main.locator(key('task-actions'));
-  const menu = page.locator(`dialog${key('object-actions')}`);
-  const editor = page.locator(`dialog${key('object-editor')}`);
+  const menu = page.getByRole('menu', { name: '对话操作', exact: true });
   const preview = page.locator(`dialog${key('file-preview')}`);
 
   async function atEachSize(run) {
@@ -147,20 +146,19 @@ async function captureConversation(page, fixture) {
     await button(details, '关闭任务详情').or(button(details, '任务详情')).click();
     await details.waitFor({ state: 'hidden' });
 
-    await button(actions, 'More actions').click();
+    await button(actions, '对话操作').click();
     await menu.waitFor();
     await capture(page, 'task-actions', viewport);
-    for (const name of ['Fork', 'Compact']) {
-      await button(menu, name).or(menu.getByRole('menuitem', { name, exact: true })).click();
+    for (const [state, label, owner] of [['compact', '压缩上下文', menu], ['fork', '创建对话分支', main]]) {
+      await button(owner, label).click();
+      const editor = page.getByRole('dialog', { name: label, exact: true });
       await editor.waitFor();
-      await capture(page, name.toLowerCase(), viewport);
+      await capture(page, state, viewport);
       await page.keyboard.press('Escape');
       await editor.waitFor({ state: 'hidden' });
-      if (!await menu.isVisible()) await button(actions, 'More actions').click();
-      await menu.waitFor();
+      if (await menu.isVisible()) await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'hidden' });
     }
-    await page.keyboard.press('Escape');
-    await menu.waitFor({ state: 'hidden' });
   });
 
   // Use a portrait capture of the isolated session as the PNG to preview.
@@ -172,11 +170,11 @@ async function captureConversation(page, fixture) {
     mimeType: 'image/png',
     buffer: attachment,
   });
-  await button(composer, 'Preview').waitFor();
+  await button(composer, '预览').waitFor();
 
   await atEachSize(async viewport => {
     await capture(page, 'attachment', viewport);
-    await button(composer, 'Preview').click();
+    await button(composer, '预览').click();
     const image = preview.locator(`img${key('preview-image')}`);
     await image.waitFor();
     await image.evaluate(node => node.decode());
@@ -190,11 +188,11 @@ async function captureConversation(page, fixture) {
     mimeType: 'text/plain',
     buffer: Buffer.from('unsupported'),
   });
-  await composer.getByText('上传失败', { exact: true }).waitFor();
+  await composer.getByText('请选择 PNG、JPEG、GIF 或 WebP 图片。', { exact: true }).waitFor();
   await atEachSize(async viewport => {
     await capture(page, 'upload-error', viewport);
     if (viewport.id === 'large') {
-      await button(composer, '移除上传失败的附件').scrollIntoViewIfNeeded();
+      await button(composer, '移除附件').scrollIntoViewIfNeeded();
       await scrollToEnd(conversation);
       await capture(page, 'upload-error', viewport, 'bottom');
     }
@@ -249,15 +247,23 @@ async function captureConversation(page, fixture) {
 
   const failureTitle = 'Inspect a failed tool call';
   await command({ op: 'create', profile, message: failureTitle });
-  fixture.finish(await requestFor(fixture, failureTitle), { output: [{
+  const failureRequest = await requestFor(fixture, failureTitle);
+  fixture.finish(failureRequest, { output: [{
     type: 'function_call',
     call_id: 'missing-task',
     name: 'read_task',
     arguments: JSON.stringify({ task_id: 987654321 }),
   }] });
+  const explanation = 'The requested task could not be found.';
+  fixture.finish(await requestFor(fixture, failureTitle, failureRequest), { text: explanation });
   await openTask(failureTitle);
+  await main.getByText(explanation, { exact: true }).waitFor();
+  await main.locator('[data-task-process-toggle]').click();
+  await main.locator('[data-tool-call-toggle]').click();
+  const failedCall = main.locator('[data-tool-call]');
+  await failedCall.locator('[data-tool-output]').waitFor();
   await atEachSize(async viewport => {
-    await scrollTo(main.locator(expandedActivity).last(), 'center');
+    await scrollTo(failedCall, 'center');
     await capture(page, 'failed-tool', viewport);
   });
 }
