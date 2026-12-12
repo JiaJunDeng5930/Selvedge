@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startServer } from '../../host/server.mjs';
+import { login } from '../../host/chatgpt-account.mjs';
 import { defaultConfig, validateConfig } from '../../host/config.mjs';
 import { stringifyJson } from '../../host/codec.mjs';
 
@@ -24,9 +25,9 @@ function json(response, value, status = 200) {
   response.end(stringifyJson(value));
 }
 
-/** A real service whose only fake boundary is the explicitly controlled model HTTP peer. */
+/** A real service with loopback peers for model requests and optional account login. */
 export async function interactiveMarkdownFixture({
-  taskTitle = prompt => prompt.split('\n')[0], cloud = false, compaction, audioOptions, plugins = defaultConfig.plugins,
+  taskTitle = prompt => prompt.split('\n')[0], cloud = false, compaction, audioOptions, plugins = defaultConfig.plugins, account,
 } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'selvedge-interactive-browser-')));
   const requests = [];
@@ -61,7 +62,7 @@ export async function interactiveMarkdownFixture({
     })().catch(error => { failures.push(String(error)); json(response, { error: String(error) }, 500); });
   });
   const endpoint = `${await listening(upstream)}/responses`;
-  const config = validateConfig({ ...defaultConfig, port: 0, chatgpt: false, plugins,
+  const config = validateConfig({ ...defaultConfig, port: 0, chatgpt: account?.profile ?? false, plugins,
     ...(compaction === undefined ? {} : { compaction }),
     cloud: cloud ? { backend: 'tencent_cvm', tencent_cvm: {
       region: 'ap-guangzhou', zone: 'ap-guangzhou-3', image_id: 'img-fixture', instance_type: 'S5.MEDIUM2',
@@ -85,7 +86,10 @@ export async function interactiveMarkdownFixture({
     } };
   };
   let home = path.join(root, 'state');
-  try { running = await open(home); }
+  try {
+    if (account) await login(account.profile, home, { onAuthorize: account.authorize });
+    running = await open(home);
+  }
   // DEFENSE: Starting the real service can fail after the upstream listener and temporary state have been allocated.
   catch (error) {
     upstream.closeAllConnections();
