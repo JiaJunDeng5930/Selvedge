@@ -45,9 +45,19 @@ Definition decode_pending value:=ticket<-natural_field "ticket" value;;command<-
  purpose<-bind(field "purpose" value)decode_purpose;;received<-bool_field "request_received" value;;
  unknown<-bind(field "outcome_unknown" value)(DraftCodec.parse_optional as_string);;Some(Pending ticket command purpose received unknown).
 Definition encode_search_page value:=JObject[
- ("ticket",number(search_page_ticket value));("reply",search_reply value)].
+ ("ticket",number(search_page_ticket value));("reply",search_reply value);
+ ("path",JArray(map JString(search_page_path value)))].
 Definition decode_search_page value:=ticket<-natural_field "ticket" value;;
- reply<-field "reply" value;;Some(SearchPage ticket reply).
+ reply<-field "reply" value;;path<-list_field as_string "path" value;;Some(SearchPage ticket reply path).
+Definition encode_search_attempt value:=
+ match value with
+ |SearchPending ticket path=>JObject[("kind",JString "pending");("ticket",number ticket);("path",JArray(map JString path))]
+ |SearchFailed path=>JObject[("kind",JString "failed");("path",JArray(map JString path))] end.
+Definition decode_search_attempt value:=path<-list_field as_string "path" value;;
+ match string_field "kind" value with
+ |Some "pending"=>ticket<-natural_field "ticket" value;;Some(SearchPending ticket path)
+ |Some "failed"=>Some(SearchFailed path)
+ |_=>None end.
 Definition encode_search_message (value:N*string):=JObject[
  ("index",number(fst value));("query",JString(snd value))].
 Definition decode_search_message value:=index<-natural_field "index" value;;
@@ -62,16 +72,16 @@ Definition decode_search_origin value:=work<-bind(field "work" value)decode_id;;
 Definition encode_search value:=JObject[("query",JString(keyword value));
  ("project",optional_id(project_filter value));("work",optional_id(work_filter value));
  ("result",DraftCodec.optional_value encode_search_page(search_result value));
- ("latest",optional_id(search_latest value));
+ ("request",DraftCodec.optional_value encode_search_attempt(search_request value));
  ("return",DraftCodec.optional_value encode_search_origin(search_return value));
- ("editing",JBool(search_editing value));("cursors",JArray(map JString(search_cursors value)))].
+ ("editing",JBool(search_editing value))].
 Definition decode_search value:=query<-string_field "query" value;;
  project<-bind(field "project" value)decode_id;;work<-bind(field "work" value)decode_id;;
  result<-bind(field "result" value)(DraftCodec.parse_optional decode_search_page);;
- latest<-bind(field "latest" value)decode_id;;
+ request<-bind(field "request" value)(DraftCodec.parse_optional decode_search_attempt);;
  origin<-bind(field "return" value)(DraftCodec.parse_optional decode_search_origin);;
- editing<-bool_field "editing" value;;cursors<-list_field as_string "cursors" value;;
- Some(Search query project work result latest origin editing cursors).
+ editing<-bool_field "editing" value;;
+ Some(Search query project work result request origin editing).
 Definition encode_skill_request value:=JObject[("editor",encode_editor(skill_editor value));("workspace",Selvedge.Kernel.Codec.workspace_json(skill_workspace value))].
 Definition decode_skill_request value:=e<-bind(field "editor" value)decode_editor;;workspace<-bind(field "workspace" value)Selvedge.Kernel.Codec.parse_workspace;;Some(SkillRequest e workspace).
 Definition encode_mention_entry value:=JObject[("editor",encode_editor(fst value));("mention",SkillMention.encode_mention(snd value))].

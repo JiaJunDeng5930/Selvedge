@@ -567,11 +567,17 @@ Export PublicationProof(a_prepared_document_has_no_prefix_authority,
 
     Search is a read operation. After a valid query it can start without a
     separate permission preview. While the request is pending, the search
-    form shows progress and ignores repeat submission. A lost search reply
-    leaves the query available for retry and makes no claim about its results.
+    form shows progress and ignores repeat submission. A lost first-page reply
+    leaves the query available for retry. When a page is already visible, a
+    paging failure leaves that page and its controls in place. The retry action
+    requests the same page using its original cursor. The visible page and its
+    cursor change together when an accepted result arrives.
 
     Chromium layout, font shaping, native modality, focus, storage, selection
     coordinates, media devices and parser observations remain physical boundaries.
     Rendered-interface checks establish geometry, focus and readability under
     the observed browser and font conditions. *)
-Export NavigationProof(a_pending_history_search_does_not_submit_twice).
+Export NavigationProof(submitted_history_search_uses_shared_bounded_query,
+  a_pending_history_search_does_not_submit_twice,
+  a_lost_search_reply_retains_the_visible_page_and_retry_target,
+  an_accepted_search_page_installs_its_results_and_cursor).

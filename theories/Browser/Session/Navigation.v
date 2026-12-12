@@ -373,7 +373,7 @@ Definition show_side snapshot task trigger state:=
     end end end.
 Definition close_side state:=close_panel state.
 Definition edit_search query project work state:=match State.location(State.navigation_state state)with
- |HistorySearch=>keep(set_search(State.Search query project work None None None false [])state)|_=>keep state end.
+ |HistorySearch=>keep(set_search(State.Search query project work None None None false)state)|_=>keep state end.
 Definition search_obstruction state : option string :=
  if State.pending_search state then Some "正在搜索…" else
  if negb(Services.connected(State.service_state state))then Some "连接 Selvedge 后即可搜索。" else
@@ -383,6 +383,7 @@ Definition search_obstruction state : option string :=
 Definition search_page_cursors direction search:=
  match direction with
  |FirstSearchPage=>Some []
+ |RetrySearchPage=>match State.search_request search with Some(State.SearchFailed path)=>Some path|_=>None end
  |PreviousSearchPage=>match State.search_cursors search with []=>None|_::earlier=>Some earlier end
  |NextSearchPage=>
    page<-State.search_result search;;
@@ -395,14 +396,17 @@ Definition submit_search direction state:=match State.location(State.navigation_
  match search_obstruction state with Some _=>keep state|None=>
  match search_page_cursors direction search with None=>keep state|Some cursors=>
  let ticket:=State.next(State.authoring_state state)in
- let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None false cursors)state in
+ let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)
+   (State.search_result search)(Some(State.SearchPending ticket cursors))None false)state in
  generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some 20%N)(Some true)(hd_error cursors)))
  (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end end
  |_=>keep state end.
 Definition clear_history_filters state :=
+ if State.pending_search state then keep state else
  let search:=State.history_search(State.authoring_state state) in
  submit_search FirstSearchPage (result_state (edit_search (State.keyword search) None None state)).
 Definition open_history_result snapshot task index trigger state:=
+ if State.pending_search state then keep state else
  let navigation:=State.navigation_state state in
  match State.location navigation with
  |HistorySearch=>
@@ -540,6 +544,15 @@ Definition step snapshot input state:option result:=match input with
  |_=>None end.
 Definition outcome_success(outcome:sum string json):=match outcome with inl _=>false|inr value=>flag "ok" value end.
 Definition outcome_result(outcome:sum string json):=match outcome with inl _=>None|inr value=>field "result" value end.
+Definition finish_search ticket cursors (outcome:sum string json) current:=
+ let accepted:=match outcome with
+   |inr reply=>match HistoryObservation.search_result reply with inr _=>Some reply|inl _=>None end
+   |inl _=>None end in
+ match accepted with
+ |Some reply=>set State.search_result(fun _=>Some(State.SearchPage ticket reply cursors))
+   (set State.search_request(fun _=>None)current)
+ |None=>set State.search_request(fun _=>Some(State.SearchFailed cursors))current end.
+
 (** Work/side IO must not reclaim selection after navigation or a different
     foreground layer has been opened, even when the page route did not change. *)
 Definition complete snapshot purpose outcome state:option result:=match purpose with
@@ -558,10 +571,11 @@ Definition complete snapshot purpose outcome state:option result:=match purpose 
        set result_error(fun _=>Some diagnostic)updated
      |_=>keep state end else keep state
    |[]=>keep state end else keep state)
- |State.SearchSubmission query project work ticket=>let current:=State.history_search(State.authoring_state state)in
-   Some(if String.eqb query(State.keyword current)&&same_work project(State.project_filter current)&&same_work work(State.work_filter current)&&match State.search_latest current with Some latest=>N.eqb ticket latest|None=>false end then
-    let reply:=match outcome with inl reason=>JObject[("ok",JBool false);("error",JString reason)]|inr value=>value end in
-    let page:=State.SearchPage ticket reply in
-    keep(set_search(set State.search_result(fun _=>Some page)
-      (set State.search_latest(fun _=>None)current))state)else keep state)
+ |State.SearchSubmission query project work ticket=>let current:=search_state state in
+   Some(match State.search_request current with
+   |Some(State.SearchPending expected cursors)=>
+     if String.eqb query(State.keyword current)&&same_work project(State.project_filter current)&&
+       same_work work(State.work_filter current)&&N.eqb ticket expected
+     then keep(set_search(finish_search ticket cursors outcome current)state)else keep state
+   |_=>keep state end)
  |_=>None end.

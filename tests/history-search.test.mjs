@@ -475,14 +475,80 @@ test('Returning from a search hit restores its filtered results page and reading
   await previous.click();
   await hit.waitFor();
   await previous.click();
+  await previous.waitFor({ state: 'hidden' });
   await next.waitFor();
-  assert.equal(await previous.count(), 0);
 
   await query.fill('档案');
   await query.press('Enter');
   await next.waitFor();
   assert.equal(await previous.count(), 0);
   assert.equal(await main.evaluate(node => node.scrollTop), 0);
+});
+
+test('A failed fourth search page keeps the third page and retries the same cursor', { timeout: 60000 }, async t => {
+  const fixture = await browserFixture(t, { taskTitle: () => 'Search recovery archive' });
+  const { page, command } = fixture;
+  const query = '档案证据';
+  const prompt = 'Read all the entries from the recovery archive.';
+  const { task_id } = await command({ op: 'create', profile: fixture.profile, message: prompt });
+  const request = await until(() => fixture.requests.find(entry => !entry.closed
+    && JSON.stringify(entry.input.input).includes(prompt)), 'the recovery archive model request');
+  fixture.finish(request.index, { output: Array.from({ length: 65 }, (_, index) => ({
+    type: 'message', role: 'assistant', content: [{ type: 'output_text',
+      text: `${query} entry ${index + 1}. ${'Read the archived evidence and confirm the number. '.repeat(3)}` }],
+  })) });
+  await taskIdle(fixture.running.service, task_id);
+
+  const main = page.getByRole('main');
+  const keyword = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  const more = main.getByRole('button', { name: '更多结果', exact: true });
+  const previous = main.getByRole('button', { name: '上一页', exact: true });
+  const entry = number => main.getByText(`${query} entry ${number}.`, { exact: false }).first();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  await keyword.fill(query);
+  await keyword.press('Enter');
+  await entry(65).waitFor();
+  await more.click();
+  await entry(45).waitFor();
+  await more.click();
+  await entry(25).waitFor();
+
+  const requested = [];
+  const rejectFourth = Promise.withResolvers();
+  t.after(() => rejectFourth.resolve());
+  await page.route('**/api/browser/command', async route => {
+    const request = route.request().postDataJSON()?.command;
+    if (request?.op !== 'search_history') return route.continue();
+    requested.push(request.cursor);
+    if (requested.length !== 1) return route.continue();
+    await rejectFourth.promise;
+    return route.fulfill({ status: 503, json: { error: 'temporary service failure' } });
+  });
+  await more.scrollIntoViewIfNeeded();
+  const previousPosition = await main.evaluate(node => node.scrollTop);
+  await more.click();
+  await main.getByRole('status').filter({ hasText: '正在搜索对话…' }).waitFor();
+  await entry(25).waitFor();
+  assert.equal(await previous.isDisabled(), true);
+  assert.equal(await more.isDisabled(), true);
+  rejectFourth.resolve();
+
+  const error = main.getByRole('status').filter({ hasText: '未能加载目标页，请重试。' });
+  const retry = main.getByRole('button', { name: '重试加载此页', exact: true });
+  await error.waitFor();
+  await entry(25).waitFor();
+  assert.equal(await entry(5).count(), 0);
+  assert.equal(await previous.isEnabled(), true);
+  assert.equal(await more.isEnabled(), true);
+  assert.equal(await keyword.inputValue(), query);
+  assert.ok(Math.abs((await main.evaluate(node => node.scrollTop)) - previousPosition) <= 2);
+  await retry.click();
+  await entry(5).waitFor();
+  assert.equal(typeof requested[0], 'string');
+  assert.deepEqual(requested, [requested[0], requested[0]]);
+  assert.equal(await error.count(), 0);
+  await previous.click();
+  await entry(25).waitFor();
 });
 
 test('returning to a search result keeps its title readable below the large-type query summary', { timeout: 30000 }, async t => {

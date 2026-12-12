@@ -97,8 +97,14 @@ Definition unknown_outcome requested reason current :=
  else current.
 Record search_page := SearchPage {
   search_page_ticket : N;
-  search_reply : json
+  search_reply : json;
+  (* The current page's input cursor comes first, followed by earlier pages.
+     The first page has no cursor. *)
+  search_page_path : list string
 }.
+Inductive search_attempt :=
+| SearchPending (ticket : N) (path : list string)
+| SearchFailed (path : list string).
 Record search_origin := SearchOrigin {
   search_origin_work : option N;
   search_origin_hit : string;
@@ -109,11 +115,12 @@ Record search := Search {
   project_filter : option N;
   work_filter : option N;
   search_result : option search_page;
-  search_latest : option N;
+  search_request : option search_attempt;
   search_return : option search_origin;
-  search_editing : bool;
-  search_cursors : list string
+  search_editing : bool
 }.
+Definition search_cursors value := match search_result value with
+ | Some page => search_page_path page | None => [] end.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
 Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
 Record board_save_receipt := BoardSaveReceipt {
@@ -222,7 +229,7 @@ Definition pending_search state:=existsb(fun pending=>match purpose pending with
  |SearchSubmission _ _ _ _=>true|_=>false end)(awaiting(authoring_state state)).
 Definition initial := State
   (Navigation Start None [] AutomaticNavigation true 0 [] None)
-  (Authoring [] 0 [] (Search "" None None None None None false []) [] [] false None None)
+  (Authoring [] 0 [] (Search "" None None None None None false) [] [] false None None)
   Services.initial Speech.initial [] [] Selvedge.Interaction.Interactive.State.initial
   BoardFilter.empty DocumentState.initial_retention [] [] None 0.
 Definition with_navigation value := set navigation_state (fun _=>value).
