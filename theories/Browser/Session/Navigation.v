@@ -10,7 +10,7 @@ From Selvedge.Browser.Session Require Import Input.
 From Selvedge.Browser Require Import DocumentState.
 From Selvedge.Browser.Session Require State Services.
 From Selvedge.Interaction.Submission Require Draft.
-From Selvedge.Interaction.Experience Require Model Activity Read.
+From Selvedge.Interaction.Experience Require Model Activity Read HistoryObservation.
 From Selvedge.Interaction.Submission Require Fields Parameters.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Foundation Require OptionList.
@@ -373,24 +373,35 @@ Definition show_side snapshot task trigger state:=
     end end end.
 Definition close_side state:=close_panel state.
 Definition edit_search query project work state:=match State.location(State.navigation_state state)with
- |HistorySearch=>keep(set_search(State.Search query project work None None None false)state)|_=>keep state end.
+ |HistorySearch=>keep(set_search(State.Search query project work None None None false [])state)|_=>keep state end.
 Definition search_obstruction state : option string :=
  if State.pending_search state then Some "正在搜索…" else
  if negb(Services.connected(State.service_state state))then Some "连接 Selvedge 后即可搜索。" else
  let query:=State.keyword(State.history_search(State.authoring_state state))in
  if Search.valid_query query then None else
  if String.eqb(Search.trim query)""then Some "输入标题或消息中的关键词。" else Some "请输入 1 到 240 个字符。".
-Definition submit_search after state:=match State.location(State.navigation_state state)with
+Definition search_page_cursors direction search:=
+ match direction with
+ |FirstSearchPage=>Some []
+ |PreviousSearchPage=>match State.search_cursors search with []=>None|_::earlier=>Some earlier end
+ |NextSearchPage=>
+   page<-State.search_result search;;
+   match HistoryObservation.search_result(State.search_reply page)with
+   |inr result=>next<-HistoryObservation.next_cursor result;;Some(next::State.search_cursors search)
+   |inl _=>None end
+ end.
+Definition submit_search direction state:=match State.location(State.navigation_state state)with
  |HistorySearch=>let search:=State.history_search(State.authoring_state state)in
  match search_obstruction state with Some _=>keep state|None=>
+ match search_page_cursors direction search with None=>keep state|Some cursors=>
  let ticket:=State.next(State.authoring_state state)in
- let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None false)state in
- generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)(Some after)(Some 20%N)(Some true)))
- (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end
+ let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None false cursors)state in
+ generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some 20%N)(Some true)(hd_error cursors)))
+ (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end end
  |_=>keep state end.
 Definition clear_history_filters state :=
  let search:=State.history_search(State.authoring_state state) in
- submit_search 0%N (result_state (edit_search (State.keyword search) None None state)).
+ submit_search FirstSearchPage (result_state (edit_search (State.keyword search) None None state)).
 Definition open_history_result snapshot task index trigger state:=
  let navigation:=State.navigation_state state in
  match State.location navigation with

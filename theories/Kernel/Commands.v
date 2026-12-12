@@ -77,7 +77,7 @@ Definition command_declarations : list command_declaration := [
   DeclareCommand KernelChange TaskExcluded (WireCommand "return_side_conversation" task_identity);
   DeclareCommand CompactionChange TaskExcluded (WireCommand "compact" (task_identity ++ [typed Compaction.summary_declaration (opt "summary" KText)]));
   DeclareCommand KernelQuery TaskAllowed (WireCommand "read" (task_identity ++ [u32 (opt "after" KNatural); bounded 1 Pagination.history_limit (opt "limit" KNatural)]));
-  DeclareCommand KernelQuery TaskAllowed (WireCommand "search_history" [req "query" KText; u32 (opt "project_id" KNatural); u32 (opt "work_id" KNatural); u32 (opt "after" KNatural); bounded 1 Pagination.search_limit (opt "limit" KNatural); opt "include_titles" KBool]);
+  DeclareCommand KernelQuery TaskAllowed (WireCommand "search_history" [req "query" KText; u32 (opt "project_id" KNatural); u32 (opt "work_id" KNatural); u32 (opt "after" KNatural); bounded 1 Pagination.search_limit (opt "limit" KNatural); opt "include_titles" KBool; typed (D.bounded_text 256) (opt "cursor" KText)]);
   DeclareCommand KernelQuery TaskExcluded (WireCommand "list" []);
   DeclareCommand KernelQuery TaskExcluded (WireCommand "describe" []);
   DeclareCommand KernelChange TaskExcluded (WireCommand "create_project" [typed Workspace.project_name_declaration (req "name" KText); typed workspace_declaration (req "workspace" KJson); host_observed (typed guidance_declaration (opt "guidance" KJson)); opt "create_worktree" KBool; host_observed (typed binding_declaration (opt "workspace_binding" KJson)); project_worktree_observation]);
@@ -205,7 +205,9 @@ Definition command_field_description (command field : string) :=
   if String.eqb command "read" && String.eqb field "after" then
     "Zero-based offset into the task's retained message history; defaults to 0." else
   if String.eqb command "search_history" && String.eqb field "after" then
-    "Zero-based offset into matching search results; defaults to 0." else
+    "Zero-based offset into current matching search results; defaults to 0. Omit when using cursor." else
+  if String.eqb command "search_history" && String.eqb field "cursor" then
+    "Opaque next_cursor from a previous page of the same search. Omit after when using cursor." else
   if String.eqb command "read" && String.eqb field "limit" then
     "Maximum messages to return, from 1 to 100; defaults to 100." else
   if String.eqb command "search_history" && String.eqb field "limit" then

@@ -441,7 +441,7 @@ Definition history_page snapshot s parent :=
  let reconnect:=Editors.reconnect_notice s parent "history-reconnect" in
  let availability input:=if pending then Busy "" else
    domain_availability(Selvedge.Browser.Session.Authoring.input_availability snapshot s input)in
- let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch 0))in
+ let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch Input.FirstSearchPage))in
  let project_choices:=Fields.ChoiceValue "" "全部"::map(fun p=>Fields.ChoiceValue(show_natural(project_id p))(project_name p))(value_or[](projects snapshot))in
  let work_choices:=Fields.ChoiceValue "" "全部"::map(fun w=>Fields.ChoiceValue(show_natural(work_id w))(work_name w))(value_or[](works snapshot))in
  [browse_heading parent
@@ -469,7 +469,6 @@ Definition history_page snapshot s parent :=
    |None=>[]
    |Some result=>match HistoryObservation.search_result(State.search_reply result)with
     |inr result=>
-     let after:=HistoryObservation.page_after result in
      let query:=Search.lower(Search.trim(State.keyword search))in
      let width:=value_or 0 (Utf8.scalar_count query) in
      let filtered:=match State.project_filter search,State.work_filter search with None,None=>false|_,_=>true end in
@@ -479,11 +478,11 @@ Definition history_page snapshot s parent :=
           if filtered then [declared parent Roles.Button
             (secondary "history/clear-filters" "清除筛选"(Input.ClearHistoryFilters))] else [])%list]
        |hits=>map (history_conversation_result results_parent query width) (history_result_groups hits) end)++
-      (if N.eqb after 0 then[]else
+      (match State.search_cursors search with []=>[]|_::_=>
         [declared parent Roles.Button(observe_control availability
-          (secondary "history/previous" "上一页"(Input.SubmitHistorySearch(N.sub after 20))))])++
-      match HistoryObservation.next_after result with
-      |Some next=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch next)))]|None=>[]end)%list
+          (secondary "history/previous" "上一页"(Input.SubmitHistorySearch Input.PreviousSearchPage)))] end)++
+      match HistoryObservation.next_cursor result with
+      |Some _=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch Input.NextSearchPage)))]|None=>[]end)%list
     |inl _=>match reconnect with
      |[]=>[information parent "search-error" Information.Status "未能完成搜索，请重试。"]
      |_=>[]end end end)].

@@ -12,8 +12,18 @@ optional Project and Work filters. A title result opens the conversation.
 A message result opens the original message and highlights the matching text
 when it appears in the rendered message. Running Tasks can use
 `search_history` with the same filters and history positions. Set
-`include_titles` to include title matches. Type `@`
-in a message to select an available skill and insert its exact `SKILL.md` reference.
+`include_titles` to include title matches. To continue a search, pass its
+`next_cursor` as `cursor` with the same query, filters and `include_titles` setting.
+A `null` cursor means the search has reached its last page. The cursor keeps your
+place when newer messages or conversations arrive. Titles come first. While the
+cursor still points to a title, the later message scan can include messages from
+new work. Once the cursor points to a message, the next page starts at that
+original position. A fresh search includes the newest matches in their current
+order. Existing clients can still pass `next_after` as the numeric `after`
+offset into current matches. Send one pagination field at a time.
+
+Type `@` in a message to select an available skill and insert its exact
+`SKILL.md` reference.
 
 Use **对话范围** above the conversation list to show **全部对话** or a named Work
 (工作组). A Work has its own conversation list, task graphs and shared interface.

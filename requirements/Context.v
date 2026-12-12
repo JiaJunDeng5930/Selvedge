@@ -332,15 +332,33 @@ Export ContextSelectionProofs(selecting_a_summary_preserves_each_original_image)
     conversation text. The browser also includes current conversation titles;
     a title result opens the conversation directly, while a message result
     opens the original message. Message positions address the committed history:
-    hidden context records still occupy positions. Pagination continues after
-    the delivered prefix, so a user can open the original message and resume a
-    search without renumbering history after filtering. *)
-From Selvedge.Kernel Require Queries PacketProofs SearchProofs.
+    hidden context records still occupy positions. Within each task, messages
+    are considered from the latest committed position backwards. The search
+    reads one history block at a time, and it stops finding matches when the
+    page is full and another match has established its continuation. Preparing
+    a returned result can also read the adjacent readable records for context.
+
+    A continuation uses the original task and record position of the first
+    undelivered match. It can reach that position after newer tasks or messages
+    have been appended, with no need to count the previously delivered matches
+    again. The offset input still addresses the count of matching results for
+    callers using the original protocol. *)
+From Selvedge.Kernel Require Queries PacketProofs SearchProofs SearchPositionProofs.
+From Selvedge.Foundation Require ChunkedSequenceCursorProofs.
 Export Queries(read_task).
 Export PacketProofs(journal_query_preserves_world_and_emits_no_effect).
 Export SearchProofs(rejected_scope_contributes_no_history, rejected_scope_contributes_no_titles,
   a_matching_visible_record_has_its_original_position,
-  a_delivered_prefix_leaves_exactly_the_next_page).
+  a_delivered_prefix_leaves_exactly_the_next_page,
+  the_first_undelivered_match_establishes_the_continuation,
+  a_message_continuation_seeks_to_its_original_record,
+  a_filled_page_stops_before_reading_another_window,
+  a_task_scan_respects_its_position_boundary).
+Export SearchPositionProofs(an_oversized_position_is_rejected_by_its_digit_count,
+  decoded_cursor_addresses_retained_records).
+Export ChunkedSequenceCursorProofs(preceding_reads_at_most_one_block,
+  a_reversed_window_retains_record_positions, reverse_windows_partition_the_selected_prefix,
+  an_append_preserves_a_selected_window).
 
 (** ** Adaptive reasoning uses an admitted, finite choice
 
