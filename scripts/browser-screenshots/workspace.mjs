@@ -142,6 +142,8 @@ await withBrowserFixture(async fixture => {
   if (group === 'projects') {
     await click(navigation, '项目');
     const entry = exact(main, 'region', projectName);
+    const projectEditor = exact(page, 'dialog', '编辑项目');
+    const directoryBrowser = exact(page, 'dialog', '选择 Selvedge 主机上的目录');
     await entry.waitFor();
     await capturePage('projects');
     const actions = () => click(entry, '项目操作');
@@ -149,19 +151,21 @@ await withBrowserFixture(async fixture => {
       await click(main, '项目操作');
       await click(dialog('object-actions'), '编辑项目');
     };
-    await captureLayer('project-new', 'activity', () => click(main, '新建项目'));
+    await captureState('project-new', exact(page, 'dialog', '新建项目'), () => click(main, '新建项目'));
     await captureLayer('project-list-menu', 'object-actions', actions);
     await click(entry, projectName);
     await exact(main, 'heading', projectName).waitFor();
     await capturePage('project');
-    await captureLayer('project-edit', 'activity', edit);
-    await captureLayer('project-directory-browser', 'directory-browser', async () => {
+    await captureState('project-edit', projectEditor, edit);
+    await captureState('project-directory-browser', directoryBrowser, async () => {
       await edit();
-      await dialog('activity').getByRole('button', { name: /^Browse/ }).first().click();
+      await click(projectEditor, '浏览…');
+      await exact(directoryBrowser, 'button', '使用此目录')
+        .and(directoryBrowser.locator('button:not([disabled], [aria-disabled="true"])')).waitFor();
     });
     await captureLayer('project-source', 'property-source', async () => {
       await edit();
-      await dialog('activity').getByRole('button', { name: /^Configuration source/ }).first().click();
+      await click(projectEditor, '配置来源…');
     });
     await captureLayer('project-details-menu', 'object-actions', () => click(main, '项目操作'));
     const disposable = 'Disposable project for confirmation';
@@ -172,12 +176,12 @@ await withBrowserFixture(async fixture => {
       await click(dialog('object-actions'), '删除项目');
     });
     await click(navigation, '搜索对话');
-    const search = main.getByRole('searchbox');
+    const search = exact(main, 'searchbox', '标题或消息关键词');
     await search.waitFor();
     await capturePage('history-empty');
     await search.fill('uniqueauditterm');
     await click(main, '搜索');
-    await main.getByText('命中消息', { exact: true }).first().waitFor();
+    await exact(main, 'button', 'uniqueauditterm output · 用户').waitFor();
     await capturePage('history-results');
   }
 

@@ -69,7 +69,7 @@ Proof.
 Qed.
 
 Theorem a_native_fork_uses_its_calling_task : forall request owner invocation remaining before messages,
- Codec.traverse Images.message_content (message_sources request) = Some messages ->
+ Selvedge.Kernel.Codec.traverse Images.message_content (message_sources request) = Some messages ->
  CommandExecution.handle_fork_result request (Some (Tasks.NativeCall owner invocation remaining)) before =
  Tasks.fork_result (Tasks.AcceptedNativeFork invocation remaining) (settings_origin request)
    owner (G.fork_child_count_admitted request) messages

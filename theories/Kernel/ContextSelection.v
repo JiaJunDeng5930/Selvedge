@@ -150,5 +150,9 @@ Definition history_extends (snapshot current : list message) :=
  let source := history_json 0 snapshot in
  Nat.leb (List.length source) (List.length current) &&
  JsonObjects.equivalent (JArray source) (JArray (firstn (List.length source) (history_json 0 current))).
+Definition adoption_messages (snapshot : list message) (candidate : artifact) (current : list message) :=
+ if history_extends snapshot current then [record snapshot candidate] else [].
+Definition append_adoption (current appended : list message) :=
+ match appended with [] => current | _ => (current ++ appended)%list end.
 Definition adopt (snapshot : list message) (candidate : artifact) (current : list message) :=
- if history_extends snapshot current then (current ++ [record snapshot candidate])%list else current.
+ append_adoption current (adoption_messages snapshot candidate current).

@@ -4,13 +4,13 @@ import { JsonNumber, parseJson, stringifyJson } from './json-tokens.mjs';
 import { Presentation, appendPhysicalChild, filesFromEvent } from './native-dom.mjs';
 import { editorKeyboard, applyByteSelection, selectingRadioGroup, radioTabTargets } from './keyboard.mjs';
 import { observeConnection } from './connection.mjs';
-import { applyProgramUpdates, browserHistoryTasksHeader, browserOutlineHeader, browserRequestHeader, browserSequenceHeader,
-  indexProgram, installBrowserHistory, programTask, replaceProgramTask, retainBrowserHistory, workflowInstanceRows } from './program-updates.mjs';
+import { applyProgramUpdates, browserOutlineHeader, browserRequestHeader, browserSequenceHeader,
+  indexProgram, programTask, releaseBrowserHistory, replaceProgramTask, retainBrowserHistory, workflowInstanceRows } from './program-updates.mjs';
 import { AudioRuntime } from './audio.mjs';
 import { copyText } from './clipboard.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
-import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, focusCollapsedSearch, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
+import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, focusSearchReplacement, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
 import { PresentationMotion } from './presentation-motion.mjs';
 import { ToolActivity } from './tool-activity.mjs';
 import { safeHref, scheduleDisplay, cancelDisplay } from './markdown.mjs';
@@ -57,7 +57,8 @@ const awaitingCommandSnapshots = new Set();
 const assessments = new Map();
 const pendingAssessments = new Map();
 const historyReads = new Map();
-let visibleHistoryTasks = [];
+const historyArrivals = new Map();
+let historyViews = new Map();
 let drainingAssessments = false;
 const resources = new Set();
 const timers = new Set();
@@ -225,7 +226,6 @@ const post = (url, value, signal, headers) => request(url, { method: 'POST', sig
   headers: { 'content-type': 'application/json', ...headers }, body: stringifyJson(value) });
 const browserHeaders = (initial = false) => ({
   [browserOutlineHeader]: 'true',
-  [browserHistoryTasksHeader]: visibleHistoryTasks.join(','),
   ...(!initial && world !== null ? { [browserSequenceHeader]: String(integral(publication.sequence)) } : {}),
 });
 
@@ -374,59 +374,119 @@ function snapshot(body, expected = publication.namespace, authenticating = false
   return true;
 }
 
-function historyLoaded(task) {
-  return task !== undefined && task.history_pending !== true;
+function synchronizeConversationHistory(views) {
+  const previous = historyViews;
+  historyViews = new Map(views.map(view => [Number(integral(view.task_id)), view]));
+  for (const [id, view] of previous) {
+    const next = historyViews.get(id);
+    if (!next || view.visible && !next.visible) world = releaseBrowserHistory(world, id, view.bookmark);
+    if (!next?.visible || next.following || !sameGeneration(view.generation, next.generation))
+      historyArrivals.delete(id);
+  }
+  for (const [id, active] of historyReads) {
+    const view = historyViews.get(id);
+    if (view && sameGeneration(view.generation, active.generation) &&
+        view.following === active.following && view.visible === active.visible) continue;
+    active.controller.abort();
+  }
+  for (const [id, view] of historyViews)
+    if (view.request) readHistory(id, view.request);
 }
-function synchronizeConversationHistory(visible) {
-  visibleHistoryTasks = visible.map(id => Number(integral(id)));
-  const selected = new Set(visibleHistoryTasks);
-  for (const [id, controller] of historyReads) {
-    if (selected.has(id)) continue;
+
+// A page requested at the top or bottom belongs to that physical passage.
+// Moving away can leave its eventual replacement without a shared anchor.
+function retireDepartedPage(node) {
+  const active = historyReads.get(Number(node.dataset.taskId));
+  // Native Home and End can settle from one pixel away after starting the read.
+  if (active?.reader === node && node.scrollTop !== active.offset && !active.atEdge(node))
+    active.controller.abort();
+}
+function readHistory(id, plan, reader) {
+  const view = historyViews.get(id);
+  if (!view || historyReads.has(id) || !world) return;
+  const { namespace } = publication;
+  const selected = programTask(world.tasks, id);
+  const controller = new AbortController();
+  const active = { controller, generation: view.generation, following: view.following, visible: view.visible,
+    reader, offset: reader?.scrollTop, atEdge: plan.action === 'earlier' ? atReadingTop : atReadingBottom };
+  const control = selected.history_failure?.action === plan.action ? 'history-retry' : 'history-' + plan.action;
+  const button = surface.querySelector(`:is([data-view="main-task/${id}"],[data-view="side-task/${id}"]) [data-semantic-key="${control}"]`);
+  button?.setAttribute('aria-busy', 'true');
+  const retire = () => {
+    button?.removeAttribute('aria-busy');
     historyReads.delete(id);
-    controller.abort();
-  }
-  if (world === null) return;
-  for (const id of selected) {
+  };
+  controller.signal.addEventListener('abort', retire, { once: true });
+  historyReads.set(id, active);
+  const owns = () => {
+    if (reader && historyReads.get(id) === active) retireDepartedPage(reader);
+    return !disposed && historyReads.get(id) === active && namespace === publication.namespace;
+  };
+  const { after, limit, window_start, window_limit, keep_start, keep_count } = plan;
+  const query = new URLSearchParams({ history: id, after, limit, window_start, window_limit });
+  for (const output of plan.outputs) query.append('output', output);
+  if (!plan.tools) query.set('tools', '0');
+  const signal = AbortSignal.any([controller.signal, readDeadline()]);
+  const install = value => {
+    retire();
+    world = replaceProgramTask(world, id, value);
+    dispatch({ type: 'snapshot' });
+  };
+  const failed = error => {
+    // DEFENSE: A failed history read leaves the view's previous passage and
+    // every other task intact. Authorization failures own the connection.
+    if (!owns()) return;
+    if (error && authorizationRevoked(error)) { retire(); return; }
+    install({ ...programTask(world.tasks, id), history_failure: { generation: active.generation, action: plan.action } });
+  };
+  void (async () => {
+    let body;
+    try { body = await request(`/api/browser/state?${query}`, { signal }); }
+    catch (error) { failed(error); return; }
+    if (!owns()) return;
+    // DEFENSE: A malformed page or a reply from a replaced journal must not
+    // lend its offsets, tool catalogue or execution evidence to this reader.
+    if (!browser('history_receipt', { request: { ...plan, task_id: id, namespace },
+      response: { namespace: body?.namespace ?? null, task_id: body?.task_id ?? null,
+        after: body?.after ?? null, cursor: body?.cursor ?? null,
+        length: Array.isArray(body?.history) ? body.history.length : null, tools: Array.isArray(body?.tools),
+        outputs: body?.outputs ?? [],
+        window_start: body?.history_evidence?.start ?? null,
+        window_limit: Array.isArray(body?.history_evidence?.rows) ? body.history_evidence.rows.length : null } })) {
+      failed(); return;
+    }
+    if (integral(body.cursor) > integral(programTask(world.tasks, id).cursor)) {
+      // An outcome associated with an earlier invocation can be newer than
+      // the installed outline. Observe that commit before showing the outcome.
+      let latest;
+      try { latest = await request('/api/browser/state', { headers: browserHeaders(), signal }); }
+      catch (error) { failed(error); return; }
+      if (!owns() || !latest) return;
+      snapshot(latest, namespace);
+      if (!owns()) return;
+    }
     const current = programTask(world.tasks, id);
-    if (current === undefined || historyLoaded(current) || historyReads.has(id)) continue;
-    const controller = new AbortController();
-    historyReads.set(id, controller);
-    const namespace = publication.namespace;
-    const owns = () => !disposed && historyReads.get(id) === controller && namespace === publication.namespace;
-    void (async () => {
-      while (owns() && !historyLoaded(programTask(world.tasks, id))) {
-        const requested = programTask(world.tasks, id);
-        const prefix = requested.history ?? [];
-        const after = prefix.length;
-        const expected = Number(integral(requested.cursor));
-        const body = await request(`/api/browser/state?history=${id}&after=${after}`, {
-          signal: AbortSignal.any([controller.signal, readDeadline()]),
-        });
-        if (!owns() || historyLoaded(programTask(world.tasks, id))) return;
-        // DEFENSE: A reply may belong to a replaced journal or a broken history source.
-        if (body?.namespace !== namespace || integral(body.task_id) !== BigInt(id) || body.after !== after ||
-            !Array.isArray(body.history) || body.history.length < expected - after || !Array.isArray(body.tools))
-          throw new Error('The conversation history does not match its committed cursor');
-        const task = programTask(world.tasks, id);
-        const cursor = Number(integral(task.cursor));
-        const received = prefix.concat(body.history.slice(0, cursor - after));
-        const history = (task.history?.length ?? 0) > received.length ? task.history : received;
-        world = replaceProgramTask(world, id, installBrowserHistory({ ...task, tools: body.tools }, history));
-        if (history.length === cursor) dispatch({ type: 'snapshot' });
-        // If a later commit arrived during the read, request only the
-        // remaining suffix and keep the incomplete timeline hidden.
-      }
-    })().catch(error => {
-      if (owns() && !authorizationRevoked(error)) fatal(error);
-    }).finally(() => {
-      if (historyReads.get(id) === controller) historyReads.delete(id);
-    });
-  }
+    if (!active.visible) {
+      install({ ...current, history_outputs: body.outputs });
+      return;
+    }
+    const { history_pending, history_failure, history_resume, history_outputs, ...task } = current;
+    const kept = keep_count ? selected.history.slice(keep_start, keep_start + keep_count) : [];
+    const history = plan.prepend ? body.history.concat(kept) : kept.concat(body.history);
+    if (plan.arrival) historyArrivals.set(id, plan.arrival);
+    install({ ...task, ...(body.outputs && { history_outputs: body.outputs }),
+      ...(body.tools || selected.tools ? { tools: body.tools ?? selected.tools } : {}),
+      history, history_start: window_start,
+      history_observed: body.cursor, history_observed_operations: selected.operations ?? null,
+      history_evidence: body.history_evidence });
+  })().catch(fatal);
 }
 
 function cancelConversationHistoryReads() {
-  for (const controller of historyReads.values()) controller.abort();
+  for (const { controller } of historyReads.values()) controller.abort();
   historyReads.clear();
+  historyViews.clear();
+  historyArrivals.clear();
 }
 function retireDocumentViews() {
   cancelConversationHistoryReads();
@@ -544,7 +604,7 @@ function applyDecision(decision) {
   publication = publicationEvent(decision.publication_event);
   if (decision.publication_event !== 'keep')
     render(decision.native_stream ? 'stream' : 'region');
-  synchronizeConversationHistory(decision.visible_history_tasks);
+  synchronizeConversationHistory(decision.history_views);
   for (const effect of decision.effects) execute(effect, effect === collection ? position : undefined).catch(fatal);
   return decision;
 }
@@ -662,13 +722,15 @@ function present(mode) {
   // layout of the replacement when the reused scrollport is already at its origin.
   const previousMain = main ? { node: main, atOrigin: main.scrollLeft === 0 && main.scrollTop === 0 } : null;
   const active = document.activeElement;
-  const searchControl = active?.matches('[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
+  const focusedResults = previousResults?.contains(active);
+  const searchControl = focusedResults || active?.matches(
+    '[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
   const regions = !streamed && renderer.renderRegions(materialize('region'), generation);
   if (!streamed && !regions) throw new Error('Unable to publish the native regions');
   const pageChanged = starting || regions?.page_changed;
   if (pageChanged) {
     refreshPageLayout(previousResults, offset, regions?.route_changed, previousMain);
-    focusCollapsedSearch(searchControl, historyResultsNode);
+    focusSearchReplacement(searchControl, historyResultsNode, focusedResults && previousResults !== historyResultsNode);
     synchronizeWorkflowViewport();
   }
   if (!streamed) presentedNavigationGeneration = navigationGeneration;
@@ -948,7 +1010,11 @@ const renderer = new Presentation(surface, {
       const editable = event.target.matches('input,textarea,select') || event.target.isContentEditable;
       if (!editable && ['ArrowDown', 'PageDown', 'End'].includes(event.key) && atReadingBottom(node))
         reachedReadingBottom(key, node, state);
-      else acceptReading(key, node, browser('reading', { state, event: 'key', keyboard: event.key, editable }));
+      else {
+        acceptReading(key, node, browser('reading', { state, event: 'key', keyboard: event.key, editable }));
+        if (!editable && ['ArrowUp', 'PageUp', 'Home'].includes(event.key) && atReadingTop(node))
+          readPastEdge(node, true);
+      }
     }
   },
   reading(type, event, key, node, touchDelta) {
@@ -983,7 +1049,10 @@ const renderer = new Presentation(surface, {
       const state = readingState(key, node);
       requestReadingAnchor(key, node, type === 'pointer' ? event.pointerId : undefined);
       acceptReading(key, node, browser('reading', { state, event: 'scroll' }));
+      if (type === 'scroll' && (touchDelta ?? event.deltaY) < 0 && atReadingTop(node))
+        readPastEdge(node, true);
     } else {
+      retireDepartedPage(node);
       const aligned = alignedReadingOffsets.get(node);
       alignedReadingOffsets.delete(node);
       // An initial alignment can report its scroll after the reader
@@ -1004,7 +1073,10 @@ const renderer = new Presentation(surface, {
         retireHistoryLocation(node);
       }
       if (atReadingBottom(node)) reachedReadingBottom(key, node, state);
-      else requestReadingAnchor(key, node);
+      else {
+        requestReadingAnchor(key, node);
+        if (atReadingTop(node)) readPastEdge(node, true);
+      }
     }
   },
   menuGeometry(bounds) {
@@ -1129,6 +1201,7 @@ for (const event of ['input', 'keyup', 'compositionend', 'scrollend'])
 
 const readingKey = node => node.dataset.taskId;
 const readingTop = node => node.getBoundingClientRect().top + node.clientTop;
+const atReadingTop = node => node.scrollTop <= 1;
 const atReadingBottom = node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
 const readingDimensions = node => `${node.clientWidth},${node.clientHeight},${node.scrollHeight}`;
 function readingBlockPosition(block, viewportHeight) {
@@ -1176,8 +1249,22 @@ function visibleTableReadingRow(reader, top, bottom) {
   }
   return null;
 }
+// Native scroll, keyboard and touch observations ask the same reader as
+// the accessible edge buttons. A layout restoration never requests a page.
+function readPastEdge(node, earlier) {
+  const control = earlier ? 'history-earlier' : 'history-later';
+  if (!node.querySelector(`[data-semantic-key="${control}"]`)) return false;
+  if (!currentReadingMeasurement(node)?.pointers.size && !historyReads.has(Number(node.dataset.taskId)))
+    dispatch({ type: 'history_edge', task: new JsonNumber(node.dataset.taskId),
+      generation: new JsonNumber(node.dataset.readerGeneration), earlier });
+  return true;
+}
 function reachedReadingBottom(key, node, state) {
   if (state.intent !== 'history') return;
+  if (historyViews.get(Number(node.dataset.taskId))?.has_later) {
+    readPastEdge(node, false);
+    return;
+  }
   retireHistoryLocation(node);
   acceptReading(key, node, browser('reading', { state, event: 'reached_latest' }));
 }
@@ -1364,7 +1451,10 @@ function endReadingPointer(event) {
   pending.pointers.delete(event.pointerId);
   if (!pending.pointers.size && atReadingBottom(node))
     reachedReadingBottom(pending.key, node, readingState(pending.key, node));
-  else requestReadingAnchor(pending.key, node);
+  else {
+    requestReadingAnchor(pending.key, node);
+    if (atReadingTop(node)) readPastEdge(node, true);
+  }
 }
 window.addEventListener('pointerup', endReadingPointer, true);
 window.addEventListener('pointercancel', endReadingPointer, true);
@@ -1534,13 +1624,13 @@ function revealNewReaders() {
     if (!disposed) layoutReading(true);
   });
 }
-function waitingForReadingPassage(reader) {
+function waitingForReadingPassage(reader, arrival) {
   const bookmark = readings.get(readingKey(reader))?.anchor;
   const savedPassage = bookmark && readingAnchor(reader, bookmark.key);
   let passage = savedPassage;
   if (!passage) {
     const messages = reader.querySelectorAll('[data-reading-anchor]');
-    passage = messages[messages.length - 1];
+    passage = messages[arrival === 'top' ? 0 : messages.length - 1];
   }
   const pending = passage?.querySelector('.markdown[data-markdown-parsing]');
   if (!pending) return false;
@@ -1559,9 +1649,12 @@ function layoutReading(initialOnly = false) {
     const locating = pendingHistoryLocation && historyReaderOwns(node, pendingHistoryLocation);
     const generation = node.dataset.readerGeneration;
     const completing = node.hasAttribute('data-reading-initial');
-    if (initialOnly && readingVisits.get(node) === generation && !locating && !completing) continue;
-    if (readingVisits.get(node) !== generation || locating || completing) {
-      const loading = Boolean(locating || (!currentHistoryLocation(node) && waitingForReadingPassage(node)));
+    const task = Number(node.dataset.taskId);
+    const arrival = historyArrivals.get(task);
+    if (arrival && !sameGeneration(renderer.generation, publication.generation)) continue;
+    if (initialOnly && readingVisits.get(node) === generation && !locating && !completing && !arrival) continue;
+    if (readingVisits.get(node) !== generation || locating || completing || arrival) {
+      const loading = Boolean(locating || (!currentHistoryLocation(node) && waitingForReadingPassage(node, arrival)));
       node.toggleAttribute('data-reading-initial', loading);
       // Keep the text measurable for history search while the reader is hidden.
       if (node.inert !== loading) node.inert = loading;
@@ -1570,6 +1663,14 @@ function layoutReading(initialOnly = false) {
       // its reading position before paint. Later live updates stay visible.
       readingVisits.set(node, generation);
       readingLayouts.delete(node);
+      if (arrival) {
+        // The two pages share no rendered anchor across a gap of hidden records.
+        historyArrivals.delete(task);
+        retireReadingMeasurement(node);
+        node.scrollTop = arrival === 'bottom' ? node.scrollHeight : 0;
+        restoredReadingOffsets.set(node, node.scrollTop);
+        observeReadingAnchor(node, readingState(node.dataset.key, node));
+      }
     }
     ready.push({ node, completing });
   }
@@ -2141,6 +2242,18 @@ async function execute(effect, collectionPosition) {
     }
     case 'leave_collection_conversation': {
       if (history.state?.selvedgeCollectionConversation?.namespace === namespace) history.back();
+      return;
+    }
+    case 'read_history': {
+      const id = Number(integral(effect.task_id));
+      const node = [...renderer.readingRoots].find(root => root.dataset.taskId === String(id));
+      if (node && effect.request.action !== 'current') {
+        const key = node.dataset.key;
+        const state = readingState(key, node);
+        if (state.intent === 'follow') acceptReading(key, node, browser('reading', { state, event: 'scroll' }));
+        observeReadingAnchor(node, readingState(key, node));
+      }
+      readHistory(id, effect.request, effect.request.action === 'current' ? undefined : node);
       return;
     }
     case 'follow_latest': {

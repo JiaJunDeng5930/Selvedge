@@ -1,10 +1,12 @@
 From Selvedge.Features Require Workflow WorkflowTypes CompactionTypes.
-From Stdlib Require Import String List NArith.
+From Stdlib Require Import String Ascii List NArith ZArith.
 From Selvedge.Foundation Require Import Json.
-From Selvedge.Foundation Require IndexedRegistry ScopedRegistry DependencyIndex.
+From Selvedge.Foundation Require BoundedInteger IndexedRegistry ScopedRegistry DependencyIndex ByteStrings.
+From Selvedge.Programming Require ArgumentDeclaration.
 From Selvedge.Kernel Require Import Numbers Domain Codec Context State Tasks ContextUpdates Observation Workspace.
 From Selvedge.Kernel Require ContextTypes FeatureRequestAdmission WorkspaceUses TaskRegistry ProjectRegistry.
-From Selvedge.Kernel Require Conversation History HistoryReferences.
+From Selvedge.Kernel Require Conversation History HistoryReferences Streams.
+From Selvedge.Interaction Require HistoryWindow TaskHistory.
 From Selvedge.Features Require BoardFacts CompactionCodec Observation.
 From Selvedge.Features Require CardScope Work WorkOwnership.
 
@@ -78,6 +80,102 @@ Definition task_summary_with_cursor (include_cursor : bool) (id : N) (value : ta
 Definition task_summary := task_summary_with_cursor true.
 Definition tool_catalog_json tools := JArray (map tool_json tools).
 Definition history_json value id history := JArray (map (HistoryReferences.conversation_message value id) history).
+Definition context_json messages := JArray (map Context.snapshot_json (ContextUpdates.bindings messages)).
+Definition task_context_json (value : task) := context_json (task_history value).
+Definition output_receipt id task (address : N * N) :=
+ JObject [("output", JString (HistoryWindow.output_key (fst address) (snd address)));
+   ("committed", JBool (task_committed_output id address task))].
+Inductive history_page := HistoryMissing | InvalidHistoryCursor | HistoryPage (payload : json).
+Definition task_history_page id (start : N) (count : option N) (window : option (N * N))
+ (include_tools : bool) outputs (value : world) : history_page :=
+ match find_task id value with
+ | None => HistoryMissing
+ | Some task =>
+   let cursor := N.of_nat (task_history_length task) in
+   (* DEFENSE: An admitted coordinate can exceed the selected committed cursor. *)
+   if N.ltb cursor start then InvalidHistoryCursor else
+   let messages := match count with
+     | Some limit => task_history_range (N.to_nat start) (N.to_nat limit) task
+     | None => task_history_after (N.to_nat start) task end in
+   HistoryPage (JObject ([("task_id", number id); ("after", number start); ("cursor", number cursor);
+      ("history", history_json value id messages)] ++
+     (match outputs with [] => [] | _ => [("outputs", JArray (map (output_receipt id task) outputs))] end) ++
+     (if include_tools then [("tools", tool_catalog_json (contract_tools (task_contract task)))] else []) ++
+     (match window with
+      | Some (offset, size) => [("history_evidence", TaskHistory.window_evidence_json value id task
+          (N.to_nat offset) (N.to_nat size))]
+      | None => [] end)))
+ end.
+Definition browser_history_coordinate (maximum : N) (source : string) : option N :=
+ (* DEFENSE: Query strings can contain an unbounded decimal or a different spelling. *)
+ if Nat.leb (String.length source) (String.length (show_natural maximum)) then
+   match parse_natural source with
+   | Some value => if String.eqb source (show_natural value) && N.leb value maximum
+     then Some value else None
+   | None => None end
+ else None.
+Definition browser_history_offset := browser_history_coordinate (Z.to_N BoundedInteger.safe_integer_limit).
+Definition optional_browser_history_offset (source : json) : option (option N) :=
+ match source with
+ | JNull => Some None
+ | JString text => option_map (@Some N) (browser_history_offset text)
+ | _ => None end.
+Definition browser_history_tools (source : json) : option bool :=
+ match source with
+ | JNull | JString "1" => Some true
+ | JString "0" => Some false
+ | _ => None end.
+Definition browser_history_output (source : json) : option (N * N) :=
+ match source with
+ | JString key =>
+   match ByteStrings.split_separators ["/"%char] key with
+   | [(op, Some _);(ordinal, None)] =>
+     match browser_history_offset op, browser_history_offset ordinal with
+     | Some operation, Some part => Some (operation,part)
+     | _, _ => None end
+   | _ => None end
+ | _ => None end.
+Definition browser_history_outputs query :=
+ match array_field "outputs" query with
+ | Some keys => if Nat.leb (List.length keys) Streams.maximum_parts
+   then traverse browser_history_output keys else None
+ | None => None end.
+Definition browser_history_read (query : json) (value : world) : json :=
+ let invalid := JObject [("status", JString "invalid")] in
+ let page id start count window tools outputs :=
+   match task_history_page id start count window tools outputs value with
+   | HistoryMissing => JObject [("status", JString "missing")]
+   | InvalidHistoryCursor => invalid
+   | HistoryPage history => JObject [("status", JString "page"); ("value", history)] end in
+ match browser_history_coordinate ArgumentDeclaration.maximum_natural (text_default "task" query ""),
+       browser_history_offset (text_default "after" query ""),
+       optional_browser_history_offset (value_or_null "limit" query),
+       optional_browser_history_offset (value_or_null "window_start" query),
+       optional_browser_history_offset (value_or_null "window_limit" query),
+       browser_history_tools (value_or_null "tools" query), browser_history_outputs query with
+ | Some id, Some start, Some count, Some window_start, Some window_limit, Some tools, Some outputs =>
+   match count, window_start, window_limit with
+   | None, None, None => page id start None None tools outputs
+   | Some size, None, None => if N.leb size HistoryWindow.maximum
+     then page id start count (Some (start, size)) tools outputs else invalid
+   | Some size, Some offset, Some width =>
+     if N.leb width HistoryWindow.maximum && N.leb offset start &&
+        N.leb (start + size)%N (offset + width)%N
+     then page id start count (Some (offset, width)) tools outputs else invalid
+   | _, _, _ => invalid end
+ | _, _, _, _, _, _, _ => invalid end.
+Definition history_preview_messages (hits : json) (value : world) :=
+ match hits with
+ | JArray entries => JArray (map (fun hit =>
+   match natural_field "id" (value_or_null "task" hit), natural_field "message_index" hit with
+   | Some id, Some offset =>
+     match find_task id value with
+     | Some task => match task_history_at (N.to_nat offset) task with
+       | Some message => HistoryReferences.conversation_message value id message
+       | None => JNull end
+     | None => JNull end
+   | _, _ => JNull end) entries)
+ | _ => JArray [] end.
 Definition task_snapshot_with_payload (include_history include_tools include_context include_history_facts : bool)
  (id : N) (value : task) (before : world) :=
  match task_summary_with_cursor include_history_facts id value (world_features before) with
@@ -91,8 +189,7 @@ Definition task_snapshot_with_payload (include_history include_tools include_con
  ("queued_messages", JArray (map content_json (task_queued value)));
  ("archive_restore", JString (Tasks.archive_restore_status_name (Tasks.archive_restore_status_of value before)));
  ("guidance",Guidance.json (settings_guidance (task_current_settings value)))] ++
- (if include_context then [("context", JArray (map Context.snapshot_json
-   (ContextUpdates.bindings (task_history value))))] else []) ++
+ (if include_context then [("context", task_context_json value)] else []) ++
  (if include_history_facts then [("has_assistant_reply", JBool (history_has_assistant_reply observed));
  ("execution_failed", JBool failed);
  ("card_link_stage", JString (Selvedge.Features.Domain.stage_name
@@ -150,16 +247,27 @@ Definition task_snapshot_fields_in_world include_history include_tools include_c
     if include_capacity then [("side_children",side_children_json id value)] else [])
  |result=>result end.
 Definition task_snapshot_in_world := task_snapshot_fields_in_world true false true true true.
+Definition task_outline id task value :=
+ match task_snapshot_fields_in_world false false false true true id task value with
+ | JObject fields => JObject (fields ++ if Nat.eqb (task_history_length task) 0
+     then [("history", JArray [])] else [("history_pending", JBool true)])
+ | observed => observed end.
+Definition task_publication_includes_context (previous : option task) (appended : option (list message)) :=
+ match previous, appended with
+ | None, _ => true
+ | _, Some messages => ContextUpdates.history_changes_bindings messages
+ | _, None => false end.
+Definition task_publication_appended (inherited : bool) (task : task) (messages : list message) :=
+ let limit := N.to_nat HistoryWindow.maximum in
+ if negb inherited && Nat.leb (task_history_length task) limit && Nat.leb (List.length messages) limit
+ then Some messages else None.
 Definition task_publication (previous : option task) (appended : option (list message))
  (fork_affected : unit -> bool) id (current : task) (value : world) :=
  let born := match previous with None => true | Some _ => false end in
- let context := if born then true else
-   match appended with
-   | Some messages => ContextUpdates.history_changes_bindings messages | None => false end in
  let history_facts := match previous,appended with
    | None,_ | _,Some _ => true
    | Some earlier,None => xorb (task_busy earlier) (task_busy current) end in
- task_snapshot_fields_in_world false born context history_facts
+ task_snapshot_fields_in_world false false false history_facts
   (if born then true else fork_affected tt) id current value.
 
 Definition task_publication_references (include_capacity:bool) id task value :=
@@ -449,9 +557,12 @@ Definition commit_publication (same_task : task -> task -> bool) (before after :
      (fun _ => shared_publication_patch before after board_changed catalog_changed))
  | _,_,_,_,_,_,_ => None
  end.
+Definition world_using_task_projection project (tasks : list task) (value : world) :=
+ JObject (("tasks", JArray (indexed (fun id task => project id task value) 0 tasks))
+   :: shared_publication_fields (fun _ => true) true true value).
+Definition world_outline (value : world) := world_using_task_projection task_outline (world_tasks value) value.
 Definition world_observation (value : world) :=
  let tasks := world_tasks value in
- (JObject (("tasks", JArray (indexed (fun id task => task_snapshot_in_world id task value) 0 tasks))
-   :: shared_publication_fields (fun _ => true) true true value),
+ (world_using_task_projection task_snapshot_in_world tasks value,
   map (fun task => contract_tools (task_contract task)) tasks).
 Definition world_json (value : world) := fst (world_observation value).

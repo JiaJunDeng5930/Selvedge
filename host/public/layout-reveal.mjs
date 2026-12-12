@@ -25,14 +25,20 @@ export function exposeSearchResultTitle(target) {
   if (hit.bottom + overlap <= viewport.bottom + 1) main.scrollTop -= overlap;
 }
 
-export function focusCollapsedSearch(control, results) {
-  if (!control || control.getClientRects().length || !results) return;
+export function focusSearchReplacement(control, results, replacedPage) {
+  // Moving a reused pager button to the new page can blur it even though
+  // the button still has a layout box.
+  if (!control || !results || (!replacedPage && control.getClientRects().length)) return;
   const document = control.ownerDocument;
   if (document.activeElement !== control && document.activeElement !== document.body) return;
-  const result = results.querySelector('[data-semantic-key="result"] button[data-semantic-key="open"]');
-  if (!result) return;
-  revealAndFocus(result);
-  exposeSearchResultTitle(result);
+  // Retry is replaced by progress before the next page exists. Keep focus
+  // on that status so the next render can respect any intervening user move.
+  const target = results.querySelector('[data-semantic-key="history-searching"], [data-semantic-key="history/retry-page"]')
+    ?? results.querySelector('[data-semantic-key="result"] button[data-semantic-key="open"]')
+    ?? results.querySelector('[role="status"]');
+  if (!target) return;
+  revealAndFocus(target);
+  exposeSearchResultTitle(target);
 }
 
 function alignDrawerList(node) {

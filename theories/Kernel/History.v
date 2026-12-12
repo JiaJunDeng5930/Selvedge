@@ -1,6 +1,6 @@
 From Stdlib Require Import String List Bool NArith.
 From Selvedge.Foundation Require Import Json.
-From Selvedge.Foundation Require ChunkedSequence.
+From Selvedge.Foundation Require ChunkedSequence ChunkedSequenceCursor.
 From Selvedge.Kernel Require Import Numbers Domain Codec State ModelRequest ContextTypes Images Conversation.
 Import ListNotations.
 Open Scope string_scope.
@@ -63,14 +63,11 @@ Definition side_return_status id (source : task) :=
  | None => None
  | Some handoff =>
    let through := handoff_through handoff in
-   Some (match side_return_messages through source with
-   | _ :: _ => "ready"
-   | [] =>
-     let already_returned := existsb (fun item => match item with
-       | SideConversationBirth owner _ start => N.eqb owner id && N.ltb start through
-       | _ => false end) (task_history source) in
-     if already_returned then "returned" else "empty"
-   end)
+   Some (if ChunkedSequenceCursor.exists_after returned_content (N.to_nat through) (task_messages source)
+     then "ready" else
+     match history_side_start id source with
+     | Some start => if N.ltb start through then "returned" else "empty"
+     | None => "empty" end)
  end.
 
 Definition message_images (value : message) := match value with
@@ -80,7 +77,7 @@ Definition message_images (value : message) := match value with
 
 Definition fork_receipt_without_input (receipt : message) (history : ChunkedSequence.t message) :=
  match ChunkedSequence.item_at (Nat.pred (ChunkedSequence.length history)) history with
- | Some (UserMessage contents) => extend_messages [UserMessage contents] (ChunkedSequence.replace_last receipt history)
+ | Some (UserMessage contents) => insert_before_last_message receipt (UserMessage contents) history
  | _ => extend_messages [receipt] history end.
 
 Definition cancelled_call (value : call) := FunctionOutput (call_id value)

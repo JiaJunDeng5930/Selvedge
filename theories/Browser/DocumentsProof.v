@@ -2,10 +2,35 @@ From Stdlib Require Import List String Bool NArith PeanoNat Lia.
 From Selvedge.Foundation Require Import Json Numbers Utf8.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Origin CodeSource.
+From Selvedge.Interaction Require HistoryWindow.
 From Selvedge.Browser Require Import DocumentState Documents.
 From Selvedge.Interaction.Interactive Require Import Types.
 From Selvedge.Interaction.Interactive Require Bounds.
 Import ListNotations.
+
+Theorem committed_part_leaves_the_open_previews observation lagged stamp :
+ document_ending stamp = Open ->
+ output_receipt (context_world observation) stamp = Some true ->
+ retain_after_read (context_world observation) (mark_interrupted observation lagged stamp) = false.
+Proof.
+ intros Opened Committed.
+ unfold mark_interrupted, interrupt_document, absent_from_history. rewrite Committed.
+ cbn [negb]. rewrite andb_false_r. cbn [andb value_or].
+ unfold retain_after_read. now rewrite Opened, Committed.
+Qed.
+
+Theorem a_partial_page_cannot_interrupt_a_preview observation lagged stamp row :
+ find_task (document_viewer stamp) (context_world observation) = Some row ->
+ output_receipt (context_world observation) stamp = None ->
+ (HistoryWindow.start row <> 0%N \/ HistoryWindow.at_end row = false) ->
+ interrupt_document observation lagged stamp = None.
+Proof.
+ intros Found Missing Partial. unfold interrupt_document, absent_from_history.
+ rewrite Missing, Found.
+ destruct Partial as [Start|End].
+ - apply N.eqb_neq in Start. rewrite Start, andb_false_r, andb_false_l, andb_false_r. reflexivity.
+ - now rewrite End, !andb_false_r.
+Qed.
 
 Theorem inherited_document_has_no_external_capability : forall context doc owner retained,
  find_document context owner retained=Some doc -> viewer doc<>producer(provenance doc) ->

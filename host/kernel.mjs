@@ -12,7 +12,7 @@ export class Kernel {
   #pending;
   #failure;
   #closing = false;
-  #committed = false;
+  #committed;
 
   constructor() {
     this.#worker = new Worker(new URL('./kernel-worker.mjs', import.meta.url));
@@ -30,11 +30,20 @@ export class Kernel {
         return;
       }
       try {
-        const { text, programText, programUpdate, reconcileRemote, storage } = message;
-        if (text === undefined) {
+        const { text, programText, programUpdate, reconcileRemote, storage, observationText, updateDetails } = message;
+        if (observationText !== undefined) pending.resolve(parseJson(observationText));
+        else if (updateDetails !== undefined) {
+          pending.resolve(updateDetails.map(rows => rows.map(({ id, contextText, toolsText, appendedText }) => ({ id,
+            ...(contextText !== undefined && { context: parseJson(contextText) }),
+            ...(toolsText !== undefined && { tools: parseJson(toolsText) }),
+            ...(appendedText !== undefined && { appended: parseJson(appendedText) }),
+          }))));
+        } else if (programText !== undefined) {
           const program = parseJson(programText);
-          const catalogs = message.toolCatalogs.map(catalog => parseJson(catalog));
-          program.tasks.forEach((task, index) => { task.tools = catalogs[message.taskToolCatalogs[index]]; });
+          if (message.toolCatalogs !== undefined) {
+            const catalogs = message.toolCatalogs.map(catalog => parseJson(catalog));
+            program.tasks.forEach((task, index) => { task.tools = catalogs[message.taskToolCatalogs[index]]; });
+          }
           pending.resolve({ program, storage });
         } else {
           const value = parseJson(text);
@@ -47,9 +56,7 @@ export class Kernel {
             works: programUpdate.works.map(({ id, text }) => ({ id, value: parseJson(text) })),
             workflowDefinitions: programUpdate.workflowDefinitions.map(({ id, text }) => ({ id, value: parseJson(text) })),
             compactionTasks: programUpdate.compactionTasks.map(({ id, text }) => ({ id, value: parseJson(text) })),
-            tasks: programUpdate.tasks.map(({ id, text, appended, inherited }) => ({
-              id, value: parseJson(text), appended: parseJson(appended), ...(inherited && { inherited }),
-            })),
+            tasks: programUpdate.tasks.map(({ id, text }) => ({ id, value: parseJson(text), appended: [] })),
             references: programUpdate.references.map(({ id, text }) => ({ id, value: parseJson(text) })),
           };
           pending.resolve({ value, storage, programUpdate: update });
@@ -91,11 +98,25 @@ export class Kernel {
     return this.#submit(state, 'loadState', 120_000);
   }
 
+  validateState(state) {
+    return this.#submit(state, 'validateState', 120_000);
+  }
+
+  observeProgram() { return this.#submit(null, 'observeProgram', 120_000); }
+
+  observeUpdateDetails(sequences, visible) { return this.#submit({ sequences, visible }, 'observeUpdateDetails', 120_000); }
+
+  observeHistory(request) {
+    return this.#submit(encodeInput(request), 'observeHistory', request.limit === null ? 120_000 : 30_000);
+  }
+
+  observePreviewMessages(hits) { return this.#submit(encodeInput(hits), 'observePreviewMessages'); }
+
   assess(candidate) {
     return this.#submit(encodeInput(candidate, this.maximum), 'assess');
   }
 
-  acknowledgeCommit() { this.#committed = true; }
+  acknowledgeCommit(sequence, expired) { this.#committed = { sequence, expired }; }
 
   #submit(input, operation = 'packet', timeout = 30_000) {
     return new Promise((resolve, reject) => {
@@ -106,7 +127,7 @@ export class Kernel {
       // Journal owns request serialization through the complete SQLite transaction.
       this.#pending = { resolve, reject, timer };
       this.#worker.postMessage({ input, operation, committed: this.#committed });
-      this.#committed = false;
+      this.#committed = undefined;
     });
   }
 

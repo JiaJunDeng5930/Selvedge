@@ -1,8 +1,9 @@
-From Stdlib Require Import List Bool NArith.
+From Stdlib Require Import List String Bool NArith.
 From Selvedge.Browser.Session Require Input.
 From Selvedge.Interaction Require Identity.
 From Selvedge.Generated Require Commands.
 From Selvedge.Browser.Session Require State Navigation.
+From Selvedge.Interaction.Experience Require HistoryObservation.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Browser Require NavigationIdentity.
 Import ListNotations.
@@ -17,17 +18,19 @@ Proof.
  reflexivity.
 Qed.
 
-Theorem submitted_history_search_uses_shared_bounded_query state after:
+Theorem submitted_history_search_uses_shared_bounded_query state direction target:
  State.location(State.navigation_state state)=NavigationIdentity.HistorySearch ->
  Navigation.search_obstruction state=None ->
  let search:=State.history_search(State.authoring_state state)in
  let ticket:=State.next(State.authoring_state state)in
- Navigation.submit_search after state=
+ Navigation.search_target direction search=Some target ->
+ Navigation.submit_search direction state=
  Navigation.generated(Commands.Cmd_search_history(Commands.Build_search_history
-  (State.keyword search)(State.project_filter search)(State.work_filter search)(Some after)(Some 20%N)(Some true)))
+  (State.keyword search)(State.project_filter search)(State.work_filter search)None(Some 20%N)(Some true)(hd_error(State.target_cursors target))))
   (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)
-  (Navigation.set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some ticket)None false)state).
-Proof. intros Location Ready. unfold Navigation.submit_search. now rewrite Location, Ready. Qed.
+  (Navigation.set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)
+    (State.search_result search)(Some(State.SearchPending ticket target))None(State.search_editing search))state).
+Proof. intros Location Ready. cbn zeta. intro Cursor. unfold Navigation.submit_search. now rewrite Location, Ready, Cursor. Qed.
 
 Theorem a_pending_history_search_does_not_submit_twice state after:
  State.location(State.navigation_state state)=NavigationIdentity.HistorySearch ->
@@ -37,6 +40,32 @@ Proof.
  intros Location Pending. unfold Navigation.submit_search, Navigation.search_obstruction.
  now rewrite Location, Pending.
 Qed.
+
+Theorem a_lost_search_reply_retains_the_visible_page_and_retry_target snapshot state ticket target reason:
+ let current:=Navigation.search_state state in
+ State.search_request current=Some(State.SearchPending ticket target) ->
+ exists retained,
+   Navigation.complete snapshot
+     (State.SearchSubmission(State.keyword current)(State.project_filter current)(State.work_filter current)ticket)
+     (inl reason) state=Some(Navigation.keep(Navigation.set_search retained state)) /\
+   State.search_result retained=State.search_result current /\
+   State.search_editing retained=State.search_editing current /\
+   Navigation.search_target Input.RetrySearchPage retained=Some target.
+Proof.
+ cbn zeta. intro Pending. exists (Navigation.finish_search ticket target (inl reason) (Navigation.search_state state)).
+ split; [|repeat split]. cbn [Navigation.complete]. rewrite Pending, String.eqb_refl, N.eqb_refl.
+ destruct (State.project_filter (Navigation.search_state state)), (State.work_filter (Navigation.search_state state));
+   cbn [Navigation.same_work]; now rewrite ?N.eqb_refl.
+Qed.
+
+Theorem an_accepted_search_page_installs_its_results_and_cursor current ticket target reply result:
+ HistoryObservation.search_result reply=inr result ->
+ let updated:=Navigation.finish_search ticket target (inr reply) current in
+ State.search_result updated=Some(State.SearchPage ticket reply (State.target_cursors target)) /\
+ State.search_request updated=None /\
+ State.search_editing updated=match target with
+   |State.SearchFromQuery=>false|State.SearchFromPager _=>State.search_editing current end.
+Proof. intro Accepted. unfold Navigation.finish_search. rewrite Accepted. repeat split. Qed.
 
 Lemma reader_for_task state task :
  State.reading_task(Navigation.reader_for state task)=task.

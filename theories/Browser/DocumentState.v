@@ -54,7 +54,12 @@ Definition encode_retention r:=JObject[("namespace",JString(retention_namespace 
  ("discarded",JArray(map(fun '(task,count)=>JArray[number task;number count])(retention_discarded r)))].
 
 Definition valid_document_lifetime namespace next_epoch d:=
- Origin.interactive_origin(document_origin d)&&
+ (Origin.interactive_origin(document_origin d)||
+  match document_ending d,document_observations d with
+  |Selvedge.Interaction.Interactive.Types.Open,[]=>
+    N.eqb (document_viewer d) (Origin.producer (document_origin d)) &&
+    Nat.eqb (document_observed_prefix d) 0 && negb (document_revealed d)
+  |_,_=>false end)&&
  String.eqb namespace(document_namespace d)&&
  N.ltb(document_epoch d)next_epoch&&negb(N.eqb(document_epoch d)0)&&
  Nat.leb(document_observed_prefix d)(String.length(document_source d))&&

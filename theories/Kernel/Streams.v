@@ -36,11 +36,12 @@ Definition find_parts (streams : state) (task ticket : N) : option (list (N * st
   | None => None | Some entry => Some (map (fun part => (part.(part_index),part.(part_text))) entry.(stream_parts)) end.
 Definition part_value (parts : list stream_part) (index : N) :=
   option_map part_text (find (fun part => N.eqb part.(part_index) index) parts).
+Definition maximum_parts := 32%nat.
 Definition update_part (delta : bool) (limits : configuration) (entry : stream) (index : N) (text : string) : option stream :=
   let found := part_value entry.(stream_parts) index in
   let combined := if delta then match found with Some previous => previous ++ text | None => text end else text in
   if negb limits.(bounded) || (text_within_budget combined &&
-    (Nat.ltb (List.length entry.(stream_parts)) 32 || match found with Some _ => true | None => false end))
+    (Nat.ltb (List.length entry.(stream_parts)) maximum_parts || match found with Some _ => true | None => false end))
   then Some (Stream entry.(stream_identity) (put_part (StreamPart index combined) entry.(stream_parts))) else None.
 Fixpoint update (delta : bool) (limits : configuration) (key : stream_key) (index : N) (text : string) (streams : state) : state * bool :=
   match streams with

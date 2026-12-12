@@ -108,17 +108,15 @@ Definition range {A} (start count : nat) (sequence : t A) :=
 Definition item_at {A} (index : nat) (sequence : t A) := hd_error (range index 1 sequence).
 Definition after {A} (start : nat) (sequence : t A) := range start (length sequence - start) sequence.
 
-Fixpoint shared_blocks {A} (same : list A -> list A -> bool) fuel start count
- (left right : IndexedRegistry.t (list A)) :=
- match fuel with
- | O => count
- | S rest =>
-   match IndexedRegistry.lookup start left, IndexedRegistry.lookup start right with
-   | Some first, Some second =>
-     if same first second then shared_blocks same rest (N.succ start) (S count) left right else count
-   | _, _ => count
-   end
- end.
+Definition shared_block_boundary {A} same_tree same_block (left right : IndexedRegistry.t (list A)) :=
+ let limit := N.min (IndexedRegistry.next left) (IndexedRegistry.next right) in
+ let '(before, after) := if N.leb (IndexedRegistry.next left) (IndexedRegistry.next right)
+   then (left, right) else (right, left) in
+ match IndexedRegistry.changes same_tree same_block before after with
+ | Some changed => fold_left (fun first row => N.min first (IndexedRegistry.difference_id _ row)) changed limit
+ (* DEFENSE: A registry can contain redundant empty nodes. A shape rejected by
+    the insertion-only difference admits no shared sealed blocks. *)
+ | None => 0%N end.
 
 Fixpoint shared_records {A} (same : A -> A -> bool) (left right : list A) :=
  match left, right with
@@ -126,9 +124,8 @@ Fixpoint shared_records {A} (same : A -> A -> bool) (left right : list A) :=
  | _, _ => 0
  end.
 
-Definition shared_prefix {A} same_blocks same_records (left right : t A) :=
- let full := N.to_nat (N.min (IndexedRegistry.next (blocks left)) (IndexedRegistry.next (blocks right))) in
- let offset := shared_blocks same_blocks full 0%N 0 (blocks left) (blocks right) * block_size in
+Definition shared_prefix {A} same_tree same_blocks same_records (left right : t A) :=
+ let offset := N.to_nat (shared_block_boundary same_tree same_blocks (blocks left) (blocks right)) * block_size in
  offset + shared_records same_records (range offset block_size left) (range offset block_size right).
 
 Fixpoint find_blocks {A B} (observe : A -> option B) count start (sequence : t A) :=

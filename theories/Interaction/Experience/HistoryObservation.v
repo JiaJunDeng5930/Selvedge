@@ -24,10 +24,14 @@ Definition observe_hit raw :=
  |None=>index<-natural_field "message_index" raw;;speaker<-observe_speaker raw;;
  Some(MessageMatch task(MessageHit index speaker (string_field "preview" raw)))
  |_=>None end.
-Record history_page := HistoryPage { hits : list history_hit; page_after : N; next_after : option N }.
+Record history_page := HistoryPage { hits : list history_hit; next_cursor : option string }.
 Definition observe_page raw :=
- entries<-list_field observe_hit "hits" raw;;after<-natural_field "after" raw;;
- next<-id_field "next_after" raw;;Some(HistoryPage entries after next).
+ entries<-list_field observe_hit "hits" raw;;
+ next<-field "next_cursor" raw;;
+ match next with
+ | JString token=>Some(HistoryPage entries (Some token))
+ | JNull=>Some(HistoryPage entries None)
+ | _=>None end.
 Definition search_result reply : sum string history_page :=
  match field "result" reply with
  |Some raw=>match observe_page raw with

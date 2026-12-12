@@ -110,41 +110,35 @@ export function browserSnapshotProgram(program) {
     compaction: { ...program.compaction, tasks: publishValue(program.compaction.tasks) } };
 }
 
-export function installBrowserHistory(task, history) {
-  const { history: previous, history_pending, ...facts } = task;
-  if (history === undefined) return { ...facts, history_pending: true };
-  const pending = history.length !== safeInteger(task.cursor) || (history.length !== 0 && task.tools === undefined);
-  return pending ? { ...facts, history, history_pending: true } : { ...facts, history };
-}
-
-export function browserOutline(program) {
-  const snapshot = browserSnapshotProgram(program);
-  return { ...snapshot, tasks: snapshot.tasks.map(task => {
-    // The browser reads execution details from current settings and the
-    // selected conversation's transcript. Retained provider context stays in
-    // the complete program snapshot used by other clients.
-    const { history, tools, context, ...outline } = task;
-    return history.length ? { ...outline, history_pending: true } : { ...outline, history };
-  }) };
-}
-
+// A new outline carries no transcript. Within one journal a committed range
+// never changes its absolute positions, even across a gap in the event stream.
 export function retainBrowserHistory(program, previous) {
   return indexProgram({ ...program, tasks: program.tasks.map(task => {
     const prior = programTask(previous.tasks, safeInteger(task.id));
-    const facts = prior?.tools === undefined ? task : { tools: prior.tools, ...task };
-    return installBrowserHistory(facts, task.history ?? prior?.history);
+    if (!prior) return task;
+    const { history, tools, history_start, history_observed, history_evidence,
+      history_observed_operations, history_outputs, history_failure, history_resume } = prior;
+    const visit = {
+      ...(history_failure !== undefined && { history_failure }),
+      ...(history_resume !== undefined && { history_resume }),
+      ...(history_outputs !== undefined && { history_outputs }),
+    };
+    if (!history?.length) return { ...task, ...visit };
+    const { history_pending, ...facts } = task;
+    return { ...facts, ...visit, history, tools, history_start, history_observed,
+      history_evidence, history_observed_operations };
   }) });
 }
 
-export function browserOutlineUpdate(update, tasks) {
-  const rows = update.tasks.map(row => {
-    const { context, ...value } = row.value;
-    if (tasks.has(String(row.id)) || (!row.appended.length && value.tools === undefined))
-      return { ...row, value };
-    const { tools, ...outline } = value;
-    return { ...row, value: outline, appended: [] };
-  });
-  return { ...update, tasks: rows };
+// Drop text, tool definitions and cross-page evidence when the view closes.
+// The physical line anchor lives in the reader, independently of these offsets.
+export function releaseBrowserHistory(program, id, bookmark) {
+  const row = programTask(program.tasks, id);
+  if (!row?.history?.length && !row?.history_failure && !row?.history_outputs) return program;
+  const { history, tools, history_start, history_observed, history_evidence, history_observed_operations,
+    history_failure, history_resume, history_outputs, ...facts } = row;
+  return replaceProgramTask(program, id, { ...facts, ...(naturalKey(row.cursor) === '0' ? { history: [] } : { history_pending: true }),
+    ...(bookmark !== null && { history_resume: bookmark }) });
 }
 
 function mergeRows({ slots }, updates, value) {
@@ -194,12 +188,9 @@ export function applyProgramUpdates(program, updates) {
     for (const row of update.tasks) {
       const id = safeInteger(row.id);
       const prior = programTask({ slots }, id);
-      const previous = prior?.history;
-      const prefix = previous ?? [];
-      const data = { ...prior, ...row.value };
-      const start = safeInteger(data.cursor) - row.appended.length;
-      const history = prefix.length === start ? (row.appended.length ? prefix.concat(row.appended) : prefix) : previous;
-      const observed = installBrowserHistory({ ...data, fork: { ...prior?.fork, ...data.fork } }, history);
+      const data = { ...prior, ...row.value, fork: { ...prior?.fork, ...row.value.fork } };
+      const observed = data.history?.length ? data
+        : naturalKey(data.cursor) === '0' ? { ...data, history: [] } : { ...data, history_pending: true };
       slots = writeTaskSlot(slots, lastTaskLevel, id, observed, true);
     }
     for (const row of update.references) {

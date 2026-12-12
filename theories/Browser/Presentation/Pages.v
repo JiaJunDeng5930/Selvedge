@@ -8,6 +8,7 @@ From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Context.
 From Selvedge.Browser.Session Require Import Input ObjectActions.
 From Selvedge.Browser Require Import AuditReading Documents.
+From Selvedge.Browser Require HistoryReader.
 From Selvedge.Interaction.Experience Require Model Observation Read HistoryObservation Activity.
 From Selvedge.Interaction.Submission Require Draft.
 From Selvedge.Browser.Session Require State Observation Navigation Services Authoring Speech.
@@ -320,14 +321,46 @@ Definition voice_reading s parent task : list (node Input.input) :=
     [read_only parent "voice-unconfirmed-text" "最后收到的转写" captured;
      declared parent Roles.Button(secondary "copy-voice-transcript" "复制最后收到的转写"(Input.CopyDraft captured))] else []
  |_=>[]end.
+Definition load_history s task parent key label action :=
+ let generation:=State.reader_generation (SessionNavigation.reader_for s task) in
+ declared parent Roles.Button (secondary key label (Input.ReadPage task generation action)).
+Definition history_failure s task parent row :=
+ if HistoryReader.has_failure row (State.reader_generation (SessionNavigation.reader_for s task)) then
+  let label:=match HistoryReader.failed_action row with
+   |HistoryReader.Extend HistoryReader.Earlier=>"未能加载更早的记录。"
+   |HistoryReader.Extend HistoryReader.Later=>"未能加载后续记录。"
+   |_=>"未能加载对话记录。" end in
+  let key:=part parent "history-error" in
+  [region parent "history-error" "对话记录" Roles.Section
+    [information key "history-error-message" Information.Status label;
+     load_history s task key "history-retry" "重试加载" HistoryReader.Retry]]
+ else [].
+Definition page_control s task parent row way :=
+ if HistoryReader.blocked row (State.reader_generation (SessionNavigation.reader_for s task))
+   (HistoryReader.Extend way) then [] else
+ match way with
+ | HistoryReader.Earlier =>
+   if HistoryReader.has_earlier row then
+     [load_history s task parent "history-earlier" "加载更早的记录" (HistoryReader.Extend way)] else []
+ | HistoryReader.Later =>
+   if HistoryReader.has_later row then
+     [load_history s task parent "history-later" "加载后续记录" (HistoryReader.Extend way)] else []
+ end.
 Definition timeline_tail snapshot s view parent task has_history :=
+ let row:=value_or JNull (DocumentState.find_task (task_id task) snapshot) in
  let context:=document_context snapshot s in
  let reply:=AuditReading.task_reading_tail reading_actions context
    (State.document_retention s) (State.interactive_state s) view in
+ (* A newer outline can announce completion before this reader receives
+    the records. Keep the visible preview until that same page takes over. *)
+ let content:=if HistoryReader.has_later row then
+   match HistoryReader.following row,reply with
+   |None,_::_=>reply
+   |_,_=>page_control s (task_id task) parent row HistoryReader.Later end else
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in
- Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region
-   (reply ++ voice_reading s parent (task_id task) ++ fork)%list.
+ (reply ++ voice_reading s parent (task_id task) ++ fork)%list in
+ Node (NavigationIdentity.task_view_key view "timeline-tail") "timeline-tail" "" Roles.Content Region content.
 Definition task_timeline_tail snapshot s view parent task :=
  timeline_tail snapshot s view parent task
    (AuditReading.has_history (document_context snapshot s) (task_id task)).
@@ -338,19 +371,21 @@ Definition task_latest_action s task parent : list (node Input.input) :=
  else [].
 Definition task_timeline snapshot s view parent task :=
  let id:=task_id task in
+ let row:=value_or JNull (DocumentState.find_task id snapshot) in
+ let problem:=history_failure s id parent row in
  if negb (Read.task_history_loaded id snapshot) then
   page_region parent Composition.TimelineContent Composition.BodyPosition
-    [information parent "history-request-progress" Information.Status "正在加载对话…"]
+    (match problem with []=>[information parent "history-request-progress" Information.Status "正在加载对话…"]|_=>problem end)
  else
  let history:=AuditReading.history reading_actions (document_context snapshot s)
    (State.document_retention s) (State.interactive_state s) view (reader_disclosures id s) in
  let has_history:=match history with []=>false|_=>true end in
  let tail:=timeline_tail snapshot s view parent task has_history in
  page_region parent Composition.TimelineContent Composition.BodyPosition
-   ([voice_activity s parent view;
+   (problem ++ [voice_activity s parent view;
      task_discarded_notice s id parent;
      Node(NavigationIdentity.task_view_key view "timeline")"timeline" "Conversation"Roles.Timeline
-      (ReadingTimeline view(State.reader_generation(SessionNavigation.reader_for s id)))(List.app history [tail]);
+      (ReadingTimeline view(State.reader_generation(SessionNavigation.reader_for s id)))(List.app (page_control s id parent row HistoryReader.Earlier) (List.app history [tail]));
      information parent "reading-initial-status" Information.Status "正在加载对话…"] ++
     task_latest_action s id parent).
 Definition task_contents snapshot s view parent task hide_details :=
@@ -388,9 +423,9 @@ Definition history_result_text parent name query width text : node Input.input :
    | None=>ReadOnly text
    end in
  Node (part parent name) name "" Roles.Content meaning [].
-Definition history_result_button parent label input children : node Input.input :=
+Definition history_result_button availability parent label input children : node Input.input :=
  Node (part parent "open") "open" label Roles.Button
-   (Activate (secondary "open" label input)) children.
+   (Activate (observe_control availability(secondary "open" label input))) children.
 Definition history_hit_task hit :=
  match hit with
  |HistoryObservation.TitleMatch task|HistoryObservation.MessageMatch task _=>task end.
@@ -402,7 +437,7 @@ Definition history_result_groups hits : list (Read.task * list HistoryObservatio
    let '(same,others):=List.partition
      (fun group=>N.eqb (Read.task_id task) (Read.task_id (fst group))) groups in
    (task,hit::flat_map snd same)::others) [] hits.
-Definition history_message_result parent query width id title hit :=
+Definition history_message_result availability parent query width id title hit :=
  let index:=HistoryObservation.hit_message hit in
  let key:=part parent("hit/"++show_natural id++"/"++show_natural index)in
  let speaker:=match HistoryObservation.hit_speaker hit with
@@ -414,9 +449,9 @@ Definition history_message_result parent query width id title hit :=
    |None=>Node (part key "result-excerpt") "result-excerpt" "" Roles.Content
       (ReadOnly "在消息原文中找到匹配") []
    end in
- history_result_button key (title++" · "++speaker) (Input.OpenHistoryResult id(Some index)(part key "open"))
+ history_result_button availability key (title++" · "++speaker) (Input.OpenHistoryResult id(Some index)(part key "open"))
   [Node (part key "result-speaker") "result-speaker" "" Roles.Content (ReadOnly speaker) []; excerpt].
-Definition history_conversation_result parent query width
+Definition history_conversation_result availability parent query width
   (group:Read.task * list HistoryObservation.history_hit) :=
  let '(task,hits):=group in
  let id:=Read.task_id task in
@@ -424,12 +459,12 @@ Definition history_conversation_result parent query width
  let key:=part parent("conversation/"++show_natural id)in
  let title_key:=part parent("hit/"++show_natural id++"/title")in
  let title_node:=if existsb (fun hit=>match hit with HistoryObservation.TitleMatch _=>true|_=>false end) hits then
-   history_result_button title_key title (Input.OpenHistoryResult id None(part title_key "open"))
+   history_result_button availability title_key title (Input.OpenHistoryResult id None(part title_key "open"))
      [history_result_text title_key "result-title" query width title]
   else information key "result-title" Information.GroupTitle title in
  let messages:=flat_map (fun hit=>match hit with
    |HistoryObservation.TitleMatch _=>[]
-   |HistoryObservation.MessageMatch _ message=>[history_message_result parent query width id title message]
+   |HistoryObservation.MessageMatch _ message=>[history_message_result availability parent query width id title message]
    end) hits in
  region key "result" "" Roles.Card (title_node::messages).
 Definition history_page snapshot s parent :=
@@ -441,7 +476,20 @@ Definition history_page snapshot s parent :=
  let reconnect:=Editors.reconnect_notice s parent "history-reconnect" in
  let availability input:=if pending then Busy "" else
    domain_availability(Selvedge.Browser.Session.Authoring.input_availability snapshot s input)in
- let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch 0))in
+ let from_pager:=match State.search_request search with
+   |Some(State.SearchPending _ (State.SearchFromPager _))|Some(State.SearchFailed (State.SearchFromPager _))=>true
+   |_=>false end in
+ let feedback:=if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
+   match State.search_request search,reconnect with
+   |Some(State.SearchFailed _),[]=>match page with
+     |None=>[information parent "search-error" Information.Status "未能完成搜索，请重试。"]
+     |Some _=>[information parent "search-error" Information.Status
+         (if from_pager then "未能加载目标页，请重试。" else "搜索失败，仍显示上次结果。");
+       declared parent Roles.Button(observe_control availability
+         (secondary "history/retry-page" (if from_pager then "重试加载此页" else "重试搜索")
+           (Input.SubmitHistorySearch Input.RetrySearchPage)))] end
+   |_,_=>[] end in
+ let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch Input.FirstSearchPage))in
  let project_choices:=Fields.ChoiceValue "" "全部"::map(fun p=>Fields.ChoiceValue(show_natural(project_id p))(project_name p))(value_or[](projects snapshot))in
  let work_choices:=Fields.ChoiceValue "" "全部"::map(fun w=>Fields.ChoiceValue(show_natural(work_id w))(work_name w))(value_or[](works snapshot))in
  [browse_heading parent
@@ -464,12 +512,10 @@ Definition history_page snapshot s parent :=
     |_=>[]
     end);
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
-   (if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
-    match page with
+   (((if from_pager then [] else feedback)++match page with
    |None=>[]
    |Some result=>match HistoryObservation.search_result(State.search_reply result)with
     |inr result=>
-     let after:=HistoryObservation.page_after result in
      let query:=Search.lower(Search.trim(State.keyword search))in
      let width:=value_or 0 (Utf8.scalar_count query) in
      let filtered:=match State.project_filter search,State.work_filter search with None,None=>false|_,_=>true end in
@@ -477,16 +523,15 @@ Definition history_page snapshot s parent :=
        |[]=>[region parent "history-empty" "" Roles.Content
          ([information parent "history-empty-status" Information.Status "没有匹配结果"] ++
           if filtered then [declared parent Roles.Button
-            (secondary "history/clear-filters" "清除筛选"(Input.ClearHistoryFilters))] else [])%list]
-       |hits=>map (history_conversation_result results_parent query width) (history_result_groups hits) end)++
-      (if N.eqb after 0 then[]else
+            (observe_control availability(secondary "history/clear-filters" "清除筛选"(Input.ClearHistoryFilters)))] else [])%list]
+       |hits=>map (history_conversation_result (fun _=>if pending then Busy "" else Available)
+         results_parent query width) (history_result_groups hits) end)++
+      (match State.search_cursors search with []=>[]|_::_=>
         [declared parent Roles.Button(observe_control availability
-          (secondary "history/previous" "上一页"(Input.SubmitHistorySearch(N.sub after 20))))])++
-      match HistoryObservation.next_after result with
-      |Some next=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch next)))]|None=>[]end)%list
-    |inl _=>match reconnect with
-     |[]=>[information parent "search-error" Information.Status "未能完成搜索，请重试。"]
-     |_=>[]end end end)].
+          (secondary "history/previous" "上一页"(Input.SubmitHistorySearch Input.PreviousSearchPage)))] end)++
+      match HistoryObservation.next_cursor result with
+      |Some _=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch Input.NextSearchPage)))]|None=>[]end)%list
+    |inl _=>[]end end)++if from_pager then feedback else [])%list].
 Definition shared_page snapshot s work parent :=
  match find_work work snapshot with
  |None=>missing parent "This Work no longer exists"

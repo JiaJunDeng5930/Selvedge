@@ -61,7 +61,8 @@ test('Project empty state groups its only create action and restores focus after
   await editor.getByRole('textbox', { name: '项目名称', exact: true }).fill('One project');
   await editor.getByRole('button', { name: '创建项目', exact: true }).click();
   await editor.waitFor({ state: 'hidden' });
-  await main.getByRole('region', { name: 'One project', exact: true }).waitFor();
+  const project = main.getByRole('region', { name: 'One project', exact: true });
+  await project.waitFor();
   assert.equal(await main.getByRole('button', { name: '新建项目', exact: true }).count(), 1,
     'A populated list retains one clear create entry');
   assert.equal(await entries.locator('[data-semantic-key="project/empty"]').count(), 0,
@@ -71,14 +72,19 @@ test('Project empty state groups its only create action and restores focus after
     'The populated page places its single create entry in the heading');
   await page.setViewportSize({ width: 420, height: 720 });
   await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
-  const [titleBox, createBox, purposeBox] = await Promise.all([
+  const [titleBox, createBox, projectBox] = await Promise.all([
     main.getByRole('heading', { name: '项目', exact: true }).boundingBox(),
     main.getByRole('button', { name: '新建项目', exact: true }).boundingBox(),
-    main.locator('[data-semantic-key="project-purpose"]').boundingBox(),
+    project.boundingBox(),
   ]);
-  assert.ok(titleBox.y < createBox.y + createBox.height && createBox.y < titleBox.y + titleBox.height &&
-    purposeBox.y >= Math.max(titleBox.y + titleBox.height, createBox.y + createBox.height),
-  'The title and create action share the first row, above the full-width description');
+  assert.ok(titleBox && createBox && projectBox && titleBox.x >= 0 && createBox.x + createBox.width <= 420 &&
+    titleBox.x + titleBox.width <= createBox.x + 1 &&
+    titleBox.y < createBox.y + createBox.height && createBox.y < titleBox.y + titleBox.height &&
+    projectBox.y >= Math.max(titleBox.y + titleBox.height, createBox.y + createBox.height) &&
+    projectBox.x >= 0 && projectBox.x + projectBox.width <= 420,
+  'The title and create action share a row above the visible project list');
+  await project.getByRole('button', { name: 'One project', exact: true }).click();
+  await main.getByRole('heading', { name: 'One project', exact: true }).waitFor();
   assert.equal((await command({ op: 'list_projects' })).length, 1);
 });
 

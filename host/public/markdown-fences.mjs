@@ -21,14 +21,14 @@ export class MarkdownFenceObserver {
     const generation = ++this.generation;
     const reported = new Map();
     let previousEnding;
-    let previousTerminal;
-    const parser = createMarkdownFenceParser((fences, prefix, firstChanged) => {
+    const parser = createMarkdownFenceParser((fences, prefix, firstChanged, finished) => {
       if (this.disposed || generation !== this.generation) return;
       const ending = this.ending;
-      const terminal = ending !== 'open' && prefix === this.text;
-      const all = previousEnding !== ending || previousTerminal !== terminal;
+      // PacedText ends a completed document in the same tick as its last write.
+      // Report that batch once, after parser_end has flushed any closing delimiter.
+      if (!finished && ending !== 'open' && prefix === this.text) return;
+      const all = previousEnding !== ending || finished;
       previousEnding = ending;
-      previousTerminal = terminal;
       for (let index = all ? 0 : firstChanged; index < fences.length; index++) {
         const fence = fences[index];
         const previous = reported.get(fence.ordinal);

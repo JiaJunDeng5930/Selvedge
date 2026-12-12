@@ -288,8 +288,7 @@ Definition browser_state context :=
 Definition returned_state (full : bool) context := if full then prepared_encoding context else browser_state context.
 Definition decision_packet full context effects error handled visible_error acknowledge (publication_event:string) fence_admitted:=JObject[("state",returned_state full context);
  ("file_handles",JArray(map JString(Selvedge.Browser.Session.Services.retained_file_handles(Session.service_state(prepared_state context)))));
- ("visible_history_tasks",JArray(map (fun view=>number(task_view_task view))
-   (Selvedge.Browser.Session.Navigation.visible_task_views (prepared_state context))));
+ ("history_views",JArray (SA.reading_views (prepared_world context) (prepared_state context)));
  ("effects",JArray effects);("publication_event",JString publication_event);("error",match error with None=>JNull|Some diagnostic=>diagnostic end);
  ("visible_error",JBool visible_error);("feedback_update",JString(feedback_update error visible_error acknowledge));("handled",JBool handled);
  ("fence_admitted",match fence_admitted with Some value=>JBool value|None=>JNull end);
@@ -760,9 +759,13 @@ Definition planned_regions (context : prepared) : option region_plan :=
    |_=>snapshot end in
  let command_state_changed:=section_changed "authoring" ["pending"] before context ||
     section_changed "services" ["connection"] before context in
- let sender_titles_changed:=if snapshot then flat_map (fun '(old,new) =>
-   if changed_fields ["title"] old new then some_list (natural_field "id" new) else [])
-   (World.changed_task_rows (prepared_world before) world) else [] in
+ (* Only an already mounted conversation can need a sender label refreshed.
+    The first snapshot builds the whole view from the current titles. *)
+ let sender_titles_changed:=match snapshot, visible with
+ |true, _::_=>flat_map (fun '(old,new) =>
+    if changed_fields ["title"] old new then some_list (natural_field "id" new) else [])
+    (World.changed_task_rows (prepared_world before) world)
+ |_, _=>[] end in
  let per_task view :=
    let task:=task_view_task view in
    let parent:=V.task_parent view in
@@ -780,7 +783,9 @@ Definition planned_regions (context : prepared) : option region_plan :=
         existsb (N.eqb id) ids) (AuditReading.monitored_source message)))
       (AuditReading.task_messages_in world task) end in
    (* Tool execution can begin or settle between two history appends. *)
-   let history:=loading_changed || (loaded && (local_reading ||
+   let history:=loading_changed || (snapshot &&
+     task_field_changed ["history_start";"history_observed";"history_observed_operations";"history_failure";"history"] task before context) ||
+     (loaded && (local_reading ||
      (snapshot && (waiting_changed || sender_changed || task_field_changed ["cursor";"operations";"working";"status"] task before context ||
        world_fields_changed ["tools"] before context)))) in
    let operations:=(snapshot && operation_projection_changed task before context) ||
@@ -1085,7 +1090,6 @@ Definition append_stream_preview context namespace event : option (SA.result * p
    let retained:=Session.document_retention old in
    let update:=match source with
     |CodeSource.Generated received viewer origin _=>
-      if Origin.interactive_origin origin then
        let previous:=Documents.Document viewer origin (snd (snd previous)) false in
        let appended:=Documents.Document viewer origin (Documents.markdown previous++delta) false in
        stamp<-Documents.document_stamp received previous retained;;
@@ -1093,7 +1097,6 @@ Definition append_stream_preview context namespace event : option (SA.result * p
           String.eqb (document_source stamp) (Documents.markdown previous)
        then Some (Session.with_retention (Documents.remember_document received appended retained) next)
        else None
-      else Some next
     |_=>Some next end in
    current<-update;;
    edit<-LiveUpdate.edit_part snapshot old current key index;;

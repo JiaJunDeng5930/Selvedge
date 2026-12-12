@@ -1,5 +1,5 @@
 From Stdlib Require Import String List Bool NArith.
-From Stdlib Require FSets.FMapAVL Structures.OrdersEx Structures.OrdersAlt.
+From Stdlib Require FSets.FMapAVL MSets.MSetAVL Structures.OrdersEx Structures.OrdersAlt.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Foundation Require ChunkedSequence TextJson.
 From Selvedge.Foundation Require Comparison.
@@ -7,7 +7,8 @@ From Selvedge.Programming Require Import Arguments JsonSchema Schema.
 From Selvedge.Foundation Require Import Utf8.
 From Selvedge.ThirdParty.RecordUpdate Require Import RecordUpdate.
 From Selvedge.Kernel Require Import Numbers ContextTypes.
-From Selvedge.Kernel Require Guidance RealtimeContext.
+From Selvedge.Kernel Require Guidance ReadingIndex RealtimeContext.
+From Selvedge.Features Require Titles.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -324,19 +325,131 @@ Definition remember_speech_receipt (receipts : SpeechReceipts.t message) entry :
    | None => SpeechReceipts.add address entry receipts end
  | None => receipts end.
 
-Record history_observation := HistoryObservation {
- observed_speech_receipts : SpeechReceipts.t message;
- history_has_assistant_reply : bool;
- history_execution_failed : bool
+Definition request_text (entry : message) :=
+ match entry with
+ | UserMessage parts => let text := content_text parts in
+   if Utf8.nonblank text then Some text else None
+ | _ => None end.
+
+Definition spoken_title (entry : message) : option string :=
+ match entry with
+ | SpeechTranscript _ _ _ UserSpeaker _ text =>
+   let title := Titles.spoken_preview text in
+   if String.eqb title "" then None else Some title
+ | _ => None end.
+
+Definition remember_first_position {A B} (observe : A -> option B) entry (position : N) previous :=
+ match previous with
+ | Some _ => previous
+ | None => option_map (fun _ => position) (observe entry) end.
+
+Definition approval_disposition outcome :=
+ match string_field "decision" outcome with
+ | Some "deny" => Some ReadingIndex.ApprovalDenied
+ | Some "failed" => Some ReadingIndex.ApprovalFailed
+ | _ => None end.
+Definition reading_event entry :=
+ let open_output origin := match origin_assistant_phase origin with
+  | Some Commentary => ReadingIndex.Explain
+  | _ => ReadingIndex.Spoken None end in
+ let result (error : bool) := if error then ReadingIndex.Failed else ReadingIndex.Ordinary in
+ match entry with
+ | UserMessage _ | SpeechTranscript _ _ _ _ _ _ => ReadingIndex.Spoken None
+ | AssistantMessage origin _ => open_output origin
+ | ModelContext origin value => if provider_assistant_message value
+   then open_output origin else ReadingIndex.Hidden
+ | InstructionMessage source value => match source with
+   | "user" | "assistant" => ReadingIndex.Spoken None
+   | "model_context" => if provider_assistant_message value then ReadingIndex.Spoken None else ReadingIndex.Hidden
+   | _ => ReadingIndex.Hidden end
+ | MonitoredOutput source => ReadingIndex.Spoken (Some (referenced_task source))
+ | FunctionCall invocation => ReadingIndex.Invoke (call_id invocation)
+ | FunctionOutput id _ error => ReadingIndex.Result id ReadingIndex.ProviderResult (result error)
+ | FunctionProgress id _ _ _ => ReadingIndex.Result id ReadingIndex.Progress ReadingIndex.Ordinary
+ | OperationResult _ invocation _ error => ReadingIndex.Result (call_id invocation) ReadingIndex.PublishedResult (result error)
+ | ToolReceipt _ _ invocation _ error => ReadingIndex.Result (call_id invocation) ReadingIndex.ExecutionReceipt (result error)
+ | ForkReceipt _ invocation _ => ReadingIndex.Result (call_id invocation) ReadingIndex.ProviderResult ReadingIndex.Ordinary
+ | ApprovalReceipt _ _ invocation outcome => ReadingIndex.Approval (call_id invocation) (approval_disposition outcome)
+ | FailureMessage text => ReadingIndex.Support (match read_user_interruption text with
+   | Some _ => ReadingIndex.Interrupted | None => ReadingIndex.ExecutionFailed end)
+ | HookReceipt _ _ _ (HookDeny _ | HookFailure _)
+ | AfterReceipt _ _ _ (DenyResult _ | AfterFailure _) => ReadingIndex.Support ReadingIndex.Failed
+ | EnvironmentNotice text => if String.eqb text "" then ReadingIndex.Hidden else ReadingIndex.Support ReadingIndex.Ordinary
+ | InheritedCall _ _ _ _ | ContextReplacement _ => ReadingIndex.Support ReadingIndex.Ordinary
+ | _ => ReadingIndex.Hidden
+ end.
+
+Definition history_call_identity (item : message) : option string :=
+ match item with
+ | FunctionCall invocation | OperationResult _ invocation _ _
+ | HookReceipt _ invocation _ _ | ApprovalReceipt _ _ invocation _
+ | ToolReceipt _ _ invocation _ _ | ForkReceipt _ invocation _ => Some (call_id invocation)
+ | FunctionOutput identity _ _ | FunctionProgress identity _ _ _ | InheritedCall _ identity _ _ => Some identity
+ | _ => None end.
+Definition remember_longest_call_name (previous : nat * string) item :=
+ match history_call_identity item with
+ | Some name =>
+   let size := String.length name in
+   if Nat.leb (fst previous) size then (size,name) else previous
+ | None => previous end.
+
+(** A streaming part can finish outside the excerpt the reader has open.
+    Retain its identity only, including the producer of an inherited reply. *)
+Module OutputPart := OrdersEx.PairOrderedType OrdersEx.N_as_OT OrdersEx.N_as_OT.
+Module OutputAddress := OrdersEx.PairOrderedType OrdersEx.N_as_OT OutputPart.
+Module CommittedOutputs := MSetAVL.Make OutputAddress.
+Definition interactive_output_address item : option OutputAddress.t :=
+ match item with
+ | AssistantMessage origin _ | ModelContext origin _ =>
+   match origin_mode origin with
+   | InteractiveOutput => if message_has_assistant_reply item
+     then Some (origin_producer origin,(origin_operation origin,origin_part origin)) else None
+   | PlainOutput => None end
+ | _ => None end.
+Definition remember_output previous item :=
+ match interactive_output_address item with
+ | Some address => CommittedOutputs.add address previous
+ | None => previous end.
+
+Record history_facts := HistoryFacts {
+ facts_speech_receipts : SpeechReceipts.t message;
+ facts_assistant_reply : bool;
+ facts_execution_failed : bool;
+ facts_reading : ReadingIndex.reading;
+ facts_length : N;
+ facts_first_request : option N;
+ facts_first_spoken_title : option N;
+ facts_longest_call_name : nat * string;
+ facts_outputs : CommittedOutputs.t
 }.
-Definition empty_history_observation := HistoryObservation (SpeechReceipts.empty message) false false.
-Definition observe_history_entry previous entry :=
+Record history_observation := HistoryObservation {
+ current_history_facts : history_facts;
+ preceding_history_facts : history_facts
+}.
+Definition observed_speech_receipts observed := facts_speech_receipts (current_history_facts observed).
+Definition history_has_assistant_reply observed := facts_assistant_reply (current_history_facts observed).
+Definition history_execution_failed observed := facts_execution_failed (current_history_facts observed).
+Definition observed_reading observed := facts_reading (current_history_facts observed).
+Definition empty_history_facts := HistoryFacts (SpeechReceipts.empty message) false false ReadingIndex.empty
+ 0 None None (0%nat,"") CommittedOutputs.empty.
+Definition empty_history_observation := HistoryObservation empty_history_facts empty_history_facts.
+Definition observe_history_entry observed entry :=
+ let previous := current_history_facts observed in
  let failed := match entry with
  | FailureMessage message => match read_user_interruption message with Some _ => false | None => true end
  | UserMessage _ | AssistantMessage _ _ | ModelContext _ _ => false
- | _ => history_execution_failed previous end in
- HistoryObservation (remember_speech_receipt (observed_speech_receipts previous) entry)
-   (history_has_assistant_reply previous || message_has_assistant_reply entry) failed.
+ | _ => facts_execution_failed previous end in
+ let reading := facts_reading previous in
+ let position := facts_length previous in
+ let reading := match entry with
+ | SideConversationBirth owner _ start => ReadingIndex.start_side owner start (ReadingIndex.add position ReadingIndex.Hidden reading)
+ | _ => ReadingIndex.add position (reading_event entry) reading end in
+ HistoryObservation (HistoryFacts (remember_speech_receipt (facts_speech_receipts previous) entry)
+   (facts_assistant_reply previous || message_has_assistant_reply entry) failed reading (N.succ position)
+   (remember_first_position request_text entry position (facts_first_request previous))
+   (remember_first_position spoken_title entry position (facts_first_spoken_title previous))
+   (remember_longest_call_name (facts_longest_call_name previous) entry)
+   (remember_output (facts_outputs previous) entry)) previous.
 (* Keep the observation across appends to the immutable sequence. The
    chunked history remains the source for reads and recovery. *)
 Definition observe_messages := @reuse_transition (ChunkedSequence.t message) _
@@ -351,12 +464,15 @@ Definition messages_from_list entries := extend_messages entries ChunkedSequence
 Definition history_observation_at history :=
  snd (observe_messages history history (fun observed => (observed,(history,observed)))).
 
-Definition request_text (entry : message) :=
- match entry with
- | UserMessage parts => let text := content_text parts in
-   if Utf8.nonblank text then Some text else None
- | _ => None
- end.
+(* Native and manual forks put the receipt before the inherited final user
+   input. The preceding observation is already available at that cut. *)
+Definition insert_before_last_message receipt last history :=
+ let next := ChunkedSequence.append last (ChunkedSequence.replace_last receipt history) in
+ fst (observe_messages history next (fun before =>
+   let preceding := preceding_history_facts before in
+   let replaced := observe_history_entry (HistoryObservation preceding preceding) receipt in
+   let observed := observe_history_entry replaced last in
+   (observed,(next,observed)))).
 
 Inductive operation_state :=
 | Executing (ticket : N)
@@ -478,11 +594,25 @@ Definition task_history_after (start : nat) (value : task) :=
 Definition task_history_at (position : nat) (value : task) :=
  ChunkedSequence.item_at position (task_messages value).
 Definition task_history_observation (value : task) := history_observation_at (task_messages value).
+Definition task_committed_output owner part (value : task) :=
+ CommittedOutputs.mem (owner,part) (facts_outputs (current_history_facts (task_history_observation value))).
+Definition task_longest_call_name (value : task) :=
+ snd (facts_longest_call_name (current_history_facts (task_history_observation value))).
+Definition task_reading_index (value : task) := observed_reading (task_history_observation value).
+Definition history_side_start owner (value : task) :=
+ ReadingIndex.lookup owner (ReadingIndex.side_starts (task_reading_index value)).
 Definition task_speech_receipt address (value : task) :=
  SpeechReceipts.find address (observed_speech_receipts (task_history_observation value)).
+Definition first_history_text observe position (value : task) : option string :=
+ match position (current_history_facts (task_history_observation value)) with
+ | Some index => match task_history_at (N.to_nat index) value with
+   | Some entry => observe entry
+   | None => None end
+ | None => None end.
 Definition task_first_request (value : task) :=
- match ChunkedSequence.find_map request_text (task_messages value) with
+ match first_history_text request_text facts_first_request value with
  | Some text => text | None => "" end.
+Definition task_first_spoken_title := first_history_text spoken_title facts_first_spoken_title.
 Definition with_history (history : list message) (value : task) :=
  set task_messages (fun _ => messages_from_list history) value.
 Definition with_model_cursor (cursor : nat) (value : task) := set task_model_cursor (fun _ => cursor) value.

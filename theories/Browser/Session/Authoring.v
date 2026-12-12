@@ -14,6 +14,8 @@ From Selvedge.Programming Require Import Resource.
 From Selvedge.Browser.Session Require Import Services Speech ObjectActions.
 From Selvedge.Interaction Require Import SkillMention CommandAssessment.
 From Selvedge.Browser Require Import DocumentState AuditReading.
+From Selvedge.Browser Require Documents HistoryReader.
+From Selvedge.Interaction Require HistoryWindow.
 From Selvedge.Interaction.Submission Require Import Draft.
 From Selvedge.Browser.Session Require Import State.
 From Selvedge.Interaction.Submission Require DraftCodec.
@@ -312,13 +314,12 @@ Definition choose_skill snapshot owner path state:=
 Definition locate_history_message snapshot task index query state:=
  match DocumentState.find_task task snapshot with
    |None=>fail state "The history task is no longer available."
-   |Some value=>if Read.task_history_loaded task snapshot then
+   |Some value=>if HistoryReader.installed value index then
     let state:=Navigation.set_search_message None state in
-    match nth_error(Selvedge.Interaction.Codec.items "history" value)(N.to_nat index)with
+    match HistoryWindow.message value index with
     |None=>fail state "The history message is no longer available."
     |Some message=>let key:=AuditReading.history_target(DocumentState.retention_namespace(SS.document_retention state))task index message in
-      let state:=match AuditReading.commentary_process (N.to_nat index) (Selvedge.Interaction.Codec.items "history" value)
-        (Selvedge.Interaction.Codec.items "operations" value) with
+      let state:=match AuditReading.commentary_process_in value (N.to_nat index) with
        |Some enclosing=>Navigation.result_state (Navigation.disclose task enclosing 0%N true state)
        |None=>state end in
       changed state[emit "scroll_to_message"[("key",JString key);("markdown_key",JString(message_markdown_key key));
@@ -326,6 +327,53 @@ Definition locate_history_message snapshot task index query state:=
         ("reader_generation",number(SS.reader_generation(Navigation.reader_for state task)))]]end
     else keep(Navigation.set_search_message(Some(index,query))state)
  end.
+Definition reading_destination task state :=
+ match SS.location(SS.navigation_state state),
+   bind(SS.search_return(Navigation.search_state state))SS.search_origin_message with
+ |NavigationIdentity.Conversation selected,Some(index,_) =>
+    if N.eqb selected task then HistoryReader.Locate index else
+    if Navigation.return_latest state task then HistoryReader.Stay else HistoryReader.Latest
+ |_,_=>if Navigation.return_latest state task then HistoryReader.Stay else HistoryReader.Latest end.
+Definition pending_outputs snapshot state :=
+ if Services.connected (SS.service_state state)
+ then filter (Documents.awaiting_receipt snapshot) (DocumentState.retention_documents (SS.document_retention state))
+ else [].
+Definition output_keys task waiting :=
+ map Documents.output_key (firstn Streams.maximum_parts
+   (filter (fun stamp => N.eqb task (DocumentState.document_viewer stamp)) waiting)).
+Definition history_request row task state action outputs :=
+ HistoryReader.plan row (SS.reader_generation (Navigation.reader_for state task))
+   (reading_destination task state) action outputs.
+Definition reading_view snapshot state waiting (visible : bool) task :=
+ let selected := DocumentState.find_task task snapshot in
+ let outputs := output_keys task waiting in
+ let generation := SS.reader_generation (Navigation.reader_for state task) in
+ let request := bind selected (fun row => if visible then
+   history_request row task state HistoryReader.Synchronize outputs
+   else HistoryReader.resolve_outputs row generation outputs) in
+ JObject [("task_id",number task);
+  ("generation",number generation); ("visible",JBool visible);
+  ("has_later",JBool (value_or false (option_map HistoryReader.has_later selected)));
+  ("following",JBool (negb (Navigation.return_latest state task)));
+  ("bookmark",if Navigation.return_latest state task then
+    value_or JNull (option_map HistoryReader.bookmark selected) else JNull);
+  ("request",value_or JNull request)].
+Definition reading_views snapshot state :=
+ let waiting := pending_outputs snapshot state in
+ let visible := map NavigationIdentity.task_view_task (Navigation.visible_task_views state) in
+ let hidden := filter (fun task => negb (existsb (N.eqb task) visible))
+   (nodup N.eq_dec (map DocumentState.document_viewer waiting)) in
+ map (reading_view snapshot state waiting true) visible ++
+ map (reading_view snapshot state waiting false) hidden.
+Definition read_page snapshot state task generation action :=
+ if Navigation.task_visible state task &&
+    N.eqb generation (SS.reader_generation (Navigation.reader_for state task)) then
+   match bind (DocumentState.find_task task snapshot) (fun row =>
+     history_request row task state action (output_keys task (pending_outputs snapshot state))) with
+   |Some page=>changed state [emit "read_history" [("task_id",number task);("request",page)]]
+   |None=>keep state end
+ else keep state.
+
 Definition resume_history_location snapshot state:=
  match SS.location(SS.navigation_state state),
   bind(SS.search_return(Navigation.search_state state))SS.search_origin_message with
@@ -347,7 +395,19 @@ Definition adopt_navigation snapshot decision:=
    [("origin",NavigationCodec.encode_collection_return origin);("task_id",number task)]]
  |Navigation.LeaveCollectionConversation=>changed state[emit "leave_collection_conversation"[]]
  |Navigation.FollowTaskLatest task=>match find(fun view=>N.eqb task(NavigationIdentity.task_view_task view))(Navigation.visible_task_views state)with
-   |Some view=>changed state[emit "follow_latest"[("key",JString(NavigationIdentity.task_view_key view "timeline"))]]|None=>keep state end
+   |Some view=>
+     let follow:=emit "follow_latest"[("key",JString(NavigationIdentity.task_view_key view "timeline"))] in
+     let recover:=match DocumentState.find_task task snapshot with
+     |Some row=>if HistoryReader.has_failure row (SS.reader_generation (Navigation.reader_for state task)) then
+        let known:=HistoryWindow.known row in
+        let request:=HistoryReader.encode_request HistoryReader.Synchronize known
+          (HistoryReader.current row known HistoryReader.Latest) row
+          (output_keys task (pending_outputs snapshot state)) in
+        [emit "read_history" [("task_id",number task);("request",request)]]
+       else []
+     |None=>[] end in
+     changed state (follow::recover)
+   |None=>keep state end
  |Navigation.LocateHistoryMessage task index query=>locate_history_message snapshot task index query state end))
  (Navigation.result_effects decision)(Result(Navigation.result_state decision)[](Navigation.result_error decision)false).
 Definition draft_current snapshot state:=match Draft.find_draft(Draft.owner snapshot)(SS.drafts(SS.authoring_state state))with

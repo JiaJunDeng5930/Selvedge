@@ -115,6 +115,20 @@ Export SurfaceProofs(unavailable_control_cannot_press,
     control from submission. An adjustable range displays its current value
     with the track so the reader can connect their change to its result. *)
 
+(** A conversation may outlive many browser sessions. A visit opens at the
+    latest reply or at the original position chosen in search. Scrolling in
+    either direction keeps the visible passage in place. Its cost is bounded
+    by the new page and the retained excerpt, independently of the age of the
+    conversation. A failed read leaves the passage, draft, and other readers
+    usable. Retry belongs to the visit that asked for the missing records. *)
+From Selvedge.Interaction Require HistoryWindowProofs.
+From Selvedge.Browser Require HistoryReaderProof.
+Export HistoryWindowProofs(read_plan_preserves_passage, lookup_uses_committed_position,
+  read_plan_bounds).
+Export HistoryReaderProof(latest_ends_at_commit, search_opens_at_original_position,
+  reader_bounds_resident_span, scrolling_reads_at_most_one_page, failed_read_waits_for_retry,
+  receipt_identifies_both_ranges).
+
 From Selvedge.Browser Require ApplicationProof.
 From Selvedge.Browser Require IncrementalSceneProof.
 Export IncrementalSceneProof(retained_live_preview_has_no_action).
@@ -177,6 +191,8 @@ From Selvedge.Browser Require DocumentsProof.
 From Selvedge.Interaction.Interactive Require Guarantees SemanticsGuarantees PlotProof.
 From Selvedge.Browser.Interactive Require RenderProof.
 Export DocumentsProof(inherited_document_has_no_external_capability,
+  committed_part_leaves_the_open_previews,
+  a_partial_page_cannot_interrupt_a_preview,
   accepted_observation_uses_registered_visible_document,
   accepted_parser_prefix_never_regresses,
   continuous_document_preserves_epoch_and_observation,
@@ -211,6 +227,10 @@ Export PlotProof(chart_axis_covers_values, chart_axis_coordinates_reach_both_plo
     produced it. Filling the composer preserves existing text and attachments
     and explains when they prevented the fill.
 
+    A preview can finish outside the reader's current passage. A partial
+    passage cannot establish interruption. The producer's committed history
+    resolves the operation and part, even when the reader has switched Tasks.
+    Streams that the reader never opened do not create document lifetimes.
     Interrupted text is retained within shared bounds and eventually becomes a
     literal archive instead of a remounted interactive source. Preview and
     interrupted documents cannot perform authored external actions. Snapshot
@@ -553,11 +573,24 @@ Export PublicationProof(a_prepared_document_has_no_prefix_authority,
 
     Search is a read operation. After a valid query it can start without a
     separate permission preview. While the request is pending, the search
-    form shows progress and ignores repeat submission. A lost search reply
-    leaves the query available for retry and makes no claim about its results.
+    form shows progress and ignores repeat submission. A lost first-page reply
+    leaves the query available for retry. When a page is already visible, a
+    paging failure leaves that page and its controls in place. The retry action
+    requests the same page using its original cursor. The visible page and its
+    cursor change together when an accepted result arrives. An expanded query
+    stays open until its results arrive so a narrow screen moves focus only
+    to results that are ready to open. Keep feedback beside the query or
+    paging controls that started the request. Returning to the first page
+    from the pager uses the same cursor as submitting a query but the reader
+    is at the opposite end of the list. When a focused control disappears,
+    keep keyboard navigation with the current search unless the user has
+    already moved elsewhere.
 
     Chromium layout, font shaping, native modality, focus, storage, selection
     coordinates, media devices and parser observations remain physical boundaries.
     Rendered-interface checks establish geometry, focus and readability under
     the observed browser and font conditions. *)
-Export NavigationProof(a_pending_history_search_does_not_submit_twice).
+Export NavigationProof(submitted_history_search_uses_shared_bounded_query,
+  a_pending_history_search_does_not_submit_twice,
+  a_lost_search_reply_retains_the_visible_page_and_retry_target,
+  an_accepted_search_page_installs_its_results_and_cursor).

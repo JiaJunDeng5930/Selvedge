@@ -48,4 +48,23 @@ Export AuthoringProof(a_draft_cannot_submit_while_its_dictation_is_unsettled).
 From Selvedge.Interaction Require TaskHistoryProofs.
 Export TaskHistoryProofs(grouping_preserves_visible_history_positions,
   the_source_discussion_boundary_preserves_visible_history_positions,
-  an_execution_receipt_is_disclosed_only_if_distinct_from_the_result).
+  progress_is_not_a_settled_result,
+  approval_survives_window_publication,
+  an_execution_receipt_is_disclosed_only_if_distinct_from_the_result,
+  the_reading_window_observes_the_selected_positions,
+  reading_evidence_preserves_its_original_message).
+
+(** A reader opens a bounded range of the committed conversation. Tool
+    evidence is correlated before that range is selected. Late results keep
+    updating the original invocation without adding another activity at their
+    arrival position. Permission decisions update that same invocation while
+    the approval record keeps its own audit position. Tool and process anchors
+    are the original history occurrences even when a window starts within
+    their groups. Completion of a streamed reply is observed by producer,
+    operation and part across the entire committed sequence. *)
+From Selvedge.Kernel Require DomainHistoryProofs ReadingIndexProofs.
+Export DomainHistoryProofs(append_observes_only_new_history_from_the_previous_observation,
+  task_committed_output_exact).
+Export ReadingIndexProofs(a_late_result_is_observed_only_at_its_invocation,
+  an_approval_records_its_disposition_at_the_invocation,
+  a_tool_keeps_its_position_when_later_work_is_grouped).

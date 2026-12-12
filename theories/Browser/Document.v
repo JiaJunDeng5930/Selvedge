@@ -173,16 +173,19 @@ Definition task_history_element {A} key generation attrs (card:S.task_history_ca
    (agent_attribution key Roles.AssistantMessage++
    [DOM.Element (key++"/process")%string "section" (("data-task-process","")::("data-task-process-running",flag running)::state) [] [] empty
      [button "data-task-process-toggle" labels [face];details children]])
- |S.TaskToolGroupCard face=>
+ |S.TaskToolGroupCard face count=>
   let heading:=if expanded then
     DOM.Element (key++"/heading")%string "span" [("data-task-history-face","")] [] [] empty
       [task_history_icon key "task-tool" None;
        DOM.Element "" "span" [("data-task-history-title","")] [] [] empty
-        [DOM.Text (text_number (N.of_nat (List.length children))++" 次工具调用")%string];
+        [DOM.Text (text_number count++" 次工具调用")%string];
        task_history_chevron expanded]
     else task_history_face key face false in
+  let remaining:=if expanded && N.ltb (N.of_nat (List.length children)) count then
+     [DOM.Element (key++"/continuation")%string "p" [] [] [] empty
+       [DOM.Text "此组还有未加载的调用。可在对话中查看更早或更晚的记录。"]] else [] in
   DOM.Element key "section" (attrs++(("data-tool-group","")::state)) [] [] empty
-   [button "data-tool-group-toggle" [] [heading];details children]
+   [button "data-tool-group-toggle" [] [heading];details (children++remaining)]
  |S.TaskToolCallCard face output=>
   DOM.Element key "section" (attrs++(("data-tool-call","")::state)) [] [] empty
    [button "data-tool-call-toggle" [] (task_tool_header key face);

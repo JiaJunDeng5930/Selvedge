@@ -297,12 +297,28 @@ export async function build(options = {}) {
     await settleIndependent([...requestedChecks, ...pending.values()], 'Rocq checking failed');
 
     if (selected.length || roots.some(filename => filename.startsWith('requirements/'))) {
-      await auditAssumptions({ sources: [...graph.keys()], entries: [
+      const sources = [...graph.keys()];
+      const entries = [
         ...(allModules ? Object.values(targets) : selected.map(name => targets[name]))
           .flatMap(target => target.entry.map(entry => `${target.module}.${entry}`)),
         ...(selected.length ? Object.values(jsonEntries) : []),
         ...(selected.includes('kernel') ? persistenceEntries : [])
-      ] });
+      ];
+      // An update can select the production subset of a checked build. Each
+      // module key covers its source, compiler flags and imported objects.
+      // Include its own checked object too, as a direct compilation can replace it.
+      const audit = digest(JSON.stringify([identity, buildScript, sourceLayout, assumptionAudit, entries]));
+      const modules = Object.fromEntries(sources.map(file => [file, digest(JSON.stringify([
+        next[file], next[`artifact:${file.slice(0, -1)}vo`],
+      ]))]));
+      const previous = state.assumptions;
+      if (!check && selected.length && previous?.audit === audit &&
+          sources.every(file => previous.modules[file] === modules[file])) {
+        console.log(`Assumptions: reused checked closure for ${sources.length} modules and ${entries.length} production entries`);
+      } else {
+        await auditAssumptions({ sources, entries });
+        next.assumptions = { audit, modules };
+      }
     }
     await assertInputsUnchanged();
     await persistState();
@@ -319,8 +335,9 @@ export async function build(options = {}) {
         : name === 'interaction' ? 'runtime/prepared_interaction.ml.in'
         : name === 'browser' ? 'runtime/browser_native.ml.in' : null;
       const nativeWrapper = nativeEntry ? (await readInput(nativeEntry)).toString('utf8') : '';
-      const preparedExtraction = name === 'interaction'
-        ? (await readInput('runtime/InteractionExtraction.v')).toString('utf8') : '';
+      const targetExtractionFile = name === 'kernel' ? 'runtime/KernelExtraction.v'
+        : name === 'interaction' ? 'runtime/InteractionExtraction.v' : null;
+      const targetExtraction = targetExtractionFile ? (await readInput(targetExtractionFile)).toString('utf8') : '';
       const runtime = (runtimeSource + nativeRuntime + nativeWrapper)
         .replaceAll('@MODEL@', target.model).replaceAll('@GLOBAL@', target.global)
         .replaceAll('@ENTRY@', `selvedge_${name}_call`).replaceAll('@MATERIALIZE@', `selvedge_${name}_materialize_native_roots`);
@@ -331,7 +348,7 @@ export async function build(options = {}) {
         generator: digest(await readInput(persistenceGenerator)),
         domain: next[persistenceModule],
       } : null;
-      const key = digest(JSON.stringify([extractionIdentity, next[filename], next['theories/Foundation/TextJson.v'], runtime, jsonIo, preparedExtraction, persistence]));
+      const key = digest(JSON.stringify([extractionIdentity, next[filename], next['theories/Foundation/TextJson.v'], runtime, jsonIo, targetExtraction, persistence]));
       const output = `.build/${name}-model.mjs`;
       const conversionOutput = '.build/state-conversion.mjs';
       const actual = await Promise.all((persistence ? [output, conversionOutput] : [output]).map(fingerprint));
@@ -356,7 +373,7 @@ export async function build(options = {}) {
       // Each target owns its OCaml units; ocamldep supplies their compilation order.
       const persistenceImport = persistence ? 'From Selvedge.Kernel Require Import Persistence.' : '';
       const persistences = persistence ? persistenceEntries.map(entry => `Selvedge.${entry}`).join(' ') : '';
-      const extraction = `From Selvedge.${target.module.split('.')[0]} Require Import ${target.module.split('.')[1]}.\nFrom Selvedge.Foundation Require Import TextJson.\n${persistenceImport}\nLoad "runtime/Extraction.v".\n${preparedExtraction}\n${aliases}\n${jsonAliases}\nSet Extraction Output Directory "${directory}".\nSeparate Extraction ${target.entry.map(entry => `selvedge_${name}_${entry}`).join(' ')} ${Object.keys(jsonEntries).join(' ')} ${persistences}.\n`;
+      const extraction = `From Selvedge.${target.module.split('.')[0]} Require Import ${target.module.split('.')[1]}.\nFrom Selvedge.Foundation Require Import TextJson.\n${persistenceImport}\nLoad "runtime/Extraction.v".\n${aliases}\n${targetExtraction}\n${jsonAliases}\nSet Extraction Output Directory "${directory}".\nSeparate Extraction ${target.entry.map(entry => `selvedge_${name}_${entry}`).join(' ')} ${Object.keys(jsonEntries).join(' ')} ${persistences}.\n`;
       const extractionFile = path.relative(root, path.join(publicationDirectory, `Extract${target.model}.v`));
       await writeChanged(extractionFile, extraction);
       await run('rocq', ['c', ...flags, extractionFile]);
@@ -397,7 +414,7 @@ export async function build(options = {}) {
         : name === 'browser' ? 'export const publishBrowserDocument = runtime.publishNativeDocument;\n'
         : name === 'interaction' ? 'export const prepareInteraction = runtime.prepare;\nexport const rebaseInteraction = runtime.rebase;\nexport const preparedInteractionCall = runtime.preparedCall;\nexport const publishNativeDocument = runtime.publishNativeDocument;\nexport const publishNativeRegion = runtime.publishNativeRegion;\nexport const publishNativeStream = runtime.publishNativeStream;\n' : '';
       const exports = name === 'kernel'
-        ? 'export const initial = runtime.initial;\nexport const decodeInput = runtime.decodeInput;\nexport const packet = runtime.packet;\nexport const initialShared = runtime.initialShared;\nexport const restoreState = runtime.restoreState;\nexport const observe = runtime.observe;\nexport const assess = runtime.assess;\n'
+        ? 'export const initial = runtime.initial;\nexport const decodeInput = runtime.decodeInput;\nexport const packet = runtime.packet;\nexport const initialShared = runtime.initialShared;\nexport const restoreState = runtime.restoreState;\nexport const observe = runtime.observe;\nexport const observeOutline = runtime.observeOutline;\nexport const observeHistory = runtime.observeHistory;\nexport const observePreviewMessages = runtime.observePreviewMessages;\nexport const assess = runtime.assess;\n'
         : `export const ${target.exported} = runtime.call;\nexport const callStructured = runtime.callStructured;\n${extraExports}`;
       // Keep each runtime and its exports in one atomically replaceable module.
       const runtimeBundle = `${await readFile(stagedRuntime, 'utf8')}\nconst runtime = globalThis.${target.global};\ndelete globalThis.${target.global};\n${exports}`;

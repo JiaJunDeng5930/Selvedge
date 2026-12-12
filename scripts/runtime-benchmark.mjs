@@ -72,6 +72,7 @@ export async function collectBenchmarkProvenance() {
     benchmark_code: {
       driver: await artifactFingerprint('scripts/benchmark.mjs'),
       runtime: await artifactFingerprint('scripts/runtime-benchmark.mjs'),
+      reading: await artifactFingerprint('scripts/reading-benchmark.mjs'),
       build: await artifactFingerprint('scripts/build.mjs'),
     },
     toolchain: {

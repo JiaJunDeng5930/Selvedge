@@ -97,8 +97,21 @@ Definition unknown_outcome requested reason current :=
  else current.
 Record search_page := SearchPage {
   search_page_ticket : N;
-  search_reply : json
+  search_reply : json;
+  (* The current page's input cursor comes first, followed by earlier pages.
+     The first page has no cursor. *)
+  search_page_path : list string
 }.
+(** Submitting the query and paging back to the first page both have an
+    empty cursor path. Feedback belongs beside the control the reader used. *)
+Inductive search_target :=
+| SearchFromQuery
+| SearchFromPager (path : list string).
+Definition target_cursors target := match target with
+ | SearchFromQuery => [] | SearchFromPager path => path end.
+Inductive search_attempt :=
+| SearchPending (ticket : N) (target : search_target)
+| SearchFailed (target : search_target).
 Record search_origin := SearchOrigin {
   search_origin_work : option N;
   search_origin_hit : string;
@@ -109,10 +122,12 @@ Record search := Search {
   project_filter : option N;
   work_filter : option N;
   search_result : option search_page;
-  search_latest : option N;
+  search_request : option search_attempt;
   search_return : option search_origin;
   search_editing : bool
 }.
+Definition search_cursors value := match search_result value with
+ | Some page => search_page_path page | None => [] end.
 Record skill_request := SkillRequest { skill_editor : editor; skill_workspace : Selvedge.Kernel.Domain.workspace }.
 Record approval_receipt := ApprovalReceipt { approval_task:N; approval_visit:N; approval_allowed:bool }.
 Record board_save_receipt := BoardSaveReceipt {

@@ -3,9 +3,10 @@ From Selvedge.Foundation Require Import Json Numbers.
 From Selvedge.Foundation Require TextJson.
 From Selvedge.Foundation Require Utf8.
 From Selvedge.Kernel Require Import Conversation Streams.
+From Selvedge.Kernel Require ReadingIndex.
 From Selvedge.Browser Require Import NavigationIdentity.
 From Selvedge.Interaction Require Import Codec Identity Origin CodeSource Audit.
-From Selvedge.Interaction Require TaskHistory.
+From Selvedge.Interaction Require HistoryWindow TaskHistory.
 From Selvedge.Interaction.Experience Require Read.
 From Selvedge.Browser Require Import DocumentPublication DocumentState Documents ToolAppearance.
 From Selvedge.Programming Require Import Graphics.
@@ -64,11 +65,12 @@ Definition attachments {A} (on_interactive:Types.input->A) context retained inte
 Definition reading {A} source value retained : S.meaning A :=
  match source with
  |CodeSource.Generated namespace viewer origin closed=>
+   if Origin.interactive_origin origin then
    match Documents.document_stamp namespace (Documents.Document viewer origin value closed) retained with
    |Some stamp=>S.PublishedText (DocumentPublication.PublishedDocument
       (document_namespace stamp) (document_viewer stamp) (document_origin stamp)
       (document_epoch stamp) (document_source stamp) (document_ending stamp))
-   |None=>S.RichText source value end
+   |None=>S.RichText source value end else S.RichText source value
  |_=>S.RichText source value end.
 Definition returned_side_text world task message : option string :=
  match string_field "role" message, array_field "content" message with
@@ -116,15 +118,18 @@ Definition speech {A} action context retained interactive task occurrence messag
   (reading source (value_or (value_or "" (Conversation.json_message_text message))
     returned) retained)
   (attachments action context retained interactive source).
-Definition group {A} (action:actions A) context retained interactive task disclosures history (entry:Audit.group) : S.node A :=
+Definition group_with_reading {A} (action:actions A) context retained interactive task disclosures history observed (entry:Audit.group) : S.node A :=
  match entry with
  |Audit.Spoken (occurrence,message)=>speech action.(reading_interactive) context retained interactive task (N.of_nat occurrence) message
  |Audit.Activity first rest=>let entries:=first::rest in
-   let identity:=N.of_nat (fst first) in let attention:=Audit.attention entries in
+   let identity:=value_or (N.of_nat (fst first)) (natural_field "group" observed) in
+   let attention:=value_or (Audit.attention entries) (natural_field "attention" observed) in
    let disclosure:=(4 * identity + 3)%N in
    let expanded:=Audit.disclosed disclosure disclosures attention in
    let key:="task/"++show_natural task++"/activity/"++show_natural identity in
-   let summary:=Audit.summary history entries in
+   let summary:=match string_field "group_summary" observed with
+    |Some summary=>summary
+    |None=>Audit.summary history entries end in
    S.Node key ("activity/"++show_natural identity) summary R.Activity
     (S.ActivityContent expanded (Audit.faces history entries))
     [S.Node (key++"/disclosure") "activity-disclosure" summary R.Button
@@ -176,12 +181,9 @@ Definition tool_definition context task (name:string) :=
  |Some tool=>Some tool
  |None=>bind (DocumentState.find_task task (context_world context))
     (fun task_record=>find named (items "tools" task_record)) end.
-Definition invocation_face context task (invocation:TaskHistory.invocation) :=
- let source:=snd (TaskHistory.invocation_entry invocation) in
- let name:=Audit.call_name source in
+Definition call_face context task name command id status :=
  let '(label,argument,symbol,icon):=
    if String.eqb name "bash" then
-     let command:=text "command" (value_or JNull (field "arguments" (value_or JNull (field "content" source)))) in
      (name,command,ToolAppearance.shell_symbol command,None)
    else match ToolAppearance.native_symbol name with
    |Some symbol=>(if String.eqb name "fork_task" then "创建对话分支" else name,"",symbol,None)
@@ -191,14 +193,29 @@ Definition invocation_face context task (invocation:TaskHistory.invocation) :=
        |Some remote,Some _=>(remote,"","plug",string_field "icon" tool)
        |_,_=>(name,"","task-tool",None) end
      |None=>(name,"","task-tool",None) end end in
- let status:=match TaskHistory.invocation_approval invocation with
- |Some TaskHistory.ApprovalDenied=>S.ToolApprovalDenied
- |Some TaskHistory.ApprovalFailed=>S.ToolApprovalFailed
- |None=>if TaskHistory.invocation_running invocation then S.ToolRunning else
-   match TaskHistory.invocation_result invocation with
-   |Some result=>if Audit.failed(snd result) then S.ToolFailed else S.ToolQuiet
-   |None=>S.ToolQuiet end end in
- S.TaskToolFace task (TaskHistory.invocation_id invocation) label argument symbol icon status.
+ S.TaskToolFace task id label argument symbol icon status.
+Definition call_status approval (running failed : bool) :=
+ match approval with
+ |Some ReadingIndex.ApprovalDenied=>S.ToolApprovalDenied
+ |Some ReadingIndex.ApprovalFailed=>S.ToolApprovalFailed
+ |None=>if running then S.ToolRunning else if failed then S.ToolFailed else S.ToolQuiet
+ end.
+Definition invocation_face context task (invocation:TaskHistory.invocation) :=
+ let failed:=value_or false (option_map (fun result=>Audit.failed(snd result)) (TaskHistory.invocation_result invocation)) in
+ let source:=snd (TaskHistory.invocation_entry invocation) in
+ let command:=text "command" (value_or JNull (field "arguments" (value_or JNull (field "content" source)))) in
+ call_face context task (Audit.call_name source) command (TaskHistory.invocation_id invocation)
+   (call_status (TaskHistory.invocation_approval invocation) (TaskHistory.invocation_running invocation) failed).
+Definition observed_call_face context task raw :=
+ name<-string_field "name" raw;;
+ id<-string_field "id" raw;;
+ let operation:=if flag "latest" raw then
+   task_record<-DocumentState.find_task task (context_world context);;
+   find (fun operation=>String.eqb id (text "call_id" operation)) (items "operations" task_record)
+   else None in
+ Some (call_face context task name (text "command" raw) id
+   (call_status (Selvedge.Kernel.Domain.approval_disposition raw)
+     (TaskHistory.operation_running operation) (flag "failed" raw))).
 
 Definition result_text (entry:TaskHistory.entry) :=
  let source:=snd entry in
@@ -229,26 +246,38 @@ Definition tool_card {A} (action:actions A) context task disclosures invocation 
 
 Definition latest_tool (calls:list TaskHistory.invocation) := hd_error (rev calls).
 
-Definition process_step {A} (action:actions A) context retained interactive task disclosures history step : S.node A :=
+Definition reading_at index (facts:ReadingIndex.Positions.t json) :=
+ value_or JNull (ReadingIndex.lookup (N.of_nat index) facts).
+Definition step_entry step :=
+ match step with
+ |TaskHistory.Commentary entry|TaskHistory.Supporting entry _=>entry
+ |TaskHistory.Tools first _=>TaskHistory.invocation_entry first end.
+Definition process_step {A} (action:actions A) context retained interactive task disclosures history facts step : S.node A :=
+ let observed:=reading_at (fst (step_entry step)) facts in
  match step with
  |TaskHistory.Commentary entry=>
    let spoken:=speech action.(reading_interactive) context retained interactive task (N.of_nat(fst entry)) (snd entry) in
    S.Node (S.node_key spoken) "task-commentary" (S.node_label spoken) (S.node_role spoken)
      (S.node_meaning spoken) (S.node_children spoken)
- |TaskHistory.Tools first []=>tool_card action context task disclosures first
- |TaskHistory.Tools first (next::rest)=>
-   let calls:=first::next::rest in
-   let index:=fst(TaskHistory.invocation_entry first) in
-   let key:="tool-group/"++show_nat index in
-   let face:=invocation_face context task (value_or first (latest_tool calls)) in
-   let label:=S.task_tool_label face in
-   let '(expanded,toggle):=history_card_control action task key label index 1%N false disclosures in
-   S.Node key "tool-group" label R.Content (S.TaskHistoryCard (S.TaskToolGroupCard face) expanded toggle)
-    (map (tool_card action context task disclosures) calls)
- |TaskHistory.Supporting first rest=>group action context retained interactive task disclosures history (Audit.Activity first rest)
+ |TaskHistory.Tools first rest=>
+   let loaded:=N.of_nat (S (List.length rest)) in
+   let count:=N.max loaded (value_or loaded (natural_field "tool_count" observed)) in
+   if N.ltb 1 count then
+     let calls:=first::rest in
+     let index:=value_or (fst (TaskHistory.invocation_entry first))
+       (option_map N.to_nat (natural_field "group" observed)) in
+     let key:="tool-group/"++show_nat index in
+     let face:=match bind (field "group_head" observed) (observed_call_face context task) with
+     |Some face=>face
+     |None=>invocation_face context task (value_or first (latest_tool calls)) end in
+     let label:=S.task_tool_label face in
+     let '(expanded,toggle):=history_card_control action task key label index 1%N false disclosures in
+     S.Node key "tool-group" label R.Content (S.TaskHistoryCard (S.TaskToolGroupCard face count) expanded toggle)
+       (map (tool_card action context task disclosures) calls)
+   else tool_card action context task disclosures first
+ |TaskHistory.Supporting first rest=>
+   group_with_reading action context retained interactive task disclosures history observed (Audit.Activity first rest)
  end.
-Definition step_invocations step :=
- match step with TaskHistory.Tools first rest=>first::rest | _=>[] end.
 Definition steps_outside_approval context steps :=
  flat_map (fun step=>match step with
  |TaskHistory.Tools first rest=>
@@ -262,8 +291,6 @@ Definition steps_outside_approval context steps :=
 Definition waiting_for_input task world :=
  value_or false (option_map (fun task => String.eqb (text "phase" task) "waiting_for_input")
    (DocumentState.find_task task world)).
-Definition section_sender entry :=
- match entry with TaskHistory.Speech (_,message) => monitored_source message | _ => None end.
 Definition monitored_node {A} context task occurrence message id previous next : S.node A :=
  let title := bind (DocumentState.find_task id (context_world context)) (string_field "title") in
  let author := value_or ("会话 #" ++ show_natural id) title in
@@ -273,16 +300,16 @@ Definition monitored_node {A} context task occurrence message id previous next :
  S.Node (CodeSource.source_key source) ("message/" ++ show_natural occurrence) author R.MonitoredMessage
    (S.MonitoredText source (N.modulo id 5) author avatar
      (value_or "" (Conversation.json_message_text message)) (joins previous) (joins next)) [].
-Definition task_history_node {A} (action:actions A) context retained interactive task disclosures history inherited previous next entry : S.node A :=
+Definition task_history_node {A} (action:actions A) context retained interactive task disclosures history facts inherited entry : S.node A :=
  match entry with
  |TaskHistory.Speech (index,message)=>match monitored_source message with
-   |Some id=>monitored_node context task (N.of_nat index) message id previous next
+   |Some id=>let observed:=reading_at index facts in
+     monitored_node context task (N.of_nat index) message id
+      (natural_field "previous_sender" observed) (natural_field "next_sender" observed)
    |None=>speech action.(reading_interactive) context retained interactive task (N.of_nat index) message end
  |TaskHistory.Process index steps ended=>
    let visible:=steps_outside_approval context steps in
-   let supported:=fun observe=>existsb (fun step=>match step with
-    |TaskHistory.Supporting first rest=>existsb (fun item=>observe (snd item)) (first::rest)
-    | _=>false end) steps in
+   let observed:=match steps with []=>JNull|step::_=>reading_at (fst (step_entry step)) facts end in
    let ongoing:=negb (ended || inherited) in
    let paused:=ongoing && value_or false (option_map
      (fun task=>String.eqb (Read.task_status task) "frozen")
@@ -292,64 +319,48 @@ Definition task_history_node {A} (action:actions A) context retained interactive
      (option_map (flag "working") (DocumentState.find_task task (context_world context))) in
    let title:=if inherited && negb ended then "来源对话的处理记录" else
      if paused then "处理已暂停" else if waiting then "等待输入" else if running then "处理中…"
-     else if supported Audit.interrupted then "处理已停止"
-     else if supported Audit.execution_error then "处理失败" else "处理完成" in
+     else if flag "interrupted" observed then "处理已停止"
+     else if flag "failed" observed then "处理失败" else "处理完成" in
    let key:="task-process/"++show_nat index in
    let '(expanded,toggle):=history_card_control action task key title index 0%N ongoing disclosures in
-   let latest:=if running then option_map (invocation_face context task) (latest_tool (flat_map step_invocations visible)) else None in
+   let latest:=if running then bind (field "process_head" observed) (observed_call_face context task) else None in
    match steps,visible with
    |_::_,[]=>S.Node key "approval-history-gap" "" R.Decorative S.Region []
    |_,_=>S.Node key key title R.Activity (S.TaskHistoryCard (S.TaskProcessCard running latest) expanded toggle)
-    (map (process_step action context retained interactive task disclosures history) visible)
+    (map (process_step action context retained interactive task disclosures history facts) visible)
    end
  end.
-Definition task_operations context task :=
- value_or [] (option_map (items "operations") (DocumentState.find_task task (context_world context))).
-Fixpoint present_history_acc {A} (render : option N -> option N -> TaskHistory.section -> S.node A)
- previous sections reversed :=
- match sections with
- | [] => List.rev_append reversed []
- | entry :: rest =>
-   let next := bind (hd_error rest) section_sender in
-   present_history_acc render (section_sender entry) rest (render previous next entry :: reversed)
- end.
-Definition present_history {A} (render : option N -> option N -> TaskHistory.section -> S.node A)
- previous sections := present_history_acc render previous sections [].
 Definition history {A} (action:actions A) context retained interactive view disclosures : list (S.node A) :=
  let task:=NavigationIdentity.task_view_task view in
- let messages:=task_messages context task in
- let operations:=task_operations context task in
- let render inherited:=present_history (fun previous next entry=>in_view view
-   (task_history_node action context retained interactive task disclosures messages inherited previous next entry)) None in
- let birth:=match view with
- |NavigationIdentity.PrimaryTask _=>None
- |NavigationIdentity.SideTask _=>
-   bind (find (fun message=>String.eqb (text "role" message) "task_context" &&
-     String.eqb (text "type" message) "side_conversation" &&
-     value_or false (option_map (N.eqb task) (natural_field "owner_task" message))) messages)
-     (natural_field "start")
- end in
- match birth with
- |None=>render false (TaskHistory.project messages operations)
- |Some offset=>
-   let '(context,discussion):=TaskHistory.project_split (N.to_nat offset) messages operations in
+ let record:=value_or JNull (DocumentState.find_task task (context_world context)) in
+ match field "history_evidence" record with
+ |None=>[]
+ |Some evidence=>
+   let messages:=items "history" record in
+   let operations:=items "operations" record in
+   let side:=match view with NavigationIdentity.PrimaryTask _=>false|NavigationIdentity.SideTask _=>true end in
+   let '(source,discussion):=TaskHistory.project_window (N.to_nat (HistoryWindow.start record)) messages operations evidence side in
+   let render inherited projected:=map (fun entry=>in_view view
+     (task_history_node action context retained interactive task disclosures messages
+       (TaskHistory.window_occurrences projected) inherited entry)) (TaskHistory.window_sections projected) in
    let discussion:=render false discussion in
-   match render true context with
+   match render true source with
    |[]=>discussion
-   |source=>
-     S.Node (NavigationIdentity.task_view_key view "side-context") "side-context" "展开来源对话"
-       R.Section S.ContentDisclosure source ::
-     discussion
+   |source=>S.Node (NavigationIdentity.task_view_key view "side-context") "side-context" "展开来源对话"
+       R.Section S.ContentDisclosure source :: discussion
    end
  end.
 
-Definition commentary_process index history operations :=
- bind (find (fun section=>match section with
-  |TaskHistory.Process _ steps _=>existsb (fun step=>match step with
-    |TaskHistory.Commentary entry=>Nat.eqb index(fst entry) |_=>false end) steps
-  |_=>false end) (TaskHistory.project history operations))
-  (fun section=>match section with
-   |TaskHistory.Process occurrence _ _=>Some (history_card_address occurrence 0%N) |_=>None end).
+Definition commentary_process_in record (index : nat) :=
+ match field "history_evidence" record with
+ |Some evidence=>
+   row<-HistoryWindow.lookup (HistoryWindow.start record) (N.of_nat index) (items "rows" evidence);;
+   let row:=TaskHistory.window_row false row in
+   if String.eqb (text "kind" row) "commentary" then
+     option_map (fun process=>(4 * process)%N) (natural_field "process" row)
+   else None
+ |None=>None
+ end.
 
 Inductive reply :=
  | AwaitingReply
@@ -369,12 +380,17 @@ Definition reply_nodes {A} (action:actions A) context retained interactive task 
    map (preview action.(reading_interactive) context retained interactive output) (first::rest)
  end.
 Definition unfinished_nodes {A} (action:actions A) context retained interactive task : list (S.node A) :=
- match flat_map (retained_part action context retained interactive)
-   (Documents.task_retained_stamps context retained task) with
+ let '(waiting,ended):=partition (fun stamp=>Documents.same_ending (document_ending stamp) Open)
+   (Documents.task_retained_stamps context retained task) in
+ let previews:=map (fun stamp=>
+   let source:=CodeSource.Generated (document_namespace stamp) (document_viewer stamp) (document_origin stamp) false in
+   preview_node retained source (document_source stamp)
+     (attachments action.(reading_interactive) context retained interactive source)) (rev waiting) in
+ List.app (match flat_map (retained_part action context retained interactive) ended with
  |[]=>[]
  |parts=>[S.Node "unfinished-replies" "unfinished-replies" "未完成回复" R.Content S.Region
    parts]
- end.
+ end) previews.
 Definition task_reading_tail {A} (action:actions A) context retained interactive view : list (S.node A) :=
  let task:=NavigationIdentity.task_view_task view in
  map (in_view view) (List.app (unfinished_nodes action context retained interactive task)

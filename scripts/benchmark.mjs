@@ -134,7 +134,7 @@ function parseArguments(args) {
     if (argument === '--help' || argument === '-h') parsed.help = true;
     else if (argument === '--scenario') {
       parsed.scenario = value(argument);
-      if (!['all', 'build', 'runtime'].includes(parsed.scenario)) throw new Error('--scenario must be all, build, or runtime');
+      if (!['all', 'build', 'runtime', 'reading'].includes(parsed.scenario)) throw new Error('--scenario must be all, build, runtime, or reading');
     } else if (argument === '--quick') parsed.quick = true;
     else if (argument === '--tasks') {
       parsed.tasks = value(argument).split(',').map(item => integerArgument(item, '--tasks'));
@@ -144,10 +144,10 @@ function parseArguments(args) {
     else parsed.requestedFiles.push(argument);
   }
   parsed.scenario ??= parsed.quick ? 'runtime' : 'all';
-  if (parsed.scenario === 'runtime' && parsed.requestedFiles.length > 0) {
+  if (['runtime', 'reading'].includes(parsed.scenario) && parsed.requestedFiles.length > 0) {
     throw new Error('Positional source files apply only to the build scenario');
   }
-  if (parsed.scenario === 'build' && (parsed.tasks || parsed.historyTurns || parsed.messageBytes)) {
+  if (['build', 'reading'].includes(parsed.scenario) && (parsed.tasks || parsed.historyTurns || parsed.messageBytes)) {
     throw new Error('Runtime workload options require --scenario runtime or --scenario all');
   }
   return parsed;
@@ -155,7 +155,7 @@ function parseArguments(args) {
 
 const help = `Usage: bun scripts/benchmark.mjs [options] [source-files...]\n\n` +
   `Options:\n` +
-  `  --scenario all|build|runtime  Select measurements (default: all)\n` +
+  `  --scenario all|build|runtime|reading  Build and runtime by default, browser reading separately\n` +
   `  --quick                      Run a small runtime-only workload by default\n` +
   `  --tasks 17,65                Runtime task counts (1 plus a multiple of four)\n` +
   `  --history-turns 32           User messages per root task\n` +
@@ -166,6 +166,11 @@ async function main() {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) { console.log(help); return; }
   const provenance = await collectBenchmarkProvenance();
+  if (options.scenario === 'reading') {
+    const { runReadingBenchmark } = await import('./reading-benchmark.mjs');
+    const report = await runReadingBenchmark({ ...options, provenance });
+    console.log(JSON.stringify({ scenario: 'reading', measurements: report.measurements }));
+  }
   if (options.scenario === 'runtime' || options.scenario === 'all') {
     const report = await runRuntimeBenchmark({ ...options, provenance });
     console.log(JSON.stringify({ scenario: 'runtime', measurements: report.measurements }));

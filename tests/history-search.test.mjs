@@ -124,6 +124,9 @@ test('HTTP and native agent search retain scoped original message locations acro
   assert.deepEqual(await search({ project_id: projectA, work_id: workA }), intersection,
     'Reopening SQLite preserves searchable original message offsets and task metadata');
   const marker = 'Find the earlier discussion using the native search tool.';
+  const scopedPage = await search({ project_id: projectA, work_id: workA, limit: 1 });
+  const scopedRemainder = await search({ project_id: projectA, work_id: workA,
+    cursor: scopedPage.next_cursor, limit: 1 });
   const { task_id: agent } = await command({ op: 'create', profile: 'interactive', message: marker });
   const request = await requestFor(marker);
   const tool = request.input.tools.find(tool => tool.name === 'search_history');
@@ -131,8 +134,10 @@ test('HTTP and native agent search retain scoped original message locations acro
   assert.ok(tool.parameters.required.includes('query'));
   assert.ok(tool.parameters.properties.project_id);
   assert.ok(tool.parameters.properties.work_id);
+  assert.ok(tool.parameters.properties.cursor);
   fixture.finish(request.index, { output: [{ type: 'function_call', call_id: 'search-original-history',
-    name: 'search_history', arguments: JSON.stringify({ query: 'needle', project_id: projectA, work_id: workA }) }] });
+    name: 'search_history', arguments: JSON.stringify({ query: 'needle', project_id: projectA, work_id: workA,
+      cursor: scopedPage.next_cursor, limit: 1 }) }] });
   const continuation = await until(() => fixture.requests.find(item => !item.closed
     && item.input.input.some(input => input.type === 'function_call_output' && input.call_id === 'search-original-history')),
   'the native tool result delivered to the model');
@@ -140,10 +145,86 @@ test('HTTP and native agent search retain scoped original message locations acro
   const result = JSON.parse(output.output);
   assert.equal(result.is_error, false, JSON.stringify(result));
   assert.equal(result.value.ok, true, JSON.stringify(result.value));
-  assert.deepEqual(result.value.result, intersection, 'The UI command and agent tool return the same search result');
+  assert.deepEqual(result.value.result, scopedRemainder, 'HTTP and the agent tool accept the same continuation');
   fixture.finish(continuation.index, { text: 'Located the earlier conversation.' });
   await taskIdle(fixture.running.service, agent);
   assert.deepEqual(fixture.failures, []);
+});
+
+test('Search resumes at the original result across distant history blocks and intervening writes', async t => {
+  const fixture = await interactiveMarkdownFixture();
+  t.after(() => fixture.close());
+  const command = async (input, status = 200) => {
+    const response = await fetch(`${fixture.running.address}/api/commands`, {
+      method: 'POST', headers: { authorization: `Bearer ${fixture.running.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    assert.equal(response.status, status);
+    const reply = await response.json();
+    assert.equal(reply.ok, status === 200, JSON.stringify(reply));
+    return reply.result;
+  };
+  const finish = async (task, prompt, output) => {
+    const request = await until(() => fixture.requests.find(entry => !entry.closed
+      && JSON.stringify(entry.input.input).includes(prompt)), prompt);
+    fixture.finish(request.index, { output: output.map(text => ({ type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text }] })) });
+    await taskIdle(fixture.running.service, task);
+  };
+  const query = 'Ledger citation';
+  const prompt = `${query} for the archived entries.`;
+  const { task_id } = await command({ op: 'create', profile: 'interactive', message: prompt });
+  const output = Array.from({ length: 158 }, (_, index) =>
+    `Archive entry ${index}${[12, 73, 157].includes(index) ? ` · ${query}` : ''}`);
+  await finish(task_id, prompt, output);
+  const search = options => command({ op: 'search_history', query, ...options });
+  const positions = hits => hits.map(hit => [hit.task.id, hit.message_index, hit.snippet, hit.before, hit.after]);
+  const original = await search({});
+  assert.deepEqual(original.hits.map(hit => hit.snippet), [output[157], output[73], output[12], prompt]);
+  assert.equal(original.hits[1].before, output[72]);
+  assert.equal(original.hits[1].after, output[74]);
+  const initial = await search({ limit: 1 });
+  assert.equal(typeof initial.next_cursor, 'string');
+  assert.deepEqual(positions(initial.hits), positions(original.hits.slice(0, 1)));
+
+  const followup = 'Cross-check the existing archive.';
+  await command({ op: 'send', task_id, message: followup });
+  await finish(task_id, followup, [`${query} appended to the original task.`]);
+  const newPrompt = `${query} in a newly created task.`;
+  const { task_id: newTask } = await command({ op: 'create', profile: 'interactive', message: newPrompt });
+  await finish(newTask, newPrompt, ['The new archive is ready.']);
+  const fresh = await search({});
+  assert.equal(fresh.hits[0].task.id, newTask);
+  assert.match(fresh.hits[1].snippet, /appended to the original task/);
+
+  await fixture.restart();
+  const continued = await search({ cursor: initial.next_cursor, limit: 1 });
+  assert.deepEqual(positions(continued.hits), positions(original.hits.slice(1, 2)));
+  const last = await search({ cursor: continued.next_cursor, limit: 2 });
+  assert.deepEqual(positions(last.hits), positions(original.hits.slice(2)));
+  assert.equal(last.next_cursor, null);
+
+  const titles = await search({ include_titles: true, limit: 1 });
+  assert.equal(titles.hits[0].task.id, newTask);
+  assert.equal(titles.hits[0].kind, 'title');
+  const { task_id: lateTask } = await command({ op: 'create', profile: 'demo',
+    message: `${query} written while reading title results.` });
+  await taskIdle(fixture.running.service, lateTask);
+  const lastTitle = await search({ include_titles: true, cursor: titles.next_cursor, limit: 1 });
+  assert.equal(lastTitle.hits[0].kind, 'title');
+  assert.equal(lastTitle.hits[0].task.id, task_id);
+  const atMessageBoundary = await search({});
+  await command({ op: 'send', task_id: lateTask, message: `${query} added after selecting the message position.` });
+  await taskIdle(fixture.running.service, lateTask);
+  const messages = await search({ include_titles: true, cursor: lastTitle.next_cursor });
+  assert.equal(messages.hits[0].task.id, lateTask);
+  assert.deepEqual(positions(messages.hits), positions(atMessageBoundary.hits));
+  await command({ op: 'search_history', query, cursor: 'invalid' }, 400);
+  const inflatedCursor = initial.next_cursor.replace(/[0-9]+/g, '9'.repeat(40));
+  await command({ op: 'search_history', query, cursor: inflatedCursor }, 400);
+  const inflatedPosition = initial.next_cursor.replace(/[0-9]+$/, '9'.repeat(40));
+  await command({ op: 'search_history', query, cursor: inflatedPosition }, 400);
+  await command({ op: 'search_history', query, cursor: initial.next_cursor, after: initial.next_after }, 400);
 });
 
 test('Search finds the displayed conversation title and lets the user retry a lost reply', async t => {
@@ -326,6 +407,7 @@ test('Returning from a search hit restores its filtered results page and reading
   const project = main.getByRole('combobox', { name: '项目', exact: true });
   const work = main.getByRole('combobox', { name: '工作组', exact: true });
   const previous = main.getByRole('button', { name: '上一页', exact: true });
+  const next = main.getByRole('button', { name: '更多结果', exact: true });
   const back = main.getByRole('button', { name: '返回搜索结果', exact: true });
   const hit = main.getByRole('button', { name: /^Archive reading fixture · (用户|助手)$/u }).nth(16);
   const picker = page.getByRole('button', { name: /^对话范围 · / });
@@ -344,7 +426,7 @@ test('Returning from a search hit restores its filtered results page and reading
   await work.selectOption({ label: resultWork });
   await query.fill(marker);
   await query.press('Enter');
-  await main.getByRole('button', { name: '更多结果', exact: true }).click();
+  await next.click();
   await previous.waitFor();
   const hitName = await hit.textContent();
   const checkSearch = async offset => {
@@ -386,11 +468,99 @@ test('Returning from a search hit restores its filtered results page and reading
   await enterSearch();
   await checkSearch(offset);
 
+  await next.click();
+  await main.getByText(`${marker} 5.`, { exact: false }).first().waitFor();
+  await previous.waitFor();
+  assert.equal(await hit.count(), 0, 'The last page contains fewer results');
+  await previous.click();
+  await hit.waitFor();
+  await previous.click();
+  await previous.waitFor({ state: 'hidden' });
+  await next.waitFor();
+
   await query.fill('档案');
   await query.press('Enter');
-  await main.getByRole('button', { name: '更多结果', exact: true }).waitFor();
+  await next.waitFor();
   assert.equal(await previous.count(), 0);
   assert.equal(await main.evaluate(node => node.scrollTop), 0);
+});
+
+test('A failed fourth search page keeps the third page and retries the same cursor', { timeout: 60000 }, async t => {
+  const fixture = await browserFixture(t, { taskTitle: () => 'Search recovery archive' });
+  const { page, command } = fixture;
+  const query = '档案证据';
+  const prompt = 'Read all the entries from the recovery archive.';
+  const { task_id } = await command({ op: 'create', profile: fixture.profile, message: prompt });
+  const request = await until(() => fixture.requests.find(entry => !entry.closed
+    && JSON.stringify(entry.input.input).includes(prompt)), 'the recovery archive model request');
+  fixture.finish(request.index, { output: Array.from({ length: 65 }, (_, index) => ({
+    type: 'message', role: 'assistant', content: [{ type: 'output_text',
+      text: `${query} entry ${index + 1}. ${'Read the archived evidence and confirm the number. '.repeat(3)}` }],
+  })) });
+  await taskIdle(fixture.running.service, task_id);
+
+  const main = page.getByRole('main');
+  const keyword = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
+  const more = main.getByRole('button', { name: '更多结果', exact: true });
+  const previous = main.getByRole('button', { name: '上一页', exact: true });
+  const focusedFirst = main.locator('[data-semantic-key="result"]').first().getByRole('button').first()
+    .and(page.locator(':focus'));
+  const entry = number => main.getByText(`${query} entry ${number}.`, { exact: false }).first();
+  await page.getByRole('button', { name: '搜索对话', exact: true }).click();
+  await keyword.fill(query);
+  await keyword.press('Enter');
+  await entry(65).waitFor();
+  await more.click();
+  await entry(45).waitFor();
+  await focusedFirst.waitFor();
+  await more.click();
+  await entry(25).waitFor();
+
+  const requested = [];
+  const rejectFourth = Promise.withResolvers();
+  const returnToThird = Promise.withResolvers();
+  t.after(() => rejectFourth.resolve());
+  t.after(() => returnToThird.resolve());
+  await page.route('**/api/browser/command', async route => {
+    const request = route.request().postDataJSON()?.command;
+    if (request?.op !== 'search_history') return route.continue();
+    requested.push(request.cursor);
+    if (requested.length === 3) await returnToThird.promise;
+    if (requested.length !== 1) return route.continue();
+    await rejectFourth.promise;
+    return route.fulfill({ status: 503, json: { error: 'temporary service failure' } });
+  });
+  await more.scrollIntoViewIfNeeded();
+  const previousPosition = await main.evaluate(node => node.scrollTop);
+  await more.click();
+  await main.getByRole('status').filter({ hasText: '正在搜索对话…' }).waitFor();
+  await entry(25).waitFor();
+  assert.equal(await previous.isDisabled(), true);
+  assert.equal(await more.isDisabled(), true);
+  rejectFourth.resolve();
+
+  const error = main.getByRole('status').filter({ hasText: '未能加载目标页，请重试。' });
+  const retry = main.getByRole('button', { name: '重试加载此页', exact: true });
+  await error.waitFor();
+  await entry(25).waitFor();
+  assert.equal(await entry(5).count(), 0);
+  assert.equal(await previous.isEnabled(), true);
+  assert.equal(await more.isEnabled(), true);
+  assert.equal(await keyword.inputValue(), query);
+  assert.ok(Math.abs((await main.evaluate(node => node.scrollTop)) - previousPosition) <= 2);
+  assert.ok(await retry.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+  await retry.click();
+  await entry(5).waitFor();
+  await focusedFirst.waitFor();
+  assert.equal(typeof requested[0], 'string');
+  assert.deepEqual(requested, [requested[0], requested[0]]);
+  assert.equal(await error.count(), 0);
+  await previous.click();
+  await main.getByRole('status').filter({ hasText: '正在搜索对话…' }).waitFor();
+  await keyword.focus();
+  returnToThird.resolve();
+  await entry(25).waitFor();
+  assert.equal(await keyword.evaluate(node => node === document.activeElement), true);
 });
 
 test('returning to a search result keeps its title readable below the large-type query summary', { timeout: 30000 }, async t => {
@@ -413,17 +583,32 @@ test('returning to a search result keeps its title readable below the large-type
   await finder.press('Enter');
   const result = main.locator('[data-semantic-key="result"]').nth(1);
   const hit = result.getByRole('button', { name: /用户$/ }).first();
+  const firstResult = main.locator('[data-semantic-key="result"]').first().getByRole('button').first();
   await hit.waitFor();
   await finder.waitFor({ state: 'hidden' });
-  await main.locator('[data-semantic-key="result"]').first().getByRole('button').first()
-    .and(page.locator(':focus')).waitFor();
+  await firstResult.and(page.locator(':focus')).waitFor();
   const firstHit = main.locator('[data-semantic-key="result"]').first().getByRole('button', { name: /用户$/ }).first();
   assert.ok(await firstHit.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
   await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
   await finder.and(page.locator(':focus')).waitFor();
   assert.equal(await finder.inputValue(), keyword);
+  const refresh = Promise.withResolvers();
+  let failRefresh = false;
+  t.after(() => refresh.resolve());
+  await page.route('**/api/browser/command', async route => {
+    if (route.request().postDataJSON()?.command?.op !== 'search_history') return route.continue();
+    await refresh.promise;
+    if (failRefresh) return route.fulfill({ status: 503, json: { error: 'temporary service failure' } });
+    return route.continue();
+  });
   await main.getByRole('button', { name: '搜索', exact: true }).tap();
-  await hit.waitFor();
+  await main.getByRole('status').filter({ hasText: '正在搜索对话…' }).waitFor();
+  assert.equal(await finder.isVisible(), true);
+  assert.equal(await hit.isDisabled(), true);
+  refresh.resolve();
+  await finder.waitFor({ state: 'hidden' });
+  await firstResult.and(page.locator(':focus')).waitFor();
+  assert.equal(await hit.isEnabled(), true);
   await result.evaluate(card => {
     const main = card.closest('main');
     const summary = main.querySelector('[data-semantic-key="history-query-summary"]');
@@ -438,6 +623,19 @@ test('returning to a search result keeps its title readable below the large-type
     return card.firstElementChild.getBoundingClientRect().top >= summary.getBoundingClientRect().bottom - 1;
   });
   assert.equal(visibleTitle, true);
+  await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
+  await finder.and(page.locator(':focus')).waitFor();
+  failRefresh = true;
+  await finder.press('Enter');
+  const retry = main.getByRole('button', { name: '重试搜索', exact: true });
+  await retry.waitFor();
+  assert.equal(await finder.inputValue(), keyword);
+  assert.equal(await hit.isEnabled(), true);
+  assert.ok(await retry.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+  failRefresh = false;
+  await retry.tap();
+  await firstResult.and(page.locator(':focus')).waitFor();
+  assert.equal(await finder.isVisible(), false);
 });
 
 test('a short touch search visit gives history room until the user begins a reply', { timeout: 30000 }, async t => {

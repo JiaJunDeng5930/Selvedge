@@ -601,10 +601,24 @@ dialog[data-semantic-key="directory-browser"] {
     border-block-start: 1px solid var(--selvedge-border) !important;
   }
   & [data-semantic-key="folders"] > * { flex-shrink: 0 !important; }
+  & [data-semantic-key="directory-current-name"] {
+    white-space: break-spaces !important;
+    overflow-wrap: anywhere;
+  }
   & [data-semantic-key="folders"] > button {
     inline-size: 100% !important;
     justify-content: flex-start !important;
     text-align: start !important;
+
+    &[data-semantic-key^="directory/"] :is([data-overflow-label], [data-single-line-content]) {
+      inline-size: auto !important;
+      min-inline-size: 0 !important;
+      white-space: break-spaces !important;
+      overflow-wrap: anywhere;
+      overflow: visible !important;
+      mask-image: none !important;
+      animation: none !important;
+    }
   }
   & [data-semantic-key="directory-check"] {
     min-inline-size: 0;
@@ -957,6 +971,9 @@ dialog[data-semantic-key="object-actions"] { padding: var(--layer-gap) !importan
   flex-flow: row nowrap !important;
   align-items: center !important;
   gap: .5rem !important;
+}
+[data-semantic-key="workspace-settings"] [data-semantic-key="workspace-member-heading"] {
+  max-inline-size: 100% !important;
 }
 [data-semantic-key="workspace-member-heading"] > [data-semantic-key="name"] {
   flex: 0 1 auto !important;

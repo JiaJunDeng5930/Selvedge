@@ -1,7 +1,6 @@
 From Stdlib Require Import String List NArith.
 From Selvedge.Features Require Import Domain TaskGraph.
 Import ListNotations.
-Scheme All for Forall2.
 Module F := Selvedge.Features.Domain.
 
 (** Declaration semantics: an output expression denotes the source text, a

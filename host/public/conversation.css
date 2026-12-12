@@ -1090,3 +1090,25 @@ button[data-tool-call-toggle]:has([data-tool-approval-denied]) {
   [data-task-history-panel] { transition: none; }
   [data-tool-spinner] { animation: none; }
 }
+
+[data-semantic-key="history-error"] {
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  flex-shrink: 0;
+  justify-content: center;
+  gap: .125rem .5rem !important;
+}
+[data-semantic-key="history-error-message"] {
+  inline-size: fit-content !important;
+  text-align: center !important;
+  color: var(--selvedge-text) !important;
+}
+[data-semantic-key="history-retry"] {
+  color: var(--selvedge-accent) !important;
+}
+[data-reading-root] :is([data-semantic-key="history-earlier"], [data-semantic-key="history-later"]) {
+  align-self: center;
+  flex-shrink: 0;
+  margin-block: .25rem;
+  color: var(--selvedge-muted) !important;
+}

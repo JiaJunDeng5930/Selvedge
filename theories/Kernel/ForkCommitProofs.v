@@ -90,7 +90,7 @@ Proof.
  assert (Empty : decision_effects (CommandHandlers.execute (G.Cmd_fork request) context before) = []).
  { destruct (the_actual_fork_handler_interprets_its_message_admission request context before) as [reason Interpreted].
    rewrite Interpreted.
-   destruct (Codec.traverse Images.message_content (message_sources request)); [|reflexivity].
+   destruct (Selvedge.Kernel.Codec.traverse Images.message_content (message_sources request)); [|reflexivity].
    apply the_fork_constructor_emits_no_unbound_effects. }
  rewrite the_actual_fork_handler_has_its_typed_result in Empty.
  destruct (CommandExecution.handle_fork_result request context before); [exact Empty|exact I].

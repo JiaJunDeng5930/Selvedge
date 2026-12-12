@@ -77,13 +77,13 @@ test('the OS journal lock excludes a second owner and releases on close', async 
   const options = { home: directory, cwd: directory,
     config: validateConfig({ ...defaultConfig, chatgpt: false }) };
   const first = await Service.open(options);
-  const namespace = first.browserSnapshot().namespace;
+  const namespace = (await first.browserSnapshot()).namespace;
   t.after(() => first.close());
   await assert.rejects(Service.open(options), error => error instanceof Error && error.message.trim() !== '');
   await first.close();
   const second = await Service.open(options);
   t.after(() => second.close());
-  assert.equal(second.browserSnapshot().namespace, namespace);
+  assert.equal((await second.browserSnapshot()).namespace, namespace);
   await second.close();
 });
 
@@ -275,4 +275,107 @@ test('reopening preserves the different tool catalogs frozen into individual tas
   assert.equal((await frozenTool(first))?.description, 'Send a foxtrot delivery receipt.');
   assert.equal((await frozenTool(peer))?.description, 'Send a foxtrot delivery receipt.');
   assert.equal(await frozenTool(later), undefined);
+});
+
+test('reopening preserves fork cutoffs in the published history and admits bounded range reads', async t => {
+  const directory = await home(t);
+  const options = { home: directory, cwd: directory, config: validateConfig({
+    ...defaultConfig, chatgpt: false, port: 0, profiles: { demo: { provider: 'echo', model: 'echo' } },
+  }) };
+  let running = await startServer(options);
+  t.after(() => running.close());
+  const command = async input => {
+    const { reply } = await running.service.command(input);
+    assert.ok(reply.ok, JSON.stringify(reply));
+    return reply.result;
+  };
+  const state = async (query = '', headers = {}, status = 200) => {
+    const response = await fetch(`${running.address}/api/browser/state${query}`, {
+      headers: { authorization: `Bearer ${running.token}`, ...headers },
+    });
+    assert.equal(response.status, status);
+    return response.json();
+  };
+  const { task_id: parent } = await command({ op: 'create', profile: 'demo', message: 'Original case 🌲' });
+  const { task_id: other } = await command({ op: 'create', profile: 'demo', message: 'An independent conversation' });
+  await Promise.all([parent, other].map(id => taskIdle(running.service, id)));
+  const fork = await running.service.command({ op: 'fork', task_id: parent, child_count: 1,
+    messages: ['Branch inquiry'] });
+  assert.ok(fork.reply.ok, JSON.stringify(fork.reply));
+  const [child] = fork.reply.result.children;
+  const forkSequence = { 'x-selvedge-browser-sequence': String(fork.sequence - 1) };
+  const forkDelta = (await state('', forkSequence)).updates[0].tasks.find(row => row.id === child);
+  assert.match(JSON.stringify(forkDelta.appended), /Original case 🌲/);
+  assert.ok(Object.hasOwn(forkDelta.value, 'context'));
+  const outlineDelta = (await state('', { ...forkSequence, 'x-selvedge-browser-outline': 'true',
+    'x-selvedge-browser-history-tasks': String(child) })).updates[0].tasks.find(row => row.id === child);
+  assert.doesNotMatch(JSON.stringify(outlineDelta.appended), /Original case 🌲/);
+  assert.equal(Object.hasOwn(outlineDelta.value, 'context'), false);
+  await Promise.all([parent, child].map(id => taskIdle(running.service, id)));
+  const { children: [grandchild] } = await command({ op: 'fork', task_id: child, child_count: 1,
+    messages: ['Inherited branch inquiry'] });
+  await Promise.all([child, grandchild].map(id => taskIdle(running.service, id)));
+  const continued = await running.service.command({ op: 'send', task_id: parent, message: 'Parent-only continuation' });
+  assert.ok(continued.reply.ok, JSON.stringify(continued.reply));
+  const continuedSequence = { 'x-selvedge-browser-sequence': String(continued.sequence - 1),
+    'x-selvedge-browser-outline': 'true' };
+  const defaultDelta = (await state('', continuedSequence)).updates[0].tasks.find(row => row.id === parent);
+  assert.deepEqual(defaultDelta.appended, []);
+  const selectedDelta = (await state('', { ...continuedSequence,
+    'x-selvedge-browser-history-tasks': String(parent) })).updates[0].tasks.find(row => row.id === parent);
+  assert.match(JSON.stringify(selectedDelta.appended), /Parent-only continuation/);
+  await command({ op: 'send', task_id: child, message: 'Child-only continuation' });
+  await Promise.all([parent, child].map(id => taskIdle(running.service, id)));
+
+  const complete = await state();
+  const task = complete.program.tasks.find(row => row.id === grandchild);
+  assert.match(JSON.stringify(task.history), /Original case 🌲/);
+  assert.match(JSON.stringify(task.history), /Inherited branch inquiry/);
+  assert.doesNotMatch(JSON.stringify(task.history), /Parent-only continuation|Child-only continuation/);
+  await running.close();
+  running = await startServer(options);
+
+  const outline = await state('', { 'x-selvedge-browser-outline': 'true' });
+  assert.equal(outline.namespace, complete.namespace);
+  const facts = outline.program.tasks.find(row => row.id === grandchild);
+  assert.equal(facts.cursor, task.history.length);
+  assert.equal(facts.history_pending, true);
+  assert.equal(Object.hasOwn(facts, 'context'), false);
+  assert.deepEqual((await state(`?history=${grandchild}`)).history, task.history);
+  assert.deepEqual((await state()).program.tasks.find(row => row.id === grandchild).context, task.context);
+  const page = await state(`?history=${grandchild}&after=3&limit=2&window_start=2&window_limit=4&tools=0`);
+  assert.deepEqual(page.history, task.history.slice(3, 5));
+  assert.equal(page.cursor, task.history.length);
+  assert.equal(page.history_evidence.rows.length, 4);
+  assert.equal(Object.hasOwn(page, 'tools'), false);
+  const evidence = await state(`?history=${grandchild}&after=6&limit=0&window_start=2&window_limit=4&tools=0`);
+  assert.deepEqual(evidence.history, []);
+  assert.deepEqual(evidence.history_evidence, page.history_evidence);
+  await state(`?history=${grandchild}&after=2&limit=257`, {}, 400);
+  await state(`?history=${grandchild}&after=1&limit=2&window_start=2&window_limit=3`, {}, 400);
+  await state('?history=4294967296&limit=1', {}, 400);
+  await state('?history=4294967295&limit=1', {}, 404);
+
+  await running.close();
+  const filename = path.join(directory, 'journal.sqlite');
+  const database = new DatabaseSync(filename);
+  const rejectsDuringPreparation = async () => {
+    let requestedOwnership = false;
+    await assert.rejects(Journal.open(filename, { waitForOwnership: async () => { requestedOwnership = true; } }),
+      /Invalid Selvedge stored state/);
+    assert.equal(requestedOwnership, false);
+  };
+  try {
+    const cutoff = database.prepare('SELECT length FROM task_history_prefixes WHERE task_id = ?').get(child).length;
+    const otherLength = database.prepare('SELECT history_length FROM tasks WHERE id = ?').get(other).history_length;
+    assert.equal(otherLength, cutoff, 'The unrelated task has the same length as the stored prefix');
+    const replacePrefixOwner = database.prepare('UPDATE task_history_prefixes SET parent = ? WHERE task_id = ?');
+    replacePrefixOwner.run(other, child);
+    await rejectsDuringPreparation();
+    await assert.rejects(startServer(options), /Invalid Selvedge stored state/);
+    replacePrefixOwner.run(parent, child);
+
+    database.prepare('DELETE FROM task_history WHERE task_id = ?').run(grandchild);
+    await rejectsDuringPreparation();
+  } finally { database.close(); }
 });

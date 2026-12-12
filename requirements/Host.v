@@ -69,12 +69,40 @@ Import ListNotations.
     sections are excluded from the storage write, including when the
     transition advances only a ticket cursor.
 
+    Recovery decodes and validates the stored world before effects run. It
+    shares the reconstructed history at the cutoffs recorded by descendants.
+    The recorded source must match the Task's direct ancestor. Each Task
+    keeps its own cursor and subsequent appends. The worker collects monitored
+    references from each physical chunk and checks their authored output once
+    restore has installed every Task. A read-only update
+    preflight performs the same admission and discards the candidate. Neither
+    path needs to build a transcript or retained provider context to admit a
+    valid journal. The ordinary browser publication starts from Task facts,
+    and a history window uses absolute offsets within the Task's committed
+    history. An outline request that selects Tasks for inline appends uses
+    the same window limit. A commit retains the coordinates needed to produce
+    those appends and complete increments on demand.
+    An explicit complete snapshot or complete incremental request can still
+    observe all history and context fields. Those observations are made after
+    durable acknowledgement, including a relay snapshot captured in the same
+    journal turn as its access check.
+
     These are requirements on the physical transaction, including its storage
     call, returned promise and observers. [tests/journal.test.mjs] checks that
     failed storage cannot publish or launch paid work, and that lost COMMIT
     acknowledgement retires execution while reopening exposes the committed
     state once. [tests/service.test.mjs] covers successful publication through
     the public service and event stream. *)
+
+From Selvedge.Interaction.Experience Require PublicationProofs.
+From Selvedge.Foundation Require ChunkedSequencePrefixProofs.
+From Selvedge.Kernel Require HistoryReferences.
+Export PublicationProofs(browser_history_page_reads_the_committed_range,
+  planned_page_reconstructs_the_committed_passage,
+  task_publication_bounds_appended_history).
+Export HistoryReferences(restored_references_check_every_physical_monitor_output,
+  a_shared_prefix_uses_already_collected_references).
+Export ChunkedSequencePrefixProofs(shared_prefix_retains_equal_messages).
 
 (** A successful recovery with subscribers owns a durable notification even
     when the recovered records already represent settled work. Journal replay

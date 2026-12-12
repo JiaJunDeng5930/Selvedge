@@ -45,9 +45,25 @@ Definition decode_pending value:=ticket<-natural_field "ticket" value;;command<-
  purpose<-bind(field "purpose" value)decode_purpose;;received<-bool_field "request_received" value;;
  unknown<-bind(field "outcome_unknown" value)(DraftCodec.parse_optional as_string);;Some(Pending ticket command purpose received unknown).
 Definition encode_search_page value:=JObject[
- ("ticket",number(search_page_ticket value));("reply",search_reply value)].
+ ("ticket",number(search_page_ticket value));("reply",search_reply value);
+ ("path",JArray(map JString(search_page_path value)))].
 Definition decode_search_page value:=ticket<-natural_field "ticket" value;;
- reply<-field "reply" value;;Some(SearchPage ticket reply).
+ reply<-field "reply" value;;path<-list_field as_string "path" value;;Some(SearchPage ticket reply path).
+Definition encode_search_target value:=match value with
+ |SearchFromQuery=>JNull |SearchFromPager path=>JArray(map JString path) end.
+Definition decode_search_target value:=match value with
+ |JNull=>Some SearchFromQuery
+ |JArray values=>option_map SearchFromPager(traverse as_string values)
+ |_=>None end.
+Definition encode_search_attempt value:=
+ match value with
+ |SearchPending ticket target=>JObject[("kind",JString "pending");("ticket",number ticket);("target",encode_search_target target)]
+ |SearchFailed target=>JObject[("kind",JString "failed");("target",encode_search_target target)] end.
+Definition decode_search_attempt value:=target<-bind(field "target" value)decode_search_target;;
+ match string_field "kind" value with
+ |Some "pending"=>ticket<-natural_field "ticket" value;;Some(SearchPending ticket target)
+ |Some "failed"=>Some(SearchFailed target)
+ |_=>None end.
 Definition encode_search_message (value:N*string):=JObject[
  ("index",number(fst value));("query",JString(snd value))].
 Definition decode_search_message value:=index<-natural_field "index" value;;
@@ -62,16 +78,16 @@ Definition decode_search_origin value:=work<-bind(field "work" value)decode_id;;
 Definition encode_search value:=JObject[("query",JString(keyword value));
  ("project",optional_id(project_filter value));("work",optional_id(work_filter value));
  ("result",DraftCodec.optional_value encode_search_page(search_result value));
- ("latest",optional_id(search_latest value));
+ ("request",DraftCodec.optional_value encode_search_attempt(search_request value));
  ("return",DraftCodec.optional_value encode_search_origin(search_return value));
  ("editing",JBool(search_editing value))].
 Definition decode_search value:=query<-string_field "query" value;;
  project<-bind(field "project" value)decode_id;;work<-bind(field "work" value)decode_id;;
  result<-bind(field "result" value)(DraftCodec.parse_optional decode_search_page);;
- latest<-bind(field "latest" value)decode_id;;
+ request<-bind(field "request" value)(DraftCodec.parse_optional decode_search_attempt);;
  origin<-bind(field "return" value)(DraftCodec.parse_optional decode_search_origin);;
  editing<-bool_field "editing" value;;
- Some(Search query project work result latest origin editing).
+ Some(Search query project work result request origin editing).
 Definition encode_skill_request value:=JObject[("editor",encode_editor(skill_editor value));("workspace",Selvedge.Kernel.Codec.workspace_json(skill_workspace value))].
 Definition decode_skill_request value:=e<-bind(field "editor" value)decode_editor;;workspace<-bind(field "workspace" value)Selvedge.Kernel.Codec.parse_workspace;;Some(SkillRequest e workspace).
 Definition encode_mention_entry value:=JObject[("editor",encode_editor(fst value));("mention",SkillMention.encode_mention(snd value))].
@@ -82,7 +98,15 @@ Definition encode_board_save value:=JObject[("card_id",number(saved_card value))
  ("editor",optional_id(board_save_editor value));("created",JBool(saved_card_created value))].
 Definition decode_board_save value:=card<-natural_field "card_id" value;;visit<-natural_field "visit" value;;
  editor<-id_field "editor" value;;created<-bool_field "created" value;;Some(BoardSaveReceipt card visit editor created).
-Definition encode_authoring value:=JObject[("drafts",JArray(map encode_draft(drafts value)));("next",number(next value));("pending",JArray(map encode_pending(awaiting value)));("search",encode_search(history_search value));("skills",JArray(map(encode_resource encode_skill_request(fun skills=>JArray(map SkillMention.encode_skill skills)))(skill_catalogs value)));("mentions",JArray(map encode_mention_entry(mentions value)));("draft_model_manual",JBool(draft_model_manual value));("last_approval",match last_approval value with Some receipt=>encode_approval_receipt receipt|None=>JNull end);("last_board_save",match last_board_save value with Some receipt=>encode_board_save receipt|None=>JNull end)].
+(* Visiting a conversation retains its draft and reading position. Reuse an
+   unchanged collection across events, and its immutable records when an edit
+   replaces the list. Both projections use the public state codecs. *)
+Definition encode_retained_records {A : Type} (encode : A -> json) :=
+ let record_json := Json.reuse_by_reference encode in
+ Json.reuse_observation (fun records => JArray (map record_json records)).
+Definition encode_drafts := encode_retained_records encode_draft.
+Definition encode_readers := encode_retained_records NavigationCodec.encode_reader.
+Definition encode_authoring value:=JObject[("drafts",encode_drafts (drafts value));("next",number(next value));("pending",JArray(map encode_pending(awaiting value)));("search",encode_search(history_search value));("skills",JArray(map(encode_resource encode_skill_request(fun skills=>JArray(map SkillMention.encode_skill skills)))(skill_catalogs value)));("mentions",JArray(map encode_mention_entry(mentions value)));("draft_model_manual",JBool(draft_model_manual value));("last_approval",match last_approval value with Some receipt=>encode_approval_receipt receipt|None=>JNull end);("last_board_save",match last_board_save value with Some receipt=>encode_board_save receipt|None=>JNull end)].
 Definition decode_authoring value:=drafts<-list_field decode_draft "drafts" value;;next<-natural_field "next" value;;pending<-list_field decode_pending "pending" value;;search<-bind(field "search" value)decode_search;;skills<-list_field(decode_resource decode_skill_request(fun value=>values<-as_array value;;traverse SkillMention.decode_skill values))"skills" value;;mentions<-list_field decode_mention_entry "mentions" value;;manual<-bool_field "draft_model_manual" value;;approval<-bind(field "last_approval" value)(DraftCodec.parse_optional decode_approval_receipt);;board_save<-bind(field "last_board_save" value)(DraftCodec.parse_optional decode_board_save);;Some(Authoring drafts next pending search skills mentions manual approval board_save).
-Definition encode_state value:=JObject[("navigation",NavigationCodec.encode_navigation(navigation_state value));("authoring",encode_authoring(authoring_state value));("services",Services.encode_services(service_state value));("speech",Speech.encode_speech(speech_state value));("streams",Streams.state_json(stream_state value));("readers",JArray(map NavigationCodec.encode_reader(readers value)));("interactive",IC.encode_state(interactive_state value));("board",BoardFilter.encode(board_selection value));("documents",DocumentState.encode_retention(document_retention value));("collapsed_projects",JArray(map number(collapsed_projects value)));("collapsed_tasks",JArray(map number(collapsed_tasks value)));("now",optional_id(now value));("next_layer",number(next_layer value))].
+Definition encode_state value:=JObject[("navigation",NavigationCodec.encode_navigation(navigation_state value));("authoring",encode_authoring(authoring_state value));("services",Services.encode_services(service_state value));("speech",Speech.encode_speech(speech_state value));("streams",Streams.state_json(stream_state value));("readers",encode_readers (readers value));("interactive",IC.encode_state(interactive_state value));("board",BoardFilter.encode(board_selection value));("documents",DocumentState.encode_retention(document_retention value));("collapsed_projects",JArray(map number(collapsed_projects value)));("collapsed_tasks",JArray(map number(collapsed_tasks value)));("now",optional_id(now value));("next_layer",number(next_layer value))].
 Definition decode_state value:=navigation<-bind(field "navigation" value)NavigationCodec.decode_navigation;;authoring<-bind(field "authoring" value)decode_authoring;;services<-bind(field "services" value)Services.decode_services;;speech<-bind(field "speech" value)Speech.decode_speech;;streams<-bind(field "streams" value)Streams.decode_state;;readers<-list_field NavigationCodec.decode_reader "readers" value;;interactive<-bind(field "interactive" value)IC.decode_state;;board<-bind(field "board" value)(fun raw=>Some(BoardFilter.decode raw));;documents<-bind(field "documents" value)DocumentState.decode_retention;;collapsed<-list_field natural "collapsed_projects" value;;tasks<-list_field natural "collapsed_tasks" value;;now<-bind(field "now" value)decode_id;;next_layer<-natural_field "next_layer" value;;Some(State navigation authoring services speech streams readers interactive board documents collapsed tasks now next_layer).

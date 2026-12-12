@@ -43,7 +43,7 @@ Definition task_tool_running face :=
  match task_tool_status face with ToolRunning=>true|_=>false end.
 Inductive task_history_card :=
 | TaskProcessCard (running : bool) (latest : option task_tool_face)
-| TaskToolGroupCard (latest : task_tool_face)
+| TaskToolGroupCard (latest : task_tool_face) (count : N)
 | TaskToolCallCard (invocation : task_tool_face) (output : string).
 Definition task_tool_label face :=
  if String.eqb (task_tool_argument face) "" then task_tool_name face else task_tool_argument face.

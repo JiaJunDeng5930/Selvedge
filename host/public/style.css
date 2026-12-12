@@ -67,8 +67,9 @@ body { font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe U
     }
   }
 }
-/* The initial service scene uses the same frame while the world is unavailable. */
-:is(#selvedge-startup, [data-key="workspace-body"]:has(> [data-measure-region="main"] > main
+/* Keep the service scene inside the main region. Watching the workspace
+   here would also invalidate the task list when the conversation changes. */
+:is(#selvedge-startup, [data-measure-region="main"]:has(> main >
   :is([data-semantic-key="not-connected"], [data-semantic-key="connecting"], [data-semantic-key="connection-failed"]))) {
   display: flex;
   --startup-header-height: max(44px, 2.75rem);
@@ -411,15 +412,14 @@ button[data-activity-destination] > svg { flex: none; }
   border-radius: .25rem;
   padding: .35em .5em;
 }
-body:has(> #surface[data-viewport-clipped]) {
-  & #announcements[role="alert"], & [data-semantic-key="connection-notice"] {
-    inset-block-start: calc(var(--visible-top) + .5rem);
-    max-block-size: min(12rem, calc(.3 * var(--visible-height)));
-  }
-  & #selvedge-update-status {
-    inset-block-end: calc(var(--covered-bottom) + .5rem);
-    max-block-size: min(12rem, calc(.3 * var(--visible-height)));
-  }
+#surface[data-viewport-clipped] [data-semantic-key="connection-notice"],
+#surface[data-viewport-clipped] + #browser-notices #announcements[role="alert"] {
+  inset-block-start: calc(var(--visible-top) + .5rem);
+  max-block-size: min(12rem, calc(.3 * var(--visible-height)));
+}
+#surface[data-viewport-clipped] + #browser-notices #selvedge-update-status {
+  inset-block-end: calc(var(--covered-bottom) + .5rem);
+  max-block-size: min(12rem, calc(.3 * var(--visible-height)));
 }
 #announcements[role="alert"], #selvedge-update-status { pointer-events: auto; }
 #announcements[role="alert"], #selvedge-update-status, [data-semantic-key="connection-notice"] {
@@ -460,7 +460,7 @@ body:has(dialog[open] [data-semantic-key="editor-reconnect"], main [data-semanti
   display: none !important;
 }
 @media (max-width: 640px) {
-  body:has([data-surface-role="compact-header"]):not(:has(> #surface[data-viewport-clipped]))
+  #surface:not([data-viewport-clipped]):has([data-surface-role="compact-header"])
     [data-semantic-key="connection-notice"] {
     inset-block-start: calc(max(44px, 2.75rem) + .5rem);
   }
@@ -1370,31 +1370,17 @@ main:has(> [data-page-region="creation-introduction"]) {
 }
 @container creation-form (inline-size < 15rem) {
   [data-semantic-key="composer/context"] {
-    display: grid !important;
-    grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
     gap: .125rem .225rem !important;
     padding-inline: .25rem !important;
   }
-  [data-semantic-key="composer/context"] > :is([data-semantic-key="composer/project"], [data-semantic-key="project-workspace-source"]) {
-    grid-column: 1 / -1;
-  }
   [data-semantic-key="composer/context"] > button {
-    justify-self: start;
     min-block-size: 44px !important;
     gap: .125rem !important;
     padding: .125rem !important;
   }
-  [data-semantic-key="composer/context"] > [data-semantic-key="creation-worktree"] { white-space: nowrap !important; }
-}
-@container creation-form (inline-size < 330px) {
-  [data-semantic-key="composer/context"] { grid-template-columns: minmax(0, 1fr); }
-}
-@container creation-form (inline-size < 315px) {
-  [data-semantic-key="composer/context"] {
-    display: grid !important;
-    grid-template-columns: max-content minmax(0, 1fr);
-    justify-items: start;
-    & > [data-semantic-key="composer/project"] { grid-column: 1 / -1; }
+  [data-semantic-key="composer/context"] > [data-semantic-key="composer/workspace"] > svg:last-child {
+    inline-size: .625em !important;
+    block-size: .625em !important;
   }
 }
 @media (max-width: 480px) and (min-height: 620px) {
@@ -1617,15 +1603,15 @@ main:has(> [data-page-region="creation-introduction"]) {
   background: var(--selvedge-accent) !important;
 }
 [data-semantic-key="composer/submit"][aria-busy="true"] > svg { display: none; }
-[data-semantic-key="history/submit"][aria-busy="true"] { position: relative; }
-[data-semantic-key="history/submit"][aria-busy="true"] > span { visibility: hidden; }
+:is([data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"] { position: relative; }
+:is([data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"] > span { visibility: hidden; }
 [data-composer-dock] [data-semantic-key="composer/submit"][aria-busy="true"]::after { content: none; }
-[data-semantic-key="history/submit"][aria-busy="true"]::before {
+:is([data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"]::before {
   position: absolute;
   inset: 0;
   margin: auto;
 }
-:is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"])[aria-busy="true"]::before {
+:is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"]::before {
   content: "";
   flex: none;
   inline-size: 1rem;
@@ -1636,7 +1622,7 @@ main:has(> [data-page-region="creation-introduction"]) {
   animation: interactive-spin .75s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"])[aria-busy="true"]::before { animation: none; }
+  :is([data-semantic-key="composer/submit"], [data-semantic-key="history/submit"], [data-semantic-key^="history-"])[aria-busy="true"]::before { animation: none; }
 }
 main:has(> [data-page-region="task-graph-entries"]) { overflow-y: auto !important; }
 [data-semantic-key="task-graph/actions"] {
@@ -2059,8 +2045,13 @@ main:has(> [data-page-region="task-graph-entries"]) { overflow-y: auto !importan
     & > [data-semantic-key="interactive-markdown/text"] { overflow-wrap: anywhere; }
     & > [data-interactive-component="metric"] { flex: 1; }
     & > [data-interactive-component="metric"] > [data-semantic-key="interactive-markdown/metric-value"] {
-      font-size: min(var(--interactive-metric-value-size, var(--rich-title-size)),
-        max(var(--rich-body-size), 15cqi)) !important;
+      --metric-preferred-size: var(--interactive-metric-value-size, var(--rich-title-size));
+      /* Keep part of the size difference when the card narrows. */
+      font-size: min(
+        var(--metric-preferred-size),
+        calc(max(var(--rich-body-size) + 1px, 15cqi)
+          + (var(--metric-preferred-size) - var(--rich-title-size)) / 3)
+      ) !important;
     }
   }
 }
