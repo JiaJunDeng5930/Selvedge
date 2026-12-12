@@ -13,6 +13,12 @@ syntax, and `bun run test` for public end-to-end behavior. `bun run bench`
 measures clean, unchanged and edited production builds. Report the checks actually performed and
 their scope. GitHub Actions remains disabled; run validation locally.
 
+`bun run check` always audits proof assumptions. A subsequent production
+build, including `bun run update`, can reuse that result when the auditor,
+compiler settings and entry points match and each selected module has the
+same source, dependencies and compiled object. This lets an update reach
+the running service without repeating the audit while a tool is on a deadline.
+
 On macOS, browser tests and screenshots use the Chromium Headless Shell pinned
 by `playwright-core`. Install it with
 `bun node_modules/playwright-core/cli.js install --only-shell chromium`.

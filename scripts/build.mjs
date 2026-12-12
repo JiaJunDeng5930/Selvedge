@@ -297,12 +297,28 @@ export async function build(options = {}) {
     await settleIndependent([...requestedChecks, ...pending.values()], 'Rocq checking failed');
 
     if (selected.length || roots.some(filename => filename.startsWith('requirements/'))) {
-      await auditAssumptions({ sources: [...graph.keys()], entries: [
+      const sources = [...graph.keys()];
+      const entries = [
         ...(allModules ? Object.values(targets) : selected.map(name => targets[name]))
           .flatMap(target => target.entry.map(entry => `${target.module}.${entry}`)),
         ...(selected.length ? Object.values(jsonEntries) : []),
         ...(selected.includes('kernel') ? persistenceEntries : [])
-      ] });
+      ];
+      // An update can select the production subset of a checked build. Each
+      // module key covers its source, compiler flags and imported objects.
+      // Include its own checked object too, as a direct compilation can replace it.
+      const audit = digest(JSON.stringify([identity, buildScript, sourceLayout, assumptionAudit, entries]));
+      const modules = Object.fromEntries(sources.map(file => [file, digest(JSON.stringify([
+        next[file], next[`artifact:${file.slice(0, -1)}vo`],
+      ]))]));
+      const previous = state.assumptions;
+      if (!check && selected.length && previous?.audit === audit &&
+          sources.every(file => previous.modules[file] === modules[file])) {
+        console.log(`Assumptions: reused checked closure for ${sources.length} modules and ${entries.length} production entries`);
+      } else {
+        await auditAssumptions({ sources, entries });
+        next.assumptions = { audit, modules };
+      }
     }
     await assertInputsUnchanged();
     await persistState();
