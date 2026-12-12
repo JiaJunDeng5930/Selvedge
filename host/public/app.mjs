@@ -10,7 +10,7 @@ import { AudioRuntime } from './audio.mjs';
 import { copyText } from './clipboard.mjs';
 import { ChatGPTLogin } from './chatgpt-login.mjs';
 import { InteractiveSnapshotStorage } from './interactive-storage.mjs';
-import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, focusCollapsedSearch, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
+import { createEditorRepairPlacement, createLayoutRevealer, exposeSearchResultTitle, focusSearchReplacement, revealAndFocus, revealInScrollport } from './layout-reveal.mjs';
 import { PresentationMotion } from './presentation-motion.mjs';
 import { ToolActivity } from './tool-activity.mjs';
 import { safeHref, scheduleDisplay, cancelDisplay } from './markdown.mjs';
@@ -722,13 +722,15 @@ function present(mode) {
   // layout of the replacement when the reused scrollport is already at its origin.
   const previousMain = main ? { node: main, atOrigin: main.scrollLeft === 0 && main.scrollTop === 0 } : null;
   const active = document.activeElement;
-  const searchControl = active?.matches('[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
+  const focusedResults = previousResults?.contains(active);
+  const searchControl = focusedResults || active?.matches(
+    '[data-semantic-key="history-query"],[data-semantic-key="history/submit"]') ? active : null;
   const regions = !streamed && renderer.renderRegions(materialize('region'), generation);
   if (!streamed && !regions) throw new Error('Unable to publish the native regions');
   const pageChanged = starting || regions?.page_changed;
   if (pageChanged) {
     refreshPageLayout(previousResults, offset, regions?.route_changed, previousMain);
-    focusCollapsedSearch(searchControl, historyResultsNode);
+    focusSearchReplacement(searchControl, historyResultsNode, focusedResults && previousResults !== historyResultsNode);
     synchronizeWorkflowViewport();
   }
   if (!streamed) presentedNavigationGeneration = navigationGeneration;

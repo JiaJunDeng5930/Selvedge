@@ -380,25 +380,25 @@ Definition search_obstruction state : option string :=
  let query:=State.keyword(State.history_search(State.authoring_state state))in
  if Search.valid_query query then None else
  if String.eqb(Search.trim query)""then Some "输入标题或消息中的关键词。" else Some "请输入 1 到 240 个字符。".
-Definition search_page_cursors direction search:=
+Definition search_target direction search:=
  match direction with
- |FirstSearchPage=>Some []
- |RetrySearchPage=>match State.search_request search with Some(State.SearchFailed path)=>Some path|_=>None end
- |PreviousSearchPage=>match State.search_cursors search with []=>None|_::earlier=>Some earlier end
+ |FirstSearchPage=>Some State.SearchFromQuery
+ |RetrySearchPage=>match State.search_request search with Some(State.SearchFailed target)=>Some target|_=>None end
+ |PreviousSearchPage=>match State.search_cursors search with []=>None|_::earlier=>Some(State.SearchFromPager earlier) end
  |NextSearchPage=>
    page<-State.search_result search;;
    match HistoryObservation.search_result(State.search_reply page)with
-   |inr result=>next<-HistoryObservation.next_cursor result;;Some(next::State.search_cursors search)
+   |inr result=>next<-HistoryObservation.next_cursor result;;Some(State.SearchFromPager(next::State.search_cursors search))
    |inl _=>None end
  end.
 Definition submit_search direction state:=match State.location(State.navigation_state state)with
  |HistorySearch=>let search:=State.history_search(State.authoring_state state)in
  match search_obstruction state with Some _=>keep state|None=>
- match search_page_cursors direction search with None=>keep state|Some cursors=>
+ match search_target direction search with None=>keep state|Some target=>
  let ticket:=State.next(State.authoring_state state)in
- let state:=set_search(State.Search(State.keyword search)(State.project_filter search)(State.work_filter search)
-   (State.search_result search)(Some(State.SearchPending ticket cursors))None false)state in
- generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some 20%N)(Some true)(hd_error cursors)))
+ let state:=set_search(set State.search_request(fun _=>Some(State.SearchPending ticket target))
+   (set State.search_return(fun _=>None)search))state in
+ generated(Commands.Cmd_search_history(Commands.Build_search_history(State.keyword search)(State.project_filter search)(State.work_filter search)None(Some 20%N)(Some true)(hd_error(State.target_cursors target))))
  (State.SearchSubmission(State.keyword search)(State.project_filter search)(State.work_filter search)ticket)state end end
  |_=>keep state end.
 Definition clear_history_filters state :=
@@ -547,14 +547,15 @@ Definition step snapshot input state:option result:=match input with
  |_=>None end.
 Definition outcome_success(outcome:sum string json):=match outcome with inl _=>false|inr value=>flag "ok" value end.
 Definition outcome_result(outcome:sum string json):=match outcome with inl _=>None|inr value=>field "result" value end.
-Definition finish_search ticket cursors (outcome:sum string json) current:=
+Definition finish_search ticket target (outcome:sum string json) current:=
  let accepted:=match outcome with
    |inr reply=>match HistoryObservation.search_result reply with inr _=>Some reply|inl _=>None end
    |inl _=>None end in
  match accepted with
- |Some reply=>set State.search_result(fun _=>Some(State.SearchPage ticket reply cursors))
-   (set State.search_request(fun _=>None)current)
- |None=>set State.search_request(fun _=>Some(State.SearchFailed cursors))current end.
+ |Some reply=>set State.search_result(fun _=>Some(State.SearchPage ticket reply (State.target_cursors target)))
+   (set State.search_editing(fun editing=>match target with State.SearchFromQuery=>false|State.SearchFromPager _=>editing end)
+     (set State.search_request(fun _=>None)current))
+ |None=>set State.search_request(fun _=>Some(State.SearchFailed target))current end.
 
 (** Work/side IO must not reclaim selection after navigation or a different
     foreground layer has been opened, even when the page route did not change. *)
@@ -576,9 +577,9 @@ Definition complete snapshot purpose outcome state:option result:=match purpose 
    |[]=>keep state end else keep state)
  |State.SearchSubmission query project work ticket=>let current:=search_state state in
    Some(match State.search_request current with
-   |Some(State.SearchPending expected cursors)=>
+   |Some(State.SearchPending expected target)=>
      if String.eqb query(State.keyword current)&&same_work project(State.project_filter current)&&
        same_work work(State.work_filter current)&&N.eqb ticket expected
-     then keep(set_search(finish_search ticket cursors outcome current)state)else keep state
+     then keep(set_search(finish_search ticket target outcome current)state)else keep state
    |_=>keep state end)
  |_=>None end.

@@ -503,6 +503,8 @@ test('A failed fourth search page keeps the third page and retries the same curs
   const keyword = main.getByRole('searchbox', { name: '标题或消息关键词', exact: true });
   const more = main.getByRole('button', { name: '更多结果', exact: true });
   const previous = main.getByRole('button', { name: '上一页', exact: true });
+  const focusedFirst = main.locator('[data-semantic-key="result"]').first().getByRole('button').first()
+    .and(page.locator(':focus'));
   const entry = number => main.getByText(`${query} entry ${number}.`, { exact: false }).first();
   await page.getByRole('button', { name: '搜索对话', exact: true }).click();
   await keyword.fill(query);
@@ -510,16 +512,20 @@ test('A failed fourth search page keeps the third page and retries the same curs
   await entry(65).waitFor();
   await more.click();
   await entry(45).waitFor();
+  await focusedFirst.waitFor();
   await more.click();
   await entry(25).waitFor();
 
   const requested = [];
   const rejectFourth = Promise.withResolvers();
+  const returnToThird = Promise.withResolvers();
   t.after(() => rejectFourth.resolve());
+  t.after(() => returnToThird.resolve());
   await page.route('**/api/browser/command', async route => {
     const request = route.request().postDataJSON()?.command;
     if (request?.op !== 'search_history') return route.continue();
     requested.push(request.cursor);
+    if (requested.length === 3) await returnToThird.promise;
     if (requested.length !== 1) return route.continue();
     await rejectFourth.promise;
     return route.fulfill({ status: 503, json: { error: 'temporary service failure' } });
@@ -542,13 +548,19 @@ test('A failed fourth search page keeps the third page and retries the same curs
   assert.equal(await more.isEnabled(), true);
   assert.equal(await keyword.inputValue(), query);
   assert.ok(Math.abs((await main.evaluate(node => node.scrollTop)) - previousPosition) <= 2);
+  assert.ok(await retry.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
   await retry.click();
   await entry(5).waitFor();
+  await focusedFirst.waitFor();
   assert.equal(typeof requested[0], 'string');
   assert.deepEqual(requested, [requested[0], requested[0]]);
   assert.equal(await error.count(), 0);
   await previous.click();
+  await main.getByRole('status').filter({ hasText: '正在搜索对话…' }).waitFor();
+  await keyword.focus();
+  returnToThird.resolve();
   await entry(25).waitFor();
+  assert.equal(await keyword.evaluate(node => node === document.activeElement), true);
 });
 
 test('returning to a search result keeps its title readable below the large-type query summary', { timeout: 30000 }, async t => {
@@ -571,17 +583,32 @@ test('returning to a search result keeps its title readable below the large-type
   await finder.press('Enter');
   const result = main.locator('[data-semantic-key="result"]').nth(1);
   const hit = result.getByRole('button', { name: /用户$/ }).first();
+  const firstResult = main.locator('[data-semantic-key="result"]').first().getByRole('button').first();
   await hit.waitFor();
   await finder.waitFor({ state: 'hidden' });
-  await main.locator('[data-semantic-key="result"]').first().getByRole('button').first()
-    .and(page.locator(':focus')).waitFor();
+  await firstResult.and(page.locator(':focus')).waitFor();
   const firstHit = main.locator('[data-semantic-key="result"]').first().getByRole('button', { name: /用户$/ }).first();
   assert.ok(await firstHit.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
   await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
   await finder.and(page.locator(':focus')).waitFor();
   assert.equal(await finder.inputValue(), keyword);
+  const refresh = Promise.withResolvers();
+  let failRefresh = false;
+  t.after(() => refresh.resolve());
+  await page.route('**/api/browser/command', async route => {
+    if (route.request().postDataJSON()?.command?.op !== 'search_history') return route.continue();
+    await refresh.promise;
+    if (failRefresh) return route.fulfill({ status: 503, json: { error: 'temporary service failure' } });
+    return route.continue();
+  });
   await main.getByRole('button', { name: '搜索', exact: true }).tap();
-  await hit.waitFor();
+  await main.getByRole('status').filter({ hasText: '正在搜索对话…' }).waitFor();
+  assert.equal(await finder.isVisible(), true);
+  assert.equal(await hit.isDisabled(), true);
+  refresh.resolve();
+  await finder.waitFor({ state: 'hidden' });
+  await firstResult.and(page.locator(':focus')).waitFor();
+  assert.equal(await hit.isEnabled(), true);
   await result.evaluate(card => {
     const main = card.closest('main');
     const summary = main.querySelector('[data-semantic-key="history-query-summary"]');
@@ -596,6 +623,19 @@ test('returning to a search result keeps its title readable below the large-type
     return card.firstElementChild.getBoundingClientRect().top >= summary.getBoundingClientRect().bottom - 1;
   });
   assert.equal(visibleTitle, true);
+  await main.getByRole('button', { name: '修改搜索条件', exact: true }).tap();
+  await finder.and(page.locator(':focus')).waitFor();
+  failRefresh = true;
+  await finder.press('Enter');
+  const retry = main.getByRole('button', { name: '重试搜索', exact: true });
+  await retry.waitFor();
+  assert.equal(await finder.inputValue(), keyword);
+  assert.equal(await hit.isEnabled(), true);
+  assert.ok(await retry.evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
+  failRefresh = false;
+  await retry.tap();
+  await firstResult.and(page.locator(':focus')).waitFor();
+  assert.equal(await finder.isVisible(), false);
 });
 
 test('a short touch search visit gives history room until the user begins a reply', { timeout: 30000 }, async t => {

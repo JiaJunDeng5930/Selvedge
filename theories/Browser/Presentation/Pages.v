@@ -476,13 +476,18 @@ Definition history_page snapshot s parent :=
  let reconnect:=Editors.reconnect_notice s parent "history-reconnect" in
  let availability input:=if pending then Busy "" else
    domain_availability(Selvedge.Browser.Session.Authoring.input_availability snapshot s input)in
+ let from_pager:=match State.search_request search with
+   |Some(State.SearchPending _ (State.SearchFromPager _))|Some(State.SearchFailed (State.SearchFromPager _))=>true
+   |_=>false end in
  let feedback:=if pending then [information parent "history-searching" Information.Status "正在搜索对话…"] else
    match State.search_request search,reconnect with
    |Some(State.SearchFailed _),[]=>match page with
      |None=>[information parent "search-error" Information.Status "未能完成搜索，请重试。"]
-     |Some _=>[information parent "search-error" Information.Status "未能加载目标页，请重试。";
+     |Some _=>[information parent "search-error" Information.Status
+         (if from_pager then "未能加载目标页，请重试。" else "搜索失败，仍显示上次结果。");
        declared parent Roles.Button(observe_control availability
-         (secondary "history/retry-page" "重试加载此页"(Input.SubmitHistorySearch Input.RetrySearchPage)))] end
+         (secondary "history/retry-page" (if from_pager then "重试加载此页" else "重试搜索")
+           (Input.SubmitHistorySearch Input.RetrySearchPage)))] end
    |_,_=>[] end in
  let submit:=observe_control availability(primary "history/submit" "搜索"(Input.SubmitHistorySearch Input.FirstSearchPage))in
  let project_choices:=Fields.ChoiceValue "" "全部"::map(fun p=>Fields.ChoiceValue(show_natural(project_id p))(project_name p))(value_or[](projects snapshot))in
@@ -507,7 +512,7 @@ Definition history_page snapshot s parent :=
     |_=>[]
     end);
   page_region results_parent Composition.HistoryResults Composition.BodyPosition
-   ((match page with
+   (((if from_pager then [] else feedback)++match page with
    |None=>[]
    |Some result=>match HistoryObservation.search_result(State.search_reply result)with
     |inr result=>
@@ -526,7 +531,7 @@ Definition history_page snapshot s parent :=
           (secondary "history/previous" "上一页"(Input.SubmitHistorySearch Input.PreviousSearchPage)))] end)++
       match HistoryObservation.next_cursor result with
       |Some _=>[declared parent Roles.Button(observe_control availability(secondary "history/more" "更多结果"(Input.SubmitHistorySearch Input.NextSearchPage)))]|None=>[]end)%list
-    |inl _=>[]end end)++feedback)%list].
+    |inl _=>[]end end)++if from_pager then feedback else [])%list].
 Definition shared_page snapshot s work parent :=
  match find_work work snapshot with
  |None=>missing parent "This Work no longer exists"

@@ -305,6 +305,26 @@ main:has([data-semantic-key="history-reconnect"]) [data-semantic-key="history/su
   font-weight: 600 !important;
 }
 
+/* Keep the pager and its feedback together without moving the last hit
+   when the request fails. Narrow layouts need room for a wrapped message. */
+[data-page-region="history-results"] {
+  flex-flow: row wrap !important;
+  align-items: center !important;
+  & > :is([data-semantic-key="result"], [data-semantic-key="history-empty"]) {
+    flex: 0 0 100% !important;
+  }
+  & > :is([role="status"], button) {
+    flex: none !important;
+    inline-size: auto !important;
+    max-inline-size: 100% !important;
+  }
+}
+@container workspace-browse (max-width: 29rem) {
+  [data-page-region="history-results"]:has(> :is([data-semantic-key="history/previous"], [data-semantic-key="history/more"])) {
+    padding-block-end: 3.5rem !important;
+  }
+}
+
 [data-page-region="history-results"]
   [data-semantic-key="result"] {
   gap: 0 !important;

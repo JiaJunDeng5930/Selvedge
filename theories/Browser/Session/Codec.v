@@ -49,14 +49,20 @@ Definition encode_search_page value:=JObject[
  ("path",JArray(map JString(search_page_path value)))].
 Definition decode_search_page value:=ticket<-natural_field "ticket" value;;
  reply<-field "reply" value;;path<-list_field as_string "path" value;;Some(SearchPage ticket reply path).
+Definition encode_search_target value:=match value with
+ |SearchFromQuery=>JNull |SearchFromPager path=>JArray(map JString path) end.
+Definition decode_search_target value:=match value with
+ |JNull=>Some SearchFromQuery
+ |JArray values=>option_map SearchFromPager(traverse as_string values)
+ |_=>None end.
 Definition encode_search_attempt value:=
  match value with
- |SearchPending ticket path=>JObject[("kind",JString "pending");("ticket",number ticket);("path",JArray(map JString path))]
- |SearchFailed path=>JObject[("kind",JString "failed");("path",JArray(map JString path))] end.
-Definition decode_search_attempt value:=path<-list_field as_string "path" value;;
+ |SearchPending ticket target=>JObject[("kind",JString "pending");("ticket",number ticket);("target",encode_search_target target)]
+ |SearchFailed target=>JObject[("kind",JString "failed");("target",encode_search_target target)] end.
+Definition decode_search_attempt value:=target<-bind(field "target" value)decode_search_target;;
  match string_field "kind" value with
- |Some "pending"=>ticket<-natural_field "ticket" value;;Some(SearchPending ticket path)
- |Some "failed"=>Some(SearchFailed path)
+ |Some "pending"=>ticket<-natural_field "ticket" value;;Some(SearchPending ticket target)
+ |Some "failed"=>Some(SearchFailed target)
  |_=>None end.
 Definition encode_search_message (value:N*string):=JObject[
  ("index",number(fst value));("query",JString(snd value))].

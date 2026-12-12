@@ -577,7 +577,14 @@ Export PublicationProof(a_prepared_document_has_no_prefix_authority,
     leaves the query available for retry. When a page is already visible, a
     paging failure leaves that page and its controls in place. The retry action
     requests the same page using its original cursor. The visible page and its
-    cursor change together when an accepted result arrives.
+    cursor change together when an accepted result arrives. An expanded query
+    stays open until its results arrive so a narrow screen moves focus only
+    to results that are ready to open. Keep feedback beside the query or
+    paging controls that started the request. Returning to the first page
+    from the pager uses the same cursor as submitting a query but the reader
+    is at the opposite end of the list. When a focused control disappears,
+    keep keyboard navigation with the current search unless the user has
+    already moved elsewhere.
 
     Chromium layout, font shaping, native modality, focus, storage, selection
     coordinates, media devices and parser observations remain physical boundaries.
