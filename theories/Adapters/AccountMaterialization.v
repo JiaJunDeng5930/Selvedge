@@ -69,6 +69,7 @@ Definition materialize_model source model generated key :=
   if has (get (get source "config") "profiles") key then reject "A configured profile conflicts with an account model"
   else let profile := model_profile source model in
     let generated := List.app generated [(key,profile)] in
+    if negb (has (get (get source "config") "reasoning_evaluators") "jev") then Accepted generated else
     bind (auto_policy profile model) (fun automatic => match automatic with
     | None => Accepted generated
     | Some value => let automatic_key := AccountNamespace.auto_key key in

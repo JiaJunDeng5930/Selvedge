@@ -84,7 +84,10 @@ test('conversation permission choices preserve the workspace limits after full a
 });
 
 test('conversation and board controls distinguish same-name configurations and exclude the review-only model', async t => {
-  const fixture = await browserFixture(t, { images: true });
+  const fixture = await browserFixture(t, { images: true, configOverrides: {
+    reasoning_evaluators: { jev: { provider: 'openrouter', model: 'test-jev',
+      endpoint: 'http://127.0.0.1:8080/decision', api_key_env: 'SELVEDGE_TEST_JEV' } },
+  } });
   const { page, upstream, command } = fixture;
   const delegate = upstream.options.respond;
   const requests = [];

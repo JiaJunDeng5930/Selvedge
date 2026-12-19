@@ -23,7 +23,7 @@ function complete(response, id, output) {
 
 test('a discovered Codex model completes multiple turns, independent title generation and native compaction', async t => {
   const upstream = await chatgptFixture(t);
-  const model = 'codex-lite-fixture';
+  const model = 'gpt-6.3-astra';
   const ordinary = [], titleRequests = [], compactions = [];
   const checkpoint = { type: 'compaction', id: 'cmp_fixture', encrypted_content: 'sealed checkpoint' };
   const reasoning = { type: 'reasoning', id: 'rs_fixture', summary: [], encrypted_content: 'sealed reasoning' };
@@ -37,7 +37,7 @@ test('a discovered Codex model completes multiple turns, independent title gener
         slug: model, visibility: 'list', use_responses_lite: true,
         context_window: null, max_context_window: 128000,
         default_reasoning_level: 'low', multi_agent_reasoning_effort: 'xhigh',
-        supported_reasoning_levels: ['low', 'xhigh', 'ultra'].map(effort => ({ effort })),
+        supported_reasoning_levels: ['low', 'xhigh', 'max', 'ultra', 'persistent'].map(effort => ({ effort })),
       }] }));
     }
     // All inference, including checkpoint creation, goes through one Codex SSE endpoint.
@@ -83,6 +83,8 @@ test('a discovered Codex model completes multiple turns, independent title gener
   assert.equal(catalog.ok, true, JSON.stringify(catalog));
   const profile = catalog.result.profiles.find(profile => profile.name === model);
   assert.ok(profile);
+  assert.equal(catalog.result.profiles.filter(candidate => candidate.name === model).length, 1,
+    'An account without Jev only offers efforts available through that account');
   const command = async input => {
     const { reply } = await running.service.command(input);
     assert.equal(reply.ok, true, JSON.stringify(reply));

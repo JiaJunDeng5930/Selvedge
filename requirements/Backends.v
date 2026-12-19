@@ -144,6 +144,11 @@ Export BackendHistory(inherited_open_call_retains_its_provider_pair,
     without changing the original positions and hashes used by receipts.
     This follows the provider's manual replay contract:
     https://developers.openai.com/api/docs/guides/reasoning.
+    Account login alone enables the catalog's fixed efforts. The separate
+    Astra adaptive preset requires a configured Jev evaluator, otherwise it
+    would fail before the first model call. Keep persistent operation an
+    explicit choice. Ultra uses the advertised multi-agent effort and asks
+    the model to use the task's own delegation tools.
     The automatic account preset selects configuration updates
     only when the catalog advertises [supports_reasoning_effort_updates]. False
     or omitted metadata selects the existing request-effort transport, as the

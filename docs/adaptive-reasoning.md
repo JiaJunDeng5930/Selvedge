@@ -38,7 +38,8 @@ Public task and tool content still leaves this computer for the chosen evaluator
 
 ## Use the login preset
 
-Sign in with the existing `bun host/cli.mjs login` command. When the account
+Sign in with the existing `bun host/cli.mjs login` command. Fixed efforts from the
+account catalog work with this login alone. When Jev is configured and the
 catalog advertises an Astra model (a slug ending in `-astra`), discovery also materializes
 `chatgpt/<account-namespace>/<slug>/~auto`. The preset keeps the same account and
 underlying model. Its only selectable reasoning setting is `auto`; the ordinary
