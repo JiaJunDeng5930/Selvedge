@@ -65,6 +65,7 @@ Definition resume row :=
  | Some offset, Some count => Interval offset (N.min (cursor row) (offset + N.min count maximum))
  | _, _ => newest (cursor row) end.
 
+Definition fits_tail row span := cursor row - first span <=? maximum.
 Definition selection destination row span :=
  let extent := cursor row in
  match destination with
@@ -72,12 +73,12 @@ Definition selection destination row span :=
    if contains span position then span else around extent position
  | Stay => if width span =? 0 then resume row else
    (* Keeping a reading position must not evict the streaming article when
-      its final record arrives. Grow the resident page without dropping its
-      first record. A historical page with a gap still needs explicit paging. *)
-   if (finish span =? observed row span) && (extent - first span <=? maximum)
-   then Interval (first span) extent else span
+      its final record arrives. A transcript can commit while a page is in
+      flight, so the returned cursor may already exceed the requested end.
+      Catch up whenever the whole interval fits without evicting the reader. *)
+   if fits_tail row span then Interval (first span) extent else span
  | Latest =>
-   if (0 <? width span) && (extent - first span <=? maximum) then Interval (first span) extent
+   if (0 <? width span) && fits_tail row span then Interval (first span) extent
    else newest extent
  end.
 Definition request_name action := match action with

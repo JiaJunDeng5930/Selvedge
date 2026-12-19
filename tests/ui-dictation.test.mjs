@@ -351,13 +351,22 @@ test('pointing at a streaming paragraph shares the range while writing and speec
     assert.equal(await draft.inputValue(), 'Unsent draft');
   };
   await verifyReading();
+  // Let another turn commit between requesting the page and observing its cursor.
+  await page.route('**/api/browser/state?history=*', async route => {
+    const turn = await running.service.journal.execute({ kind: 'command', command: {
+      op: 'record_speech_transcript', task_id, session_id: session, item_id: 'follow-up',
+      speaker: 'user', completion: 'completed', text: 'And the other assumption?',
+    } });
+    assert.equal(turn.reply.ok, true);
+    await route.continue();
+  }, { times: 1 });
   const committed = await running.service.journal.execute({ kind: 'command', command: {
     op: 'record_speech_transcript', task_id, session_id: session, item_id: 'local-discussion',
     speaker: 'assistant', completion: 'completed', text: 'Discussing this hypothesis',
   } });
   assert.equal(committed.reply.ok, true);
   const archive = main.locator('[data-semantic-key="voice-history"]');
-  await archive.locator('summary').waitFor();
+  await archive.locator('summary').filter({ hasText: '2 段转写' }).waitFor();
   assert.equal(await archive.evaluate(node => node.open), false);
   await verifyReading();
   finish(0);
@@ -379,4 +388,5 @@ test('pointing at a streaming paragraph shares the range while writing and speec
   assert.equal(await draft.inputValue(), 'Unsent draft');
   await archive.locator('summary').click();
   await archive.getByText('Discussing this hypothesis', { exact: true }).waitFor();
+  await archive.getByText('And the other assumption?', { exact: true }).waitFor();
 });
