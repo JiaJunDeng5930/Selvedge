@@ -586,7 +586,9 @@ through the ordinary composer. Cancel discards the recording. If the draft was
 edited while transcription was pending, the recognized text remains available
 for explicit insertion instead of replacing the new text.
 
-Start voice in an existing Task or directly from the new Task form. A new voice
+Select the waveform button beside the microphone to start GPT Live in an
+existing Task or on the new Task form. The button appears when voice is ready.
+The microphone menu still offers dictation and connection settings. A new voice
 conversation creates an ordinary idle Task with the selected execution settings;
 the task waits for a request addressed to it. During a call you can keep typing,
 send messages and operate the task. Select a passage in the conversation, even

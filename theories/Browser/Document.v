@@ -510,6 +510,7 @@ Definition heading_properties env (activity:bool) context :=
   Typography.Medium.
 Definition purpose_icon purpose := let purpose:=C.action_purpose purpose in match purpose with
  |C.OpenPanel "inspector" _ true=>Some "inspector-close"
+ |C.StartVoice=>Some "waveform"
  |C.MessageSubmission=>Some "arrow-up"|C.CreateItem=>Some "plus"|C.ProjectTaskCreation=>Some "conversation"
  |C.WorkCreation=>Some "plus"|C.EditItem=>Some "pencil"|C.NavigateTo icon|C.OpenPanel icon _ _=>Some icon
  |C.ApplicationSettings _=>Some "settings"|C.GlobalDestinations _=>Some "menu-lines"
@@ -1036,6 +1037,7 @@ Definition compile_element {A} (describe:A->C.purpose) env generation inherited_
  let help:=match Model.control_availability action with
  |Model.Unavailable reason|Model.Busy reason=>reason
  |_=>match purpose,role with
+   |C.StartVoice,_=>Model.control_label action
    |C.Connect true _,_=>"Connecting"
    |C.Connect false(Some reason),_=>reason
    |_,Roles.WorkOverviewButton count=>("Work overview · "++text_number count++" tab(s)")%string

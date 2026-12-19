@@ -997,6 +997,7 @@ dialog[data-semantic-key="side-conversation"] {
   border-inline-end: 1px solid var(--selvedge-border);
 }
 [data-semantic-key="composer/accessories"] > [data-file-picker],
+[data-semantic-key="composer/accessories"] > [data-semantic-key="speech/live"],
 [data-voice-controls] > summary {
   display: grid !important;
   place-items: center;
@@ -1011,6 +1012,31 @@ dialog[data-semantic-key="side-conversation"] {
 :is([data-semantic-key="composer/accessories"] > [data-file-picker], [data-voice-controls] > summary) > svg {
   inline-size: max(16px, .8em) !important;
   block-size: max(16px, .8em) !important;
+}
+[data-semantic-key="composer/accessories"] > [data-semantic-key="speech/live"] {
+  flex: none !important;
+  color: var(--selvedge-accent) !important;
+  gap: 0 !important;
+  & > [data-overflow-label] { display: none !important; }
+  & > svg {
+    inline-size: max(20px, .85em) !important;
+    block-size: max(20px, .85em) !important;
+    & > path { stroke-width: 2; }
+  }
+  &:is(:hover, :focus-visible) { background: var(--selvedge-accent-wash) !important; }
+}
+/* Keep the shortcut's help outside the draft, including a multiline draft. */
+:is([data-view^="main-task/"], [data-view^="side-task/"]) [data-composer-dock] {
+  anchor-scope: --live-draft;
+  anchor-name: --live-draft;
+  & [data-semantic-key="speech/live"]::after {
+    position-anchor: --live-draft;
+    position-area: none;
+    inset: auto auto anchor(top) anchor(left);
+  }
+}
+[data-page-region="composer-input"] [data-semantic-key="speech/live"]::after {
+  position-area: bottom;
 }
 [data-semantic-key="composer/accessories"] > :is([data-semantic-key="speech/status"], [data-semantic-key="speech/call-status"]) {
   flex: 1 1 7em;
@@ -1202,6 +1228,7 @@ dialog[data-semantic-key="side-conversation"] {
     block-size: 12px !important;
   }
   [data-semantic-key="composer/accessories"] > [data-file-picker],
+  [data-semantic-key="composer/accessories"] > [data-semantic-key="speech/live"],
   [data-voice-controls] > summary,
   [data-semantic-key="composer/permissions"],
   [data-semantic-key="composer/submit"] {

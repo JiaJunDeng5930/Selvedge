@@ -68,10 +68,23 @@ Definition begin_voice_availability speech realtime :=
      |None=>Unavailable (if realtime then "请选择支持实时语音的连接。" else "请选择支持听写的连接。")end
    end
  end.
+Definition voice_start s e speech :=
+ let audio:=begin_voice_availability speech true in
+ match e with
+ |Message task=>Some (Input.SpeechInput (Speech.BeginVoice task),audio)
+ |NewTask _=>Some (Input.BeginVoiceNew e,match audio with
+   |Available=>domain_availability(Authoring.new_voice_availability s e)
+   |reason=>reason end)
+ |_=>None end.
+Definition voice_shortcut parent (start:option (Input.input * availability)) :=
+ match start with
+ |Some (action,Available)=>[declared parent Roles.Button
+    (secondary "speech/live" "开始 GPT Live 语音对话" action)]
+ |_=>[]end.
 Definition editor_notice speech :=
  match Speech.current speech with
  |Speech.Voice _ _ _ _ _|Speech.EndingVoice _ _=>""|_=>Speech.notice speech end.
-Definition speech_controls s e revision parent (speech:Speech.speech) :=
+Definition speech_controls s e revision parent (speech:Speech.speech) start :=
  let draft:=match Draft.contents (State.current_draft s e) with
    |Draft.NewTaskBody message _ _ _ _ _ | Draft.MessageBody _ message _=>Draft.text_value message
    |_=>"" end in
@@ -93,13 +106,10 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
  let activity:=match Speech.current speech with
  |Speech.Idle|Speech.VoiceFinished _ _=>List.app[declared parent Roles.Button(Control "speech/dictate" "听写" Secondary
      (Input.SpeechInput(Speech.BeginDictation e revision))(begin_voice_availability speech false))]
-   (match e with
-    |Message task=>[declared parent Roles.Button(Control "speech/start-voice" "开始语音对话" Secondary
-      (Input.SpeechInput(Speech.BeginVoice task))(begin_voice_availability speech true))]
-    |NewTask _=>[declared parent Roles.Button(Control "speech/start-voice" "开始语音对话"Secondary(Input.BeginVoiceNew e)
-      (match begin_voice_availability speech true with
-       |Available=>domain_availability(Authoring.new_voice_availability s e)
-       |reason=>reason end))]|_=>[]end)
+   (match start with
+    |Some (action,availability)=>[declared parent Roles.Button
+       (Control "speech/start-voice" "开始语音对话" Secondary action availability)]
+    |None=>[]end)
  |Speech.Acquiring _ _ _=>[speech_status parent "正在请求麦克风权限…";cancel "取消"]
  |Speech.Recording _ _=>[speech_status parent "正在录音…";cancel "取消"]
  |Speech.Transcribing _ _=>[speech_status parent "正在转写…";cancel "取消"]

@@ -45,6 +45,7 @@ Definition editor_open owner state:=existsb(fun layer=>match State.layer_panel l
  |State.EditorPanel actual=>same_editor owner actual|_=>false end)(State.layers(State.navigation_state state)).
 Definition describe snapshot state input:P.purpose:=match input with
 |Input.Submit owner _=>editor_purpose owner
+|Input.SpeechInput (Speech.BeginVoice _)|Input.BeginVoiceNew _=>P.StartVoice
 |Input.NewCard _ trigger=>P.DialogTrigger P.CreateItem (panel_open trigger state)
 |Input.CreateWork=>P.WorkCreation
 |Input.BeginTask None=>P.CreateItem|Input.BeginTask(Some _)=>P.ProjectTaskCreation

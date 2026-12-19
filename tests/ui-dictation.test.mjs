@@ -25,6 +25,7 @@ test('the voice help opens the same conversation and leaves the guidance availab
   await tools.locator('summary').click();
   const guidance = tools.locator('[data-semantic-key="speech-microphone-unavailable"]');
   await guidance.waitFor();
+  assert.equal(await page.getByRole('button', { name: '开始 GPT Live 语音对话' }).count(), 0);
   assert.match(await guidance.textContent(), /当前地址无法使用麦克风。/);
   assert.ok(await tools.getByRole('button', { name: '听写', exact: true }).isDisabled());
   assert.ok(await tools.getByRole('button', { name: '开始语音对话', exact: true }).isDisabled());
@@ -316,10 +317,10 @@ test('pointing at a streaming paragraph shares the range while writing and speec
   const main = page.getByRole('main');
   const draft = main.getByRole('combobox', { name: 'Message', exact: true });
   await draft.fill('Unsent draft');
-  const menu = main.locator('details[data-voice-controls]');
-  await menu.locator('summary').click();
-  await menu.getByRole('button', { name: '开始语音对话' }).click();
+  const live = main.getByRole('button', { name: '开始 GPT Live 语音对话', exact: true });
+  await live.click();
   await main.locator('[data-semantic-key="voice-call-controls"]').waitFor();
+  assert.equal(await live.count(), 0);
   assert.equal(requests.length, 1);
   emit(0, Array.from({ length: 90 }, (_, n) => `段落 ${n} · 假设 🔭 · 结论\n\n`).join(''));
   const paragraph = main.getByText('段落 42 · 假设 🔭 · 结论', { exact: true });
@@ -385,6 +386,7 @@ test('pointing at a streaming paragraph shares the range while writing and speec
   assert.ok(Math.abs((await paragraph.boundingBox()).y - initial.y) < 3);
   await draft.fill('Unsent draft');
   await main.getByRole('button', { name: '结束语音对话' }).click();
+  await live.waitFor();
   assert.equal(await draft.inputValue(), 'Unsent draft');
   await archive.locator('summary').click();
   await archive.getByText('Discussing this hypothesis', { exact: true }).waitFor();
