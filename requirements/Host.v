@@ -368,7 +368,9 @@ Export Queries(audio_history_reads_one_task).
     to that turn or speaks an acknowledgement without a delegation. Only a request addressed to the writer can enqueue
     or steer that task. Tool work and agent investigations create separate tasks
     with the current workspace, approvals and remaining descendant budget.
-    Their receipts identify the worker and the first new history position.
+    Their receipts identify the worker and the position after its initial
+    request. A handoff may contain a tentative answer for investigation.
+    Neither live progress nor reconnect may replay it as a finding.
 
     Dictation edits an owned draft. Completed speech appends ordinary conversation
     history without scheduling inference; [transcript_commands_never_request_scheduling]

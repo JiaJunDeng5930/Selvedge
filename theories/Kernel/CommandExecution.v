@@ -341,7 +341,9 @@ Definition speech_assignment id (session_value identity_value : D.denote D.nonbl
    | None =>
      let worker := next_task value in
      CommandResult.decide value (Tasks.parallel_conversation (fun child =>
-       let start := N.pred (N.of_nat (task_history_length child)) in
+       (* The assignment contains the question and unverified background.
+          Only subsequent work can supply a result to the caller. *)
+       let start := N.of_nat (task_history_length child) in
        let receipt := SpeechDelegation id session identity (assignment_mode agent) (assignment_reference worker start) in
        CommandResult.Change (result worker start false)
          (append_task child (put_task id (append_history [receipt] parent) value)) [])

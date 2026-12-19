@@ -95,7 +95,8 @@ Definition acknowledge (s : session_state) (token reply : json) : session_state 
     (next,if transcript then if accepted then [Publish event] else [Reject (str (get reply "error") "message")]
      else List.app [AppendContext (JObject [("delegation_item_id",get event "provider_item");("channel",JString "commentary");
        ("text",JString (if accepted then str event "mode" ++ " accepted by task #" ++
-           decimal (nat_value (if has (get reply "result") "worker_id" then get (get reply "result") "worker_id" else task_id s))
+           decimal (nat_value (if has (get reply "result") "worker_id" then get (get reply "result") "worker_id" else task_id s)) ++
+           (if has (get reply "result") "worker_id" then ". Pending. Wait for the worker's result before reporting findings." else "")
          else "The work was rejected: " ++ str (get reply "error") "message"))])] reads)
   end.
 Definition progress (s : session_state) (token : N) (page : json) (updates : list json) : session_state * list primitive :=

@@ -402,6 +402,8 @@ test('a reader can delegate alongside a streaming task, discuss the result and a
   await eventually(() => fixture.requests.length === 3);
   fixture.finish(1, { text: 'The verified result is 687 days.' });
   await eventually(() => context('687 days'));
+  assert.equal(context('Check the selected assumption.'), false,
+    'The agent assignment is not a finding from the agent');
   delegate('tell', 'Tell the main writer what you found.');
   await eventually(() => context('send accepted'));
   assert.ok(observations.at(-1).recent_work.some(text => text.includes('687 days')));
@@ -425,6 +427,8 @@ test('a reader can delegate alongside a streaming task, discuss the result and a
   const resumedSocket = wire.sockets.at(-1);
   await eventually(() => resumedSocket.sent.some(item =>
     item.content?.some(part => part.text.includes('Tool work survived hangup.'))));
+  assert.equal(resumedSocket.sent.some(item => item.content?.some(part =>
+    part.text.includes('Use a local tool.') || part.text.includes('Check the selected assumption.'))), false);
   assert.equal(fixture.requests.length, 4);
   await service.audioStop(resumed.id, browser_id);
 });
