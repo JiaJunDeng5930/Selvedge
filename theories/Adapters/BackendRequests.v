@@ -94,11 +94,12 @@ Definition codex_message item :=
 Definition codex_reasoning_effort profile value :=
  let info := get profile "model_info" in
  let levels := map (fun level => get level "effort") (items (get info "supported_reasoning_levels")) in
+ let ordinary level := negb (existsb (String.eqb (text level)) ["ultra";"persistent"]) in
  if String.eqb (text value) "ultra" then
    let hint := get info "multi_agent_reasoning_effort" in
-   if is_text hint && negb (String.eqb (text hint) "ultra") && contains levels hint then hint
+   if is_text hint && ordinary hint && contains levels hint then hint
    else if contains levels (JString "max") then JString "max"
-   else match find (fun level => negb (String.eqb (text level) "ultra")) (rev levels) with
+   else match find ordinary (rev levels) with
      | Some effort => effort | None => JString "medium" end
  else if String.eqb (text value) "persistent" then JString "disabled"
  else value.
@@ -168,7 +169,10 @@ Definition output_limit effect :=
 Definition construct_request effect input reasoning limit
  : response_request (independent_kind (str effect "kind")) :=
  let independent := independent_kind (str effect "kind") in
- let instructions := if independent then get effect "instructions" else JString "" in
+ let instructions := if independent then get effect "instructions"
+   else if account (get effect "model") && String.eqb (text (effective_effort effect)) "ultra"
+   then JString "Use parallel agents proactively for independent investigations and verification when useful. Use the available fork_task tool with monitoring, respect descendant limits and user constraints, keep working concurrently, then integrate the results. Do not delegate if the user prohibits it."
+   else JString "" in
  let keep_reasoning := negb independent ||
    (String.eqb (str effect "kind") "approval" &&
      account (get effect "model") &&

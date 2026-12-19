@@ -39,10 +39,10 @@ Public task and tool content still leaves this computer for the chosen evaluator
 ## Use the login preset
 
 Sign in with the existing `bun host/cli.mjs login` command. When the account
-catalog advertises `gpt-6-astra`, discovery also materializes
-`chatgpt/<account-namespace>/gpt-6-astra/~auto`. It keeps the same account and
+catalog advertises an Astra model (a slug ending in `-astra`), discovery also materializes
+`chatgpt/<account-namespace>/<slug>/~auto`. The preset keeps the same account and
 underlying model. Its only selectable reasoning setting is `auto`; the ordinary
-Astra profile remains available independently.
+Astra profile remains available independently, including persistent mode when offered.
 
 The preset is ordinary profile data using the
 account's advertised effort levels, its default baseline, and evaluator name `jev`.

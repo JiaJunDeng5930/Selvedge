@@ -44,7 +44,8 @@ Definition baseline_value model (values : list label) first := match model.(mode
    then baseline else first
  | _ => first end.
 Definition auto_policy profile model : outcome (option json) :=
-  if String.eqb (model_id model) "gpt-6-astra" then match unique_efforts model with
+  if ends (model_id model) "-astra" then
+  match filter (fun level => negb (String.eqb (proj1_sig level) "persistent")) (unique_efforts model) with
   | [] => Accepted None
   | first::rest => let values := first::rest in
     if existsb (fun value => String.eqb (proj1_sig value) "auto") values then Accepted None
