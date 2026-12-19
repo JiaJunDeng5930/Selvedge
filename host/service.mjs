@@ -175,6 +175,11 @@ export class Service extends EventEmitter {
       // DEFENSE: Saved connection grants can refer to projects removed from the current journal; startup must report native configuration rejection.
       if (!grants.reply.ok) throw new Error(`ChatGPT connection configuration rejected: ${grants.reply.error.message}`);
       service.remote = await RemoteControl.open(service, { ...remoteOptions, deferConnect: holdEffects });
+      service.routeSpeech = audioOptions?.routeSpeech ?? (async source => {
+        const effect = boundary('audio.route_request', { account: source.account, speech: source.speech, background: source.background ?? null, profiles: service.config.profiles });
+        const items = await requestModel(effect, service.config, home, service.limits, { signal: source.signal });
+        return boundary('effect.task_text_text', { items });
+      });
       service.audio = audioFactory({ config: () => service.declaredConfig, home, ...audioOptions,
         onEvent: event => service.#audioEvent(event) });
       const receiver = config.execution_receiver;
@@ -220,6 +225,31 @@ export class Service extends EventEmitter {
     if (stream('notice', event)) this.#streams.set(key, stream);
     else this.#streams.delete(key);
     this.notify(event);
+    for (const session of this.#audioSessions.values()) {
+      if (!session.control('task_matches', event.task_id)) continue;
+      if (event.type === 'delta' || event.type === 'snapshot') {
+        this.#previewAudio(session, stream);
+      } else {
+        clearTimeout(session.previewTimer);
+        session.previewTimer = undefined;
+        session.preview = undefined;
+      }
+    }
+  }
+
+  #previewAudio(session, stream) {
+    if (session.previewTimer || session.control('status').phase !== 'ready') return;
+    session.previewTimer = setTimeout(() => {
+      session.previewTimer = undefined;
+      const parts = stream('snapshot')[0]?.parts;
+      if (!parts?.length) return;
+      const text = parts.at(-1).text;
+      const offset = session.preview?.index === parts.at(-1).output_index && text.startsWith(session.preview.text)
+        ? session.preview.text.length : 0;
+      session.preview = { text, index: parts.at(-1).output_index };
+      if (text.length > offset) void this.audio.appendContext(session.id,
+        boundary('audio.preview', { text: text.slice(offset) })).catch(error => this.notify({ type: 'diagnostic', message: error.message }));
+    }, 750);
   }
 
   #fatal(error) {
@@ -660,7 +690,7 @@ export class Service extends EventEmitter {
     if (this.#closing || this.#failure) return;
     const result = await this.#settleCompletion(input, () => this.#failureInput(effect,
       'External result cannot fit the kernel boundary'), handle);
-    this.#queueAudioProgress(effect.task_id);
+    if (effect.task_id != null) this.#queueAudioProgress(effect.task_id);
     if (model) {
       // DEFENSE: Cancellation may occur while model completion is committing; do not record stale cache activity after the request was aborted.
       if (observation && !signal.aborted) {
@@ -992,7 +1022,9 @@ export class Service extends EventEmitter {
 
   async #submitCommand(intent, browserRequest, observe) {
     const submission = await this.#prepareSubmission(intent);
-    return this.journal.execute({ kind: 'command', ...submission }, observe, browserRequest);
+    const committed = await this.journal.execute({ kind: 'command', ...submission }, observe, browserRequest);
+    if (committed.reply.ok && ['send', 'steer'].includes(intent.op)) this.#queueAudioProgress(intent.task_id);
+    return committed;
   }
 
   refreshAccounts() {
@@ -1046,7 +1078,8 @@ export class Service extends EventEmitter {
       const plan = this.#audioAdmission('create', { browser_id, session_count, task_valid: reply.ok });
       const id = randomUUID();
       const generation = randomUUID();
-      session = { id, task_id, generation, started: Date.now(), progress: Promise.resolve(),
+      session = { id, task_id, generation, workers: new Map(), routing: new Set(), controller: new AbortController(),
+        work: [], pointer: null, started: Date.now(), progress: Promise.resolve(),
         maximum: plan.session_max_ms, connectMaximum: plan.connect_timeout_ms,
         control: audioSession({ id, task_id, generation, browser_id, cursor: reply.result.cursor }) };
       this.#audioSessions.set(id, session);
@@ -1055,7 +1088,9 @@ export class Service extends EventEmitter {
     const { id, generation } = session;
     try {
       const initial_items = boundary('audio.initial_context', { messages: page.messages });
-      const result = await this.audio.createSession({ id, generation, connection, task_id, sdp, initial_items, signal });
+      session.assignments = page.workers;
+      const result = await this.audio.createSession({ id, generation, connection, task_id, sdp, initial_items, signal,
+        onAuthorized: account => { session.account = account; } });
       // DEFENSE: A page can disappear after receiving the SDP response but before opening its owner event stream.
       await this.#applyAudio(session, { kind: 'connected', generation });
       return result;
@@ -1087,6 +1122,13 @@ export class Service extends EventEmitter {
     return () => this.off('audio', receive);
   }
 
+  async audioReading(id, browser_id, pointer) {
+    const session = this.#ownedAudio(id, browser_id);
+    const context = boundary('audio.reading', { task_id: session.task_id, pointer });
+    await this.audio.appendContext(id, context);
+    session.pointer = pointer;
+  }
+
   async audioDisconnect(id, browser_id) {
     // DEFENSE: The stop response can close SSE after the same physical session has already been released.
     if (!this.#audioSessions.has(id)) return;
@@ -1115,9 +1157,24 @@ export class Service extends EventEmitter {
     return this.journal.execute({ kind: 'command', command });
   }
 
+  async #watchAssignment(session, assignment) {
+    const task_id = assignment.worker_id;
+    const key = naturalKey(task_id);
+    if (session.workers.has(key)) return;
+    const { id, generation } = session;
+    const worker = { id, task_id, generation, parent: session, assignment, progress: Promise.resolve(),
+      control: audioSession({ id, generation, task_id, cursor: assignment.after }) };
+    session.workers.set(key, worker);
+    await this.#applyAudio(worker, { kind: 'event', generation, event: { type: 'ready' } });
+  }
+
   async #applyAudio(session, observation) {
+    if (session.parent?.controller.signal.aborted) return;
     return interpretAudioControl(session.control('observe', observation), {
-      emit: event => { this.emit('audio', event); },
+      emit: event => {
+        if (session.parent && event.type === 'ready') return;
+        this.emit('audio', event);
+      },
       journal: async (token, command) => {
         let result;
         try { result = await this.#speechCommand(command); }
@@ -1127,17 +1184,27 @@ export class Service extends EventEmitter {
           throw error;
         }
         await this.#applyAudio(session, { kind: 'ack', generation: observation.generation, token, reply: result.reply });
+        if (command.op === 'accept_speech_delegation' && result.reply.ok) {
+          const receipt = result.reply.result;
+          this.emit('audio', { session_id: session.id, task_id: session.task_id,
+            ...boundary('audio.work_feedback', { result: receipt, mode: command.mode, task_id: session.task_id }) });
+          if (receipt.worker_id != null) await this.#watchAssignment(session, { ...receipt, mode: command.mode });
+        }
       },
       context: context => this.audio.appendContext(session.id, context),
       contexts: async (token, contexts) => {
         try {
-          for (const context of contexts) await this.audio.appendContext(session.id, context);
+          for (const context of contexts) {
+            await this.audio.appendContext(session.id, context);
+            if (session.parent) session.parent.work = boundary('audio.remember_work',
+              { work: session.parent.work, text: context.text });
+          }
           await this.#applyAudio(session, { kind: 'delivered', generation: observation.generation, token });
         } catch (error) {
           await this.#applyAudio(session, { kind: 'progress_failed', generation: observation.generation, token, message: error.message });
         }
       },
-      timer: () => this.#audioTimer(session, session.maximum - (Date.now() - session.started)),
+      timer: () => !session.parent && this.#audioTimer(session, session.maximum - (Date.now() - session.started)),
       connectTimer: () => this.#audioTimer(session, session.connectMaximum),
       stop: async () => {
         await this.audio.stopSession(session.id);
@@ -1145,6 +1212,8 @@ export class Service extends EventEmitter {
       },
       release: () => {
         clearTimeout(session.timer);
+        clearTimeout(session.previewTimer);
+        session.controller.abort();
         if (this.#audioSessions.get(session.id) === session) this.#audioSessions.delete(session.id);
       },
       read: (token, after) => {
@@ -1153,7 +1222,15 @@ export class Service extends EventEmitter {
           if (this.#closing || this.#failure) return;
           const result = await this.command({ op: 'read', task_id: session.task_id, after, limit: 100 });
           if (!result.reply.ok) throw new Error(result.reply.error.message);
-          await this.#applyAudio(session, { kind: 'page', generation: observation.generation, token, page: result.reply.result });
+          const page = result.reply.result;
+          await this.#applyAudio(session, { kind: 'page', generation: observation.generation, token, page });
+          if (session.parent && !session.parent.controller.signal.aborted && page.task.status_label !== session.lastStatus) {
+            session.lastStatus = page.task.status_label;
+            this.emit('audio', { session_id: session.id, task_id: session.parent.task_id,
+              ...boundary('audio.work_feedback', {
+                result: { worker_id: session.task_id, status_label: page.task.status_label }, mode: session.assignment.mode,
+              }) });
+          }
         }).catch(error => this.#applyAudio(session, { kind: 'progress_failed', generation: observation.generation, token, message: error.message }));
       },
     });
@@ -1174,13 +1251,50 @@ export class Service extends EventEmitter {
     const session = this.#audioSessions.get(event.session_id);
     // DEFENSE: A physical callback can arrive after the matching session has been released.
     if (!session) return;
+    if (event.type === 'delegation') {
+      const key = event.turn_id ?? event.delegation_id;
+      if (session.generation !== event.generation || session.routing.has(key)) return;
+      session.routing.add(key);
+      // The audio FIFO must remain available to commit new turns while intent inference runs.
+      void this.#routeAudio(session, event).catch(error => {
+        // DEFENSE: A rejected routing request cannot be treated as an instruction to the main writer.
+        if (!session.controller.signal.aborted) this.emit('audio', { type: 'work', session_id: session.id,
+          task_id: session.task_id, text: `语音请求未能确认 · ${error.message}` });
+      });
+      return;
+    }
     await this.#applyAudio(session, { kind: 'event', event, generation: event.generation });
+    if (event.type === 'ready') {
+      for (const assignment of session.assignments) await this.#watchAssignment(session, assignment);
+      for (const stream of this.#streams.values()) {
+        if (session.control('task_matches', stream('snapshot')[0]?.task_id)) this.#previewAudio(session, stream);
+      }
+    }
+  }
+
+  async #routeAudio(session, event) {
+    const { pointer, task_id, account, generation } = session;
+    const { signal } = session.controller;
+    const request = { signal, account, speech: event.text };
+    const answer = await this.routeSpeech(request);
+    signal.throwIfAborted();
+    const routed = boundary('audio.route_result', { event, answer });
+    if (routed) {
+      const { reply } = await this.journal.execute({ kind: 'read_audio_context', task_id });
+      if (!reply.ok) throw new Error(reply.error.message);
+      const background = boundary('audio.handoff_context', { pointer, work: session.work, messages: reply.result.messages });
+      const note = await this.routeSpeech({ ...request, background });
+      signal.throwIfAborted();
+      const assignment = boundary('audio.assignment', { event: routed, pointer, note });
+      await this.#applyAudio(session, { kind: 'event', event: assignment, generation });
+    } else if (event.provider_item) await this.audio.appendContext(session.id, { channel: 'commentary', delegation_item_id: event.provider_item,
+      text: 'Discussion only. No task started. Ask for clarification if action was intended.' });
   }
 
   #queueAudioProgress(task_id) {
     for (const session of this.#audioSessions.values()) {
-      if (!session.control('task_matches', task_id)) continue;
-      void this.#applyAudio(session, { kind: 'progress', generation: session.generation });
+      const target = session.control('task_matches', task_id) ? session : session.workers.get(naturalKey(task_id));
+      if (target) void this.#applyAudio(target, { kind: 'progress', generation: session.generation });
     }
   }
 

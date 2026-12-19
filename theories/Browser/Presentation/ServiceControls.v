@@ -68,6 +68,9 @@ Definition begin_voice_availability speech realtime :=
      |None=>Unavailable (if realtime then "请选择支持实时语音的连接。" else "请选择支持听写的连接。")end
    end
  end.
+Definition editor_notice speech :=
+ match Speech.current speech with
+ |Speech.Voice _ _ _ _ _|Speech.EndingVoice _ _=>""|_=>Speech.notice speech end.
 Definition speech_controls s e revision parent (speech:Speech.speech) :=
  let draft:=match Draft.contents (State.current_draft s e) with
    |Draft.NewTaskBody message _ _ _ _ _ | Draft.MessageBody _ message _=>Draft.text_value message
@@ -120,7 +123,7 @@ Definition speech_controls s e revision parent (speech:Speech.speech) :=
         Roles.Content (ExternalLink ("/voice-help.html?draft="++(if String.eqb draft "" then "0" else "1")++
           match e with |Message task=>"&conversation="++show_natural task|_=>""end)) []]
     |_=>[]end)(List.app activity(List.app
-   (if String.eqb(Speech.notice speech)""then[]else[read_only parent "speech-notice" "语音"(Speech.notice speech)])
+   (if String.eqb(editor_notice speech)""then[]else[read_only parent "speech-notice" "语音"(editor_notice speech)])
    [speech_button parent "refresh" "刷新音频连接"free Speech.Refresh])))).
 Definition attachment_node e parent (file:Domain.attachment) :=
  let id:=Domain.attachment_id file in

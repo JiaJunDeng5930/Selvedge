@@ -71,15 +71,7 @@ Proof.
   change (initial_context assistant content source = success result) in accepted.
   unfold initial_context in accepted.
   inversion accepted; subst result; clear accepted. split; [reflexivity|].
-  change (forallb initial_item (flat_map (initial_history_item assistant content) (items (get source "messages"))) = true).
-  induction (items (get source "messages")) as [|message rest remaining]; [reflexivity|].
+  change (forallb initial_item (flat_map (initial_history_item assistant (brief content)) (recent_messages assistant source)) = true).
+  induction (recent_messages assistant source) as [|message rest remaining]; [reflexivity|].
   cbn [flat_map]. rewrite forallb_app, initial_history_items_are_valid, remaining. reflexivity.
-Qed.
-
-Theorem transcript_tail_preserves_unrelated_utterance : forall pending completed,
-  starts pending completed = false -> starts completed pending = false ->
-  transcript_tail pending completed = pending.
-Proof.
-  intros pending completed H1 H2.
-  unfold transcript_tail. now rewrite H1,H2.
 Qed.

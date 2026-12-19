@@ -464,6 +464,10 @@ export async function startServer(options) {
           json(response, 200, { ok: true, result: await service.refreshAccounts() });
           return;
         },
+        audio_reading: async body => {
+          await service.audioReading(url.pathname.split('/')[4], url.searchParams.get('browser_id'), body);
+          json(response, 200, {});
+        },
         audio_create: async (body) => {
           const operation = requestSignal(request, response);
           try { json(response, 200, await service.audioCreate(body, { signal: operation.signal })); }

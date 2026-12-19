@@ -166,10 +166,7 @@ test('a draft waits for dictation with the menu closed and sends the completed t
   assert.equal((await receipt.json()).reply.ok, true);
 });
 
-test('ending a voice conversation shows progress until its spoken words enter history', async t => {
-  const { page, running, command } = await browserFixture(t);
-  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
-  const { task } = await command({ op: 'read', task_id });
+async function voicePeer(page) {
   await page.addInitScript(() => {
     const track = { enabled: false, stop() { window.fixtureTrackStopped = true; } };
     navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [track], getAudioTracks: () => [track] });
@@ -200,6 +197,14 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   }));
   const session = 'voice-hangup-fixture';
   await page.route('**/api/audio/sessions', route => route.fulfill({ json: { id: session, sdp: 'fixture answer' } }));
+  return session;
+}
+
+test('ending a voice conversation shows progress until its spoken words enter history', async t => {
+  const { page, running, command } = await browserFixture(t);
+  const { task_id } = await command({ op: 'create_idle', profile: 'demo' });
+  const { task } = await command({ op: 'read', task_id });
+  const session = await voicePeer(page);
   const stopping = Promise.withResolvers();
   const drained = Promise.withResolvers();
   t.after(() => drained.resolve());
@@ -294,4 +299,84 @@ test('ending a voice conversation shows progress until its spoken words enter hi
   await settings.getByRole('button', { name: spokenTitle, exact: true }).click();
   await main.getByRole('heading', { name: spokenTitle, exact: true }).waitFor();
   await main.locator('[data-reading-root]').getByText(transcript, { exact: true }).waitFor();
+});
+
+test('pointing at a streaming paragraph shares the range while writing and speech stay independent', async t => {
+  const { page, command, requests, emit, finish, running } = await browserFixture(t);
+  const session = await voicePeer(page);
+  const selections = [];
+  await page.route(`**/api/audio/sessions/${session}/reading?*`, route => {
+    selections.push(route.request().postDataJSON());
+    return route.fulfill({ json: {} });
+  });
+  await page.route(`**/api/audio/sessions/${session}/stop?*`, route => route.fulfill({ json: { transcripts: 0 } }));
+  const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Write a long lesson' });
+  await page.goto(`${running.address}/#conversation=${task_id}`);
+  await page.reload();
+  const main = page.getByRole('main');
+  const draft = main.getByRole('combobox', { name: 'Message', exact: true });
+  await draft.fill('Unsent draft');
+  const menu = main.locator('details[data-voice-controls]');
+  await menu.locator('summary').click();
+  await menu.getByRole('button', { name: '开始语音对话' }).click();
+  await main.locator('[data-semantic-key="voice-call-controls"]').waitFor();
+  assert.equal(requests.length, 1);
+  emit(0, Array.from({ length: 90 }, (_, n) => `段落 ${n} · 假设 🔭 · 结论\n\n`).join(''));
+  const paragraph = main.getByText('段落 42 · 假设 🔭 · 结论', { exact: true });
+  await paragraph.waitFor();
+  const pointed = page.waitForRequest(`**/api/audio/sessions/${session}/reading?*`);
+  await paragraph.evaluate(node => {
+    node.scrollIntoView({ block: 'center' });
+    const text = node.firstChild;
+    const start = text.data.indexOf('假设');
+    const range = new Range();
+    range.setStart(text, start);
+    range.setEnd(text, start + '假设 🔭'.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await pointed;
+  const initial = await paragraph.boundingBox();
+  emit(0, 'The writer continues.\n\n');
+  await page.evaluate(() => window.fixtureVoiceEvent({ type: 'transcript', role: 'assistant', text: 'Discussing this hypothesis' }));
+  await main.getByText('The writer continues.', { exact: true }).waitFor();
+  assert.equal(selections.at(-1).task_id, task_id);
+  assert.equal(selections.at(-1).selection, '假设 🔭');
+  assert.match(selections.at(-1).before, /段落 42/);
+  assert.match(selections.at(-1).after, /结论/);
+  assert.equal(await page.evaluate(() => getSelection().toString()), '假设 🔭');
+  const verifyReading = async () => {
+    await page.waitForFunction(() => getSelection().toString() === '假设 🔭');
+    assert.ok(Math.abs((await paragraph.boundingBox()).y - initial.y) < 3);
+    assert.equal(await draft.inputValue(), 'Unsent draft');
+  };
+  await verifyReading();
+  const committed = await running.service.journal.execute({ kind: 'command', command: {
+    op: 'record_speech_transcript', task_id, session_id: session, item_id: 'local-discussion',
+    speaker: 'assistant', completion: 'completed', text: 'Discussing this hypothesis',
+  } });
+  assert.equal(committed.reply.ok, true);
+  const archive = main.locator('[data-semantic-key="voice-history"]');
+  await archive.locator('summary').waitFor();
+  assert.equal(await archive.evaluate(node => node.open), false);
+  await verifyReading();
+  finish(0);
+  await main.getByRole('status').filter({ hasText: /^执行中$/u }).waitFor({ state: 'hidden' });
+  await paragraph.waitFor();
+  await verifyReading();
+  assert.equal(await draft.inputValue(), 'Unsent draft');
+  await draft.focus();
+  await page.evaluate(() => window.fixtureVoiceEvent({ type: 'work', text: '子代理 #1 · 处理中' }));
+  await main.getByText('子代理 #1 · 处理中', { exact: true }).waitFor();
+  assert.equal(await draft.evaluate(node => document.activeElement === node), true);
+  await draft.fill('Check the units in the derivation.');
+  await draft.press('Enter');
+  await main.getByText('Check the units in the derivation.', { exact: true }).waitFor();
+  await main.getByRole('button', { name: '返回最新消息', exact: true }).waitFor();
+  assert.ok(Math.abs((await paragraph.boundingBox()).y - initial.y) < 3);
+  await draft.fill('Unsent draft');
+  await main.getByRole('button', { name: '结束语音对话' }).click();
+  assert.equal(await draft.inputValue(), 'Unsent draft');
+  await archive.locator('summary').click();
+  await archive.getByText('Discussing this hypothesis', { exact: true }).waitFor();
 });

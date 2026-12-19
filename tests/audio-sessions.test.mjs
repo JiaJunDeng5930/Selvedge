@@ -46,6 +46,7 @@ function transport(upgradeStatus = () => undefined) {
     sockets, calls,
     options: {
       WebSocketImpl: Socket,
+      routeSpeech: async () => JSON.stringify({ mode: 'discuss', note: '' }),
       authorityFactory: () => ({
         async connections() { return [{ id: 'audio-fixture', source: 'chatgpt_audio', authorized: true }]; },
         async authorize() { return { headers: {}, account_id: 'test-account' }; },
@@ -124,7 +125,9 @@ test('a spoken title and a later written title keep their first eligible source 
 });
 
 test('voice control resolves referenced turns, commits before publication and flushes tails once', async t => {
-  const { service, wire, task_id, read } = await serviceFixture(t);
+  const wire = transport();
+  wire.options.routeSpeech = async () => JSON.stringify({ mode: 'send', note: '' });
+  const { service, task_id, read } = await serviceFixture(t, wire);
   const published = [];
   const visibleCommits = [];
   service.on('audio', event => {
@@ -138,12 +141,13 @@ test('voice control resolves referenced turns, commits before publication and fl
   socket.provider({ type: 'delegation.created', item: { type: 'delegation', target: 'client', id: 'work', user_bidi_turn_id: 'turn', content: [] } });
   socket.provider({ type: 'delegation.created', item: { type: 'delegation', target: 'client', id: 'next-work', user_bidi_turn_id: 'turn', content: [] } });
   socket.provider({ type: 'turn.created', turn: { role: 'user', id: 'turn', transcript: 'Please explain the answer' } });
+  assert.equal(socket.sent.some(event => event.delegation_item_id === 'work'), false);
+  socket.provider({ type: 'turn.done', turn: { role: 'user', id: 'turn', transcript: 'Please explain the answer in full' } });
   const accepted = await eventually(() => socket.sent.find(event => event.type === 'delegation.context.append' && event.delegation_item_id === 'work'));
   assert.ok(accepted.content.some(part => typeof part.text === 'string' && part.text.trim()),
     'The committed delegation supplies feedback to the voice session');
-  assert.ok((await read()).some(message => message.role === 'speech_delegation_receipt' && message.delegation_id === 'work' && message.content === 'Please explain the answer'));
-  await eventually(() => socket.sent.some(event => event.type === 'delegation.context.append' && event.delegation_item_id === 'next-work'));
-  assert.deepEqual((await read()).filter(message => message.role === 'speech_delegation_receipt').map(message => message.delegation_id), ['work', 'next-work']);
+  assert.ok((await read()).some(message => message.role === 'speech_delegation_receipt' && message.delegation_id === 'work' && message.content.includes('Please explain the answer in full')));
+  assert.deepEqual((await read()).filter(message => message.role === 'speech_delegation_receipt').map(message => message.delegation_id), ['work']);
   socket.provider({ type: 'output_transcript.added', item: { text: 'unfinished answer' } });
   await eventually(() => published.some(event => event.type === 'transcript' && event.text === 'unfinished answer'));
   await Promise.all([service.audioStop(result.id, 'browser'), service.audioDisconnect(result.id, 'browser')]);
@@ -272,6 +276,8 @@ test('stopping voice drains received transcripts and its final tail once into Ta
   const session = await service.audioCreate({ browser_id: 'browser', connection: 'audio-fixture', task_id, sdp: 'v=0' });
   await eventually(() => events.some(event => event.type === 'ready'));
   const socket = wire.sockets[0];
+  socket.provider({ type: 'output_transcript.added', item: { text: 'Yes, first draft' } });
+  socket.provider({ type: 'turn.created', turn: { role: 'assistant', id: 'first', transcript: 'Yes, first draft' } });
   socket.provider({ type: 'turn.done', turn: { role: 'assistant', id: 'first', transcript: 'first committed answer' } });
   socket.provider({ type: 'turn.done', turn: { role: 'assistant', id: 'second', transcript: 'second received answer' } });
   socket.provider({ type: 'output_transcript.added', item: { text: 'latest unfinished tail' } });
@@ -338,4 +344,87 @@ test('accepted Task progress reaches the active voice provider', async t => {
     return messages.every(message => progress.some(text => text.includes(message)));
   });
   await service.audioStop(session.id, 'browser');
+});
+
+test('a reader can delegate alongside a streaming task, discuss the result and address the writer once', async t => {
+  const wire = transport();
+  const decisions = [
+    { mode: 'discuss', note: '' },
+    { mode: 'agent', note: 'Check the selected assumption.' },
+    { mode: 'live', note: 'Use a local tool.' },
+    { mode: 'send', note: 'The source gives a different period.' },
+  ];
+  const observations = [];
+  wire.options.routeSpeech = async ({ background }) => {
+    observations.push(background);
+    return background ? decisions.shift().note : JSON.stringify(decisions[0].mode === 'discuss' ? decisions.shift() : decisions[0]);
+  };
+  const fixture = await interactiveMarkdownFixture({ audioOptions: wire.options });
+  t.after(() => fixture.close());
+  const { service } = fixture.running;
+  const command = async input => {
+    const { reply } = await fixture.command(input);
+    assert.ok(reply.ok, JSON.stringify(reply));
+    return reply.result;
+  };
+  const { task_id } = await command({ op: 'create', profile: 'interactive', message: 'Write a report.' });
+  await eventually(() => fixture.requests.length === 1);
+  fixture.emit(0, 'The orbital period is 600 days.');
+  const browser_id = 'shared-reading';
+  const { id } = await service.audioCreate({ browser_id, task_id, connection: 'audio-fixture', sdp: 'v=0' });
+  const socket = wire.sockets[0];
+  const context = phrase => socket.sent.some(item => item.content?.some(part => part.text.includes(phrase)));
+  await eventually(() => context('600 days'));
+  const pointer = { task_id, anchor: 'stream-0', end_anchor: 'stream-0', offset: 22, before: 'period is ', selection: '600 days', after: '.' };
+  await assert.rejects(service.audioReading(id, 'other-browser', pointer));
+  await assert.rejects(service.audioReading(id, browser_id, { ...pointer, task_id: task_id + 1 }));
+  await service.audioReading(id, browser_id, pointer);
+  assert.ok(context('Current reading selection'));
+  socket.provider({ type: 'turn.created', turn: { id: 'empty', role: 'user', transcript: '' } });
+  socket.provider({ type: 'turn.done', turn: { id: 'empty', role: 'user', transcript: ' ' } });
+  const privateText = 'A private tangent about Mars';
+  socket.provider({ type: 'turn.done', turn: { id: 'quiet', role: 'user', transcript: privateText } });
+  function delegate(id, text) {
+    socket.provider({ type: 'delegation.created', item: { id, type: 'delegation', target: 'client',
+      content: [{ type: 'input_text', text }] } });
+  }
+  await eventually(() => observations.length === 1);
+  assert.equal(fixture.requests.length, 1);
+  socket.provider({ type: 'turn.done', turn: { role: 'user', id: 'verify', transcript: 'Ask an agent to verify this.' } });
+  socket.provider({ type: 'delegation.created', item: { id: 'late', type: 'delegation', target: 'client',
+    user_bidi_turn_id: 'verify', content: [] } });
+  await eventually(() => fixture.requests.length === 2);
+  assert.equal(observations[1], undefined);
+  assert.deepEqual(observations[2].reading, pointer);
+  assert.equal(fixture.requests[0].closed, false);
+  await command({ op: 'send', task_id, message: 'Include the units.' });
+  delegate('tool', 'Look it up yourself.');
+  await eventually(() => fixture.requests.length === 3);
+  fixture.finish(1, { text: 'The verified result is 687 days.' });
+  await eventually(() => context('687 days'));
+  delegate('tell', 'Tell the main writer what you found.');
+  await eventually(() => context('send accepted'));
+  assert.ok(observations.at(-1).recent_work.some(text => text.includes('687 days')));
+  const parent = await command({ op: 'read', task_id });
+  const receipts = parent.messages.filter(item => item.role === 'speech_delegation_receipt');
+  assert.deepEqual(receipts.map(item => item.mode), ['agent', 'live', 'send']);
+  assert.notEqual(receipts[0].worker_id, receipts[1].worker_id);
+  assert.ok(socket.sent.every(item => item.channel === 'commentary'));
+  await service.audioStop(id, browser_id);
+  fixture.finish(2, { text: 'Tool work survived hangup.' });
+  fixture.finish(0);
+  await eventually(() => fixture.requests.length === 4);
+  const request = JSON.stringify(fixture.requests[3].input);
+  assert.ok(request.includes('Include the units.') && request.includes('different period'));
+  assert.ok(!request.includes(privateText) && !request.includes('Look it up yourself.'));
+  fixture.finish(3, { text: 'Revised.' });
+  const work = await taskIdle(service, receipts[1].worker_id);
+  assert.match(JSON.stringify(work.messages), /Tool work survived hangup/);
+  await taskIdle(service, task_id);
+  const resumed = await service.audioCreate({ browser_id, task_id, connection: 'audio-fixture', sdp: 'v=0' });
+  const resumedSocket = wire.sockets.at(-1);
+  await eventually(() => resumedSocket.sent.some(item =>
+    item.content?.some(part => part.text.includes('Tool work survived hangup.'))));
+  assert.equal(fixture.requests.length, 4);
+  await service.audioStop(resumed.id, browser_id);
 });

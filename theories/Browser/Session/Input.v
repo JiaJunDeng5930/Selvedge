@@ -102,7 +102,7 @@ Definition acknowledges_feedback (incoming:input) := match incoming with
  |Speech.LoginBrowserOpened _|Speech.LoginCodeReceived _ _ _ _|Speech.LoginFinished _ _|Speech.LoginCopyFinished _ _
  |Speech.Refresh|Speech.Capabilities _|Speech.CapabilitiesFailed _
  |Speech.Captured _ _ _|Speech.Transcribed _ _|Speech.TaskCreated _ _
- |Speech.VoiceReady _|Speech.VoiceObserved _ _|Speech.LiveText _ _|Speech.Failed _ _|Speech.Ended _ _
+ |Speech.VoiceReady _|Speech.VoiceObserved _ _|Speech.WorkNotice _ _|Speech.LiveText _ _|Speech.Failed _ _|Speech.Ended _ _
  |Speech.VoiceSettled _ _
  |Speech.Released=>false
  |_=>true end

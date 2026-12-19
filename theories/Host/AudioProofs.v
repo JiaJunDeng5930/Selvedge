@@ -9,7 +9,7 @@ Theorem stop_closes_stream : forall state message,
 Proof.
   intros [identity phase sequence user assistant turns pending] message.
   destruct phase; unfold AudioState.stop; cbn [AudioState.phase AudioState.user_tail AudioState.assistant_tail AudioState.completed];
-    destruct (String.eqb user ""); destruct (String.eqb assistant ""); reflexivity.
+    destruct (Utf8.nonblank (words user)); destruct (Utf8.nonblank (words assistant)); reflexivity.
 Qed.
 
 Theorem closing_stream_flushes_at_most_once : forall state message,

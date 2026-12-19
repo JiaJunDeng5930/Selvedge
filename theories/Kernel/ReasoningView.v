@@ -25,7 +25,7 @@ Definition public_context value := let value := provider_value value in
  | "reasoning" => Some (text_message "reasoning_summary" (public_parts_text (array_default "summary" value)))
  | _ => None end.
 Definition public_message (message : message) := match message with
- | SpeechTranscript _ _ _ who _ text => Some (text_message (match who with UserSpeaker => "user" | AssistantSpeaker => "assistant" end) text)
+ | SpeechTranscript _ _ _ _ _ _ => None
  | UserMessage content => Some (text_message "user" (Domain.content_text content))
  | AssistantMessage _ text => Some (text_message "assistant" text)
  | FailureMessage text => Some (text_message "error" text)

@@ -89,7 +89,7 @@ Definition audio_kind (source : json) :=
     if existsb (String.eqb kind) ["capabilities";"transcribe";"sessions";"login"]
     then if String.eqb kind "sessions" then "create" else kind else ""
   | ["";"api";"audio";"sessions";id;kind] =>
-    if negb (String.eqb id "") && existsb (String.eqb kind) [(ModelResultDeclarations.http_action_name ModelResultDeclarations.Http_events);"stop"] then kind else ""
+    if negb (String.eqb id "") && existsb (String.eqb kind) [(ModelResultDeclarations.http_action_name ModelResultDeclarations.Http_events);"stop";"reading"] then kind else ""
   | _ => ""
   end.
 Definition audio_target (source : json) :=
@@ -99,6 +99,7 @@ Definition audio_target (source : json) :=
  let action := if String.eqb kind "capabilities" then Some ModelResultDeclarations.Http_audio_capabilities
    else if String.eqb kind "transcribe" then Some ModelResultDeclarations.Http_audio_transcribe
    else if String.eqb kind "events" then Some ModelResultDeclarations.Http_audio_events
+   else if String.eqb kind "reading" then Some ModelResultDeclarations.Http_audio_reading
    else if String.eqb kind "stop" then Some ModelResultDeclarations.Http_audio_stop
    else if String.eqb kind "create" then Some ModelResultDeclarations.Http_audio_create
    else if String.eqb kind "login" then Some ModelResultDeclarations.Http_audio_login
@@ -158,6 +159,11 @@ Definition body_shape (target : string) (body : json) :=
   else if String.eqb target (ModelResultDeclarations.http_action_name ModelResultDeclarations.Http_assess) then exact_fields ["command";"editor";"revision";"sequence"] body &&
     is_object (get body "command") &&
     (match natural (get body "revision"), natural (get body "sequence") with Some _,Some _ => true | _,_ => false end)
+  else if String.eqb target (ModelResultDeclarations.http_action_name ModelResultDeclarations.Http_audio_reading) then
+    exact_fields ["task_id";"anchor";"end_anchor";"offset";"before";"selection";"after"] body &&
+    canonical_natural (get body "task_id") && canonical_natural (get body "offset") &&
+    forallb (fun key => is_text (get body key)) ["before";"after"] &&
+    forallb (fun key => nonempty_text (get body key)) ["anchor";"end_anchor";"selection"]
   else if String.eqb target (ModelResultDeclarations.http_action_name ModelResultDeclarations.Http_audio_create) then exact_fields ["connection";"task_id";"sdp";"browser_id"] body &&
     forallb (fun key => nonempty_text (get body key)) ["connection";"sdp";"browser_id"]
   else true.

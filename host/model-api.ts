@@ -47,6 +47,7 @@ export interface HttpPrimitives {
   service_configuration_read(): Promise<void> | void;
   service_configuration_change(body: JsonValue): Promise<void> | void;
   account_refresh(): Promise<void> | void;
+  audio_reading(body: JsonValue): Promise<void> | void;
   audio_create(body: JsonValue): Promise<void> | void;
   audio_login(body: JsonValue): Promise<void> | void;
   remote_pair(): Promise<void> | void;
@@ -93,6 +94,7 @@ export async function interpretHttpPlan(input: unknown, frameBytes: number, io: 
     case 'service_configuration_read': await io.service_configuration_read(); return null;
     case 'service_configuration_change':
     case 'account_refresh':
+    case 'audio_reading':
     case 'audio_create':
     case 'audio_login':
     case 'remote_pair':
@@ -115,6 +117,7 @@ export async function interpretHttpPlan(input: unknown, frameBytes: number, io: 
       switch (plan.action) {
         case 'service_configuration_change': { await io.service_configuration_change(plan.body); return null; }
         case 'account_refresh': { await io.account_refresh(); return null; }
+        case 'audio_reading': { await io.audio_reading(plan.body); return null; }
         case 'audio_create': { await io.audio_create(plan.body); return null; }
         case 'audio_login': { await io.audio_login(plan.body); return null; }
         case 'remote_pair': { await io.remote_pair(); return null; }

@@ -110,7 +110,10 @@ Definition speech {A} action context retained interactive task occurrence messag
  let source:=source_for (context_namespace context) task occurrence message in
  let key:=CodeSource.source_key source in
  let returned:=returned_side_text (context_world context) task message in
- S.Node key (match returned with Some _=>"side-return/"|None=>"message/"end ++ show_natural occurrence) "Message"
+ let spoken:=String.eqb (value_or "" (string_field "role" message)) "speech_transcript" in
+ S.Node key (match returned with Some _=>"side-return/"|None=>if spoken then
+   if String.eqb (value_or "" (string_field "speaker" message)) "assistant" then "voice-reply/" else "voice-user/"
+   else "message/"end ++ show_natural occurrence) "Message"
   (match returned with Some _=>R.Activity|None=>
    if Selvedge.Kernel.Domain.json_message_assistant message ||
     String.eqb (value_or "" (Conversation.json_message_role message)) "assistant"
@@ -343,7 +346,18 @@ Definition history {A} (action:actions A) context retained interactive view disc
    let render inherited projected:=map (fun entry=>in_view view
      (task_history_node action context retained interactive task disclosures messages
        (TaskHistory.window_occurrences projected) inherited entry)) (TaskHistory.window_sections projected) in
-   let discussion:=render false discussion in
+   let '(spoken,written):=partition (fun entry=>match entry with
+     |TaskHistory.Speech (_,message)=>String.eqb (text "role" message) "speech_transcript"
+     |_=>false end) (TaskHistory.window_sections discussion) in
+   let discussion:=match spoken,written with
+   |[],_|_,[]=>render false discussion
+   |_,_=>let render_entry entry:=in_view view
+       (task_history_node action context retained interactive task disclosures messages
+         (TaskHistory.window_occurrences discussion) false entry) in
+     List.app (map render_entry written)
+       [S.Node (NavigationIdentity.task_view_key view "voice-history") "voice-history"
+         ("GPT Live · "++show_nat (List.length spoken)++" 段转写") R.Section S.ContentDisclosure (map render_entry spoken)]
+   end in
    match render true source with
    |[]=>discussion
    |source=>S.Node (NavigationIdentity.task_view_key view "side-context") "side-context" "展开来源对话"

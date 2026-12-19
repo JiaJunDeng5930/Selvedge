@@ -311,7 +311,7 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let tools:=composer_tools snapshot s e parent in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
   (attachments++guidance++skill_nodes snapshot s e parent++
-   (match Speech.connections speech, Speech.notice speech with
+   (match Speech.connections speech, ServiceControls.editor_notice speech with
     |[],_|_,""=>[]
     |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert

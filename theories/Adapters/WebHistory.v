@@ -23,7 +23,7 @@ Definition history_item item : outcome (list json) :=
   if BackendHistory.message_has_images item then reject "Image input is not supported by the ChatGPT Web backend"
   else let role := str item "role" in
   match HistoryRole.parse role with
-  | Some HistoryRole.Transcript => Accepted [message (str item "speaker") (get item "content")]
+  | Some HistoryRole.Transcript => Accepted []
   | Some HistoryRole.Delegation => Accepted []
   | Some HistoryRole.Data => history_data item
   | Some HistoryRole.Monitored => history_data item

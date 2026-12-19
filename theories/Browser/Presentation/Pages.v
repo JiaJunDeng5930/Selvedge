@@ -298,8 +298,10 @@ Definition voice_activity s parent (view : NavigationIdentity.task_view) : node 
  |Speech.Voice _ owner mic speaker phase=>if N.eqb owner task then
     let key:=part parent "voice-call-controls" in
     [region parent "voice-call-controls" "语音控制" Roles.Toolbar
-      (information key "voice-call-phase" Information.Status (ServiceControls.active_voice_label phase mic speaker) ::
-       ServiceControls.voice_actions key mic speaker)] else []
+      (information key "voice-call-phase" Information.Status ("GPT Live · "++ServiceControls.active_voice_label phase mic speaker) ::
+       List.app (ServiceControls.voice_actions key mic speaker)
+         (if String.eqb (Speech.notice speech) "" then [] else
+           [information key "voice-work" Information.Status (Speech.notice speech)]))] else []
  |Speech.EndingVoice _ owner=>if N.eqb owner task then
     [information parent "voice-saving" Information.Status "语音对话已结束，正在将收到的转写写入对话…"] else []
  |Speech.VoiceFinished owner saved=>if N.eqb owner task then

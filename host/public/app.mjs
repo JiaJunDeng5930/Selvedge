@@ -1047,6 +1047,7 @@ const renderer = new Presentation(surface, {
         }
       }
       const state = readingState(key, node);
+      if (pointedPassage?.reader === node) pointedPassage.top = null;
       requestReadingAnchor(key, node, type === 'pointer' ? event.pointerId : undefined);
       acceptReading(key, node, browser('reading', { state, event: 'scroll' }));
       if (type === 'scroll' && (touchDelta ?? event.deltaY) < 0 && atReadingTop(node))
@@ -1701,12 +1702,26 @@ function layoutReading(initialOnly = false) {
     const location = currentHistoryLocation(node);
     const hit = location?.range && firstRangeRect(location.range);
     const dimensions = readingDimensions(node);
-    const signature = JSON.stringify([node.dataset.readerGeneration, dimensions, dock?.getBoundingClientRect().height ?? 0,
+    const top = readingTop(node);
+    const call = Boolean(node.closest('[data-view]')?.querySelector('[data-semantic-key="voice-call-controls"]'));
+    const signature = JSON.stringify([node.dataset.readerGeneration, dimensions, top, call, dock?.getBoundingClientRect().height ?? 0,
       bookmarkTop === undefined ? null : bookmarkTop - readingTop(node) + node.scrollTop,
       hit ? hit.top - readingTop(node) + node.scrollTop : null]);
-    if (!scaleChanged && previous?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') continue;
-    readingLayouts.set(node, { dimensions, signature, fontSize });
+    if (!scaleChanged && previous?.signature === signature && node.style.getPropertyValue('scroll-padding-block-end') !== '') {
+      restorePassage(node);
+      continue;
+    }
+    readingLayouts.set(node, { dimensions, signature, fontSize, top, call });
     readingStep(node.dataset.key, node, 'layout');
+    // A task starting or finishing adds or removes a status line above the
+    // reader. Keep the same screen line after restoring the article bookmark.
+    if (previous && (call || previous.call) && previous.top !== top && !scaleChanged &&
+        state?.intent === 'history' && !location && !currentReadingMeasurement(node)) {
+      node.scrollTop += top - previous.top;
+      restoredReadingOffsets.set(node, node.scrollTop);
+      observeReadingAnchor(node, readingState(node.dataset.key, node));
+    }
+    restorePassage(node);
     if (completing && location) revealHistoryLocation(location);
   }
 }
@@ -1752,7 +1767,7 @@ const audioEventNames = {
   Capabilities: 'audio_capabilities', CapabilitiesFailed: 'audio_capabilities_failed',
   MicrophoneAvailable: 'audio_microphone_available',
   Refresh: 'audio_refresh', Captured: 'audio_captured', Transcribed: 'audio_transcribed',
-  TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', VoiceObserved: 'voice_observed', LiveText: 'voice_text',
+  TaskCreated: 'voice_task_created', VoiceReady: 'voice_ready', VoiceObserved: 'voice_observed', LiveText: 'voice_text', WorkNotice: 'voice_work',
   Failed: 'audio_failed', Ended: 'audio_ended', VoiceSettled: 'voice_settled', Released: 'audio_released',
 };
 const audio = new AudioRuntime({
@@ -2350,7 +2365,74 @@ async function execute(effect, collectionPosition) {
   }
 }
 
+// A journal publication can remount a streaming passage, even though its
+// source identity and the selected text have not changed. DOM Ranges collapse
+// on removal. Retain both endpoints relative to their own rendered sources.
+let pointedPassage;
+function passageEndpoint(node, offset) {
+  const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+  const anchor = element?.closest('[data-reading-anchor]');
+  if (!anchor) return;
+  const range = new Range();
+  range.setStart(anchor, 0);
+  range.setEnd(node, offset);
+  return { anchor, key: anchor.dataset.readingIdentity, node, offset: range.toString().length };
+}
+function rememberPassage(selection) {
+  const range = selection.getRangeAt(0);
+  const start = passageEndpoint(range.startContainer, range.startOffset);
+  const end = passageEndpoint(range.endContainer, range.endOffset);
+  const reader = start?.anchor.closest('[data-reading-root]');
+  if (!reader || !end || !reader.contains(end.anchor)) return;
+  holdAuthoredReading(start.anchor)?.();
+  return { start, end, reader, task: reader.dataset.taskId, generation: reader.dataset.readerGeneration,
+    text: range.toString(), top: range.getBoundingClientRect().top,
+    backward: selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset };
+}
+function resolvePassageEndpoint(reader, endpoint) {
+  const anchor = readingAnchor(reader, endpoint.key);
+  if (!anchor) return;
+  const walker = document.createTreeWalker(anchor, NodeFilter.SHOW_TEXT);
+  let remaining = endpoint.offset;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (remaining <= node.length) return { anchor, node, offset: remaining };
+    remaining -= node.length;
+  }
+}
+function restorePassage(reader) {
+  const saved = pointedPassage;
+  if (!saved || reader.dataset.taskId !== saved.task || reader.dataset.readerGeneration !== saved.generation) return;
+  const selection = document.getSelection();
+  if (!selection || (!selection.isCollapsed && saved.start.node.isConnected && saved.end.node.isConnected)) return;
+  const start = resolvePassageEndpoint(reader, saved.start);
+  const end = resolvePassageEndpoint(reader, saved.end);
+  if (!start || !end) return;
+  const range = new Range();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  if (range.toString() !== saved.text) return;
+  if (saved.backward) selection.setBaseAndExtent(end.node, end.offset, start.node, start.offset);
+  else selection.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+  if (saved.top !== null) {
+    reader.scrollTop += range.getBoundingClientRect().top - saved.top;
+    restoredReadingOffsets.set(reader, reader.scrollTop);
+    observeReadingAnchor(reader, readingState(reader.dataset.key, reader), start.anchor);
+  }
+  pointedPassage = rememberPassage(selection);
+}
 function selectionChanged() {
+  const passage = document.getSelection();
+  if (passage?.rangeCount && !passage.isCollapsed) {
+    const previous = pointedPassage;
+    pointedPassage = rememberPassage(passage);
+    if (!previous || !pointedPassage || previous.text !== pointedPassage.text ||
+        previous.start.key !== pointedPassage.start.key || previous.start.offset !== pointedPassage.start.offset)
+      audio.readingSelection();
+  } else if (pointedPassage) {
+    // Moving the same connected article from the stream into history also
+    // collapses the browser selection. A real caret action releases it first.
+    scheduleReadingLayout();
+  }
   const node = document.activeElement;
   if (!node || typeof node.selectionStart !== 'number') return;
   const record = renderer.records.get(node.dataset.key);
@@ -2363,6 +2445,15 @@ function selectionChanged() {
   selections.set(node, observed);
   dispatch({ ...renderer.input(record, binding.action), gesture: 'selection', value: selection });
 }
+function releasePassage() { pointedPassage = undefined; }
+document.addEventListener('pointerdown', releasePassage, true);
+function releaseEditingPassage(event) {
+  if (event.target.matches('input,textarea,[contenteditable]') ||
+      (event.type === 'keydown' && ['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)))
+    releasePassage();
+}
+document.addEventListener('focusin', releaseEditingPassage);
+document.addEventListener('keydown', releaseEditingPassage, true);
 document.addEventListener('selectionchange', selectionChanged);
 
 window.addEventListener('popstate', event => {
@@ -2411,6 +2502,9 @@ window.addEventListener('pagehide', event => {
   disposed = true;
   settleCommandSnapshots(true);
   document.removeEventListener('selectionchange', selectionChanged);
+  document.removeEventListener('pointerdown', releasePassage, true);
+  document.removeEventListener('focusin', releaseEditingPassage);
+  document.removeEventListener('keydown', releaseEditingPassage, true);
   document.removeEventListener('keydown', dismiss);
   document.removeEventListener('pointerdown', rememberBackdropPress);
   document.removeEventListener('pointercancel', clearBackdropPress);

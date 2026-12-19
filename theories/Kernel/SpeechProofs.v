@@ -242,3 +242,26 @@ Proof.
    + repeat split; try reflexivity.
      destruct task; simplify_history. now rewrite <- app_assoc.
 Qed.
+
+Theorem replaying_a_voice_assignment_keeps_the_existing_worker :
+ forall id (session_value identity_value : D.denote D.nonblank_text)
+ (agent : bool) worker start
+ (text_value : D.denote D.nonblank_text) value task,
+ let session := proj1_sig session_value in let identity := proj1_sig identity_value in
+ let text := proj1_sig text_value in
+ find_task id value = Some task ->
+ (exists prefix suffix,
+   task_history task = prefix ++ SpeechDelegation id session identity (assignment_mode agent) (assignment_reference worker start) :: suffix /\
+   no_speech_receipt (delegation_address id session identity) prefix) ->
+ let result := CommandExecution.speech_assignment id session_value identity_value agent text_value value in
+ decision_world result = value /\ decision_effects result = [] /\
+ bool_default "replayed" (value_or_null "result" (decision_reply result)) false = true.
+Proof.
+ intros id session_value identity_value agent worker start text_value value task session identity text Found
+   (prefix & suffix & History & Earlier).
+ pose proof (first_durable_speech_receipt (delegation_address id session identity)
+   (SpeechDelegation id session identity (assignment_mode agent) (assignment_reference worker start)) task prefix suffix History Earlier eq_refl) as Receipt.
+ unfold CommandExecution.speech_assignment; cbn zeta; fold session identity text; rewrite Found, Receipt,
+   String.eqb_refl.
+ repeat split; reflexivity.
+Qed.

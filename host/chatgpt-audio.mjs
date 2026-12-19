@@ -88,7 +88,7 @@ export function createChatGPTAudio({ home, config, fetchImpl = fetch, transcript
     return boundary('audio.asr_response', { status: response.status, value });
   }
 
-  async function createSession({ connection: connectionId, task_id, sdp, id, generation, initial_items, signal }) {
+  async function createSession({ connection: connectionId, task_id, sdp, id, generation, initial_items, onAuthorized, signal }) {
     const limits = contract();
     const lifetime = AbortSignal.any([signal, AbortSignal.timeout(limits.connect_timeout_ms)].filter(Boolean));
     const selected = await connection(connectionId, lifetime);
@@ -98,6 +98,7 @@ export function createChatGPTAudio({ home, config, fetchImpl = fetch, transcript
       headers: { 'content-type': 'application/json', ...sessionHeaders } }, selected, lifetime);
     const answer = boundary('audio.session_response', { status: response.status,
       sdp: await readText(response.body, limits.response_max_bytes), call_id: callIdentity(response.headers.get('location')) });
+    onAuthorized?.(selected.authorization.account_id);
     const transport = audioTransport({ id, task_id, generation });
     let finish;
     const record = { socket: null, retryTimer: null,

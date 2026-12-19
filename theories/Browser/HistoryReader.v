@@ -70,7 +70,12 @@ Definition selection destination row span :=
  match destination with
  | Locate position =>
    if contains span position then span else around extent position
- | Stay => if width span =? 0 then resume row else span
+ | Stay => if width span =? 0 then resume row else
+   (* Keeping a reading position must not evict the streaming article when
+      its final record arrives. Grow the resident page without dropping its
+      first record. A historical page with a gap still needs explicit paging. *)
+   if (finish span =? observed row span) && (extent - first span <=? maximum)
+   then Interval (first span) extent else span
  | Latest =>
    if (0 <? width span) && (extent - first span <=? maximum) then Interval (first span) extent
    else newest extent
