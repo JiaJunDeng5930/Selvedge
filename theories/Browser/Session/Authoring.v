@@ -465,7 +465,14 @@ Definition complete_draft snapshot captured navigation layer trigger outcome sta
    |Some _=>if Navigation.task_visible state task then match natural_field "task_id" reply with
      |Some side=>adopt_navigation snapshot(Navigation.open_side_window side trigger state)
      |None=>fail state "Side conversation creation did not return its task identity."end else keep state
-   |None=>adopt_navigation snapshot(Navigation.follow_latest task state)end
+   |None=>
+     (* A message sent while discussing a passage leaves that passage open.
+        The reader can still explicitly return to the latest output. *)
+     let reading_together:=match Speech.current(SS.speech_state state)with
+       |Speech.ConnectingVoice _ owner|Speech.Voice _ owner _ _ _|Speech.EndingVoice _ owner=>
+          N.eqb task owner && Navigation.return_latest state task
+       |_=>false end in
+     if reading_together then keep state else adopt_navigation snapshot(Navigation.follow_latest task state)end
  |Draft.ForkBody _ _ _ _=>match list_field natural "children" reply with
    |Some(task::_)=>adopt_navigation snapshot(Navigation.visit snapshot(NavigationIdentity.Conversation task)state)
    | _=>fail state "分支创建结果缺少新对话编号。" end

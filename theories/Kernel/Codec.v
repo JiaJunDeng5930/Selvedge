@@ -1,6 +1,6 @@
 From Selvedge.Kernel Require Import ModelDeclarations.
 From Stdlib Require Import String List Bool NArith.
-From Selvedge.Foundation Require OptionList.
+From Selvedge.Foundation Require OptionList TextJson.
 From Selvedge.Foundation Require Import Json.
 From Selvedge.Programming Require Import Schema JsonSchema Arguments.
 From Selvedge.Foundation Require Import Utf8 CallWire ModelWire.
@@ -302,6 +302,17 @@ Definition inherited_call_json parent id tool operation :=
 Definition reference_json (reference : output_reference) :=
  JObject [("role",JString "monitored_output");("task_id",number (referenced_task reference));
    ("source_position",number (N.of_nat (referenced_position reference)))].
+(** The existing delegation receipt stores the delivered text for a writer
+    and the issued task reference for a worker. The worker owns its request. *)
+Definition assignment_mode (agent : bool) := if agent then "agent" else "live".
+Definition assignment_reference worker start :=
+ TextJson.render_json (JObject [("worker_id",number worker);("after",number start)]).
+Definition delegation_fields mode payload :=
+ if String.eqb mode (assignment_mode true) || String.eqb mode (assignment_mode false) then
+   match TextJson.parse_json payload with
+   | Some (JObject fields) => fields
+   | _ => [] end
+ else [("content",JString payload)].
 Definition message_json_with_reference
  (project_reference : output_reference -> json) (include_phase : bool)
  (project_call : call -> json) (owner : N) (value : message) :=
@@ -329,8 +340,9 @@ Definition message_json_with_reference
    ("role", JString "speech_transcript"); ("task_id", number owner); ("session_id", JString session); ("item_id", JString item);
    ("speaker", JString (match speaker with UserSpeaker => "user" | AssistantSpeaker => "assistant" end));
    ("completion", JString (match completion with SpeechCompleted => "completed" | SpeechInterrupted => "interrupted" end)); ("content", JString text)]
- | SpeechDelegation owner session delegation mode text => JObject [("role", JString "speech_delegation_receipt"); ("task_id", number owner);
-   ("session_id", JString session); ("delegation_id", JString delegation); ("mode", JString mode); ("content", JString text)]
+ | SpeechDelegation owner session delegation mode payload => JObject ([
+   ("role",JString "speech_delegation_receipt");("task_id",number owner);("session_id",JString session);
+   ("delegation_id",JString delegation);("mode",JString mode)] ++ delegation_fields mode payload)
  | HookReceipt owner call plugin outcome => JObject [("role", JString "hook_record"); ("task_id", number owner); ("call_id", JString (call_id call)); ("plugin", plugin); ("content", hook_json outcome)]
  | ApprovalReceipt owner operation call outcome => JObject [("role", JString "approval_record"); ("task_id", number owner); ("operation_id", number operation); ("call", project_call call); ("content", outcome)]
  | ToolReceipt owner operation invocation result error => JObject [("role",JString "tool_receipt");("task_id",number owner);

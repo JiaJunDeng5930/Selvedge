@@ -102,7 +102,7 @@ Definition output_content envelope value profile :=
 Definition input_item value profile : outcome (list json) :=
   let role := str value "role" in
   match HistoryRole.parse role with
-  | Some HistoryRole.Transcript => Accepted [message (str value "speaker") (get value "content")]
+  | Some HistoryRole.Transcript => Accepted []
   | Some HistoryRole.Delegation => Accepted []
   | Some HistoryRole.Data => Accepted (history_data value)
   | Some HistoryRole.Monitored => Accepted (history_data value)

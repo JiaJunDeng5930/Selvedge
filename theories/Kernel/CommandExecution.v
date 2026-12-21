@@ -324,7 +324,41 @@ Definition handle_record_speech_transcript (request : Selvedge.Generated.Command
    (if String.eqb (proj1_sig (Selvedge.Generated.Commands.record_speech_transcript_speaker request)) "user" then UserSpeaker else AssistantSpeaker)
    (if String.eqb (proj1_sig (Selvedge.Generated.Commands.record_speech_transcript_completion request)) "completed" then SpeechCompleted else SpeechInterrupted) (Selvedge.Generated.Commands.record_speech_transcript_text_admitted request) value.
 
+Definition speech_assignment id (session_value identity_value : D.denote D.nonblank_text)
+ (agent : bool) (text_value : D.denote D.nonblank_text) value :=
+ let session := proj1_sig session_value in let identity := proj1_sig identity_value in
+ let text := proj1_sig text_value in
+ let result worker start replay := JObject [("worker_id",number worker);("after",number start);("replayed",JBool replay)] in
+ match find_task id value with
+ | None => reject "task_not_found" "The voice conversation no longer exists" value
+ | Some parent =>
+   match task_speech_receipt (delegation_address id session identity) parent with
+   | Some (SpeechDelegation _ _ _ previous payload) =>
+     if String.eqb (assignment_mode agent) previous
+     then accept (JObject (("replayed",JBool true) :: delegation_fields previous payload)) value []
+     else reject "speech_conflict" "This voice assignment has already been accepted" value
+   | Some _ => reject "speech_conflict" "This voice request already has a recipient" value
+   | None =>
+     let worker := next_task value in
+     CommandResult.decide value (Tasks.parallel_conversation (fun child =>
+       (* The assignment contains the question and unverified background.
+          Only subsequent work can supply a result to the caller. *)
+       let start := N.of_nat (task_history_length child) in
+       let receipt := SpeechDelegation id session identity (assignment_mode agent) (assignment_reference worker start) in
+       CommandResult.Change (result worker start false)
+         (append_task child (put_task id (append_history [receipt] parent) value)) [])
+       (negb agent) id [TextPart text] value)
+   end
+ end.
+
 Definition handle_accept_speech_delegation (request : Selvedge.Generated.Commands.accept_speech_delegation_payload)
  (context : option Tasks.native_call) (value : world) : decision :=
- speech_delegation (Selvedge.Generated.Commands.accept_speech_delegation_task_id request) (Selvedge.Generated.Commands.accept_speech_delegation_session_id_admitted request)
-   (Selvedge.Generated.Commands.accept_speech_delegation_delegation_id_admitted request) (Selvedge.Generated.Commands.accept_speech_delegation_mode request) (Selvedge.Generated.Commands.accept_speech_delegation_message_admitted request) value.
+ let id := Selvedge.Generated.Commands.accept_speech_delegation_task_id request in
+ let session := Selvedge.Generated.Commands.accept_speech_delegation_session_id_admitted request in
+ let item := Selvedge.Generated.Commands.accept_speech_delegation_delegation_id_admitted request in
+ let contents := Selvedge.Generated.Commands.accept_speech_delegation_message_admitted request in
+ let mode := proj1_sig (Selvedge.Generated.Commands.accept_speech_delegation_mode request) in
+ match mode with
+ | "send" => speech_delegation id session item (exist _ "send" (or_introl eq_refl)) contents value
+ | "steer" => speech_delegation id session item (exist _ "steer" (or_intror (or_introl eq_refl))) contents value
+ | _ => speech_assignment id session item (String.eqb mode "agent") contents value end.

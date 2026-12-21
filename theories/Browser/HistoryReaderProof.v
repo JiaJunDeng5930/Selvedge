@@ -29,11 +29,14 @@ Lemma selection_bounded resident row dest :
  width resident <= maximum -> width (selection dest row resident) <= maximum.
 Proof.
  intro Bound. assert (page <= maximum) by (unfold page, maximum; lia).
- destruct dest; unfold selection.
+ destruct dest; unfold selection, fits_tail.
  - destruct (_ && _) eqn:Choice.
    + apply andb_true_iff in Choice as [_ Fits]. apply N.leb_le in Fits. exact Fits.
    + rewrite (proj2 (latest_ends_at_commit _)). lia.
- - destruct (_ =? _); [|exact Bound]. unfold resume.
+ - destruct (_ =? _).
+   2: { destruct (_ <=? _) eqn:Fits; [|exact Bound].
+        apply N.leb_le in Fits. exact Fits. }
+   unfold resume.
    remember (value_or Json.JNull (Json.field "history_resume" row)) as saved.
    destruct (natural_field "start" saved), (natural_field "count" saved);
      unfold width, newest; cbn [first finish]; lia.

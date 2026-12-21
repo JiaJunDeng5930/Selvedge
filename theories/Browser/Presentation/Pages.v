@@ -298,8 +298,10 @@ Definition voice_activity s parent (view : NavigationIdentity.task_view) : node 
  |Speech.Voice _ owner mic speaker phase=>if N.eqb owner task then
     let key:=part parent "voice-call-controls" in
     [region parent "voice-call-controls" "语音控制" Roles.Toolbar
-      (information key "voice-call-phase" Information.Status (ServiceControls.active_voice_label phase mic speaker) ::
-       ServiceControls.voice_actions key mic speaker)] else []
+      (information key "voice-call-phase" Information.Status ("GPT Live · "++ServiceControls.active_voice_label phase mic speaker) ::
+       List.app (ServiceControls.voice_actions key mic speaker)
+         (if String.eqb (Speech.notice speech) "" then [] else
+           [information key "voice-work" Information.Status (Speech.notice speech)]))] else []
  |Speech.EndingVoice _ owner=>if N.eqb owner task then
     [information parent "voice-saving" Information.Status "语音对话已结束，正在将收到的转写写入对话…"] else []
  |Speech.VoiceFinished owner saved=>if N.eqb owner task then
@@ -356,6 +358,14 @@ Definition timeline_tail snapshot s view parent task has_history :=
  let content:=if HistoryReader.has_later row then
    match HistoryReader.following row,reply with
    |None,_::_=>reply
+   |Some _,_::_=>
+      if HistoryReader.fits_tail row (HistoryWindow.known row) &&
+         negb (HistoryReader.has_failure row (State.reader_generation (SessionNavigation.reader_for s (task_id task))))
+      then reply else
+      let more:=page_control s (task_id task) parent row HistoryReader.Later in
+      match Speech.current (State.speech_state s) with
+      |Speech.Voice _ owner _ _ _=>if N.eqb owner (task_id task) then List.app more reply else more
+      |_=>more end
    |_,_=>page_control s (task_id task) parent row HistoryReader.Later end else
  let has_reading:=has_history || negb (Nat.eqb (List.length reply) 0) in
  let fork:=if has_reading && negb (Read.task_working task) then fork_history_control view else [] in

@@ -165,7 +165,7 @@ Theorem public_automatic_transport_follows_advertised_capability : forall suppor
    | None => automatic_candidate end in
  let response := Api.call "account.materialize" (JObject [
    ("namespace",JString "chatgpt/0123456789abcdef");("connection",AccountContracts.defaults);
-   ("config",JObject [("profiles",JObject [])]);
+   ("config",JObject [("profiles",JObject []);("reasoning_evaluators",JObject [("jev",JObject [])])]);
    ("result",JObject [("account_id",JString "account-1");("models",JArray [model])])]) in
  get (get (get (get (get response "value") "profiles")
    "chatgpt/0123456789abcdef/gpt-6-astra/~auto") "adaptive_reasoning") "transport" =
@@ -176,7 +176,7 @@ Definition advertised_auto_suffix := JObject [("slug",JString "gpt-6-astra-auto"
 Theorem public_advertised_auto_suffix_and_derived_variant_coexist :
   Permutation (map fst (object_fields (get (get (Api.call "account.materialize" (JObject [
     ("namespace",JString "chatgpt/0123456789abcdef");("connection",AccountContracts.defaults);
-    ("config",JObject [("profiles",JObject [])]);
+    ("config",JObject [("profiles",JObject []);("reasoning_evaluators",JObject [("jev",JObject [])])]);
     ("result",JObject [("account_id",JString "account-1");("models",JArray [automatic_candidate;advertised_auto_suffix])])])) "value") "profiles")))
   ["chatgpt/0123456789abcdef/gpt-6-astra";"chatgpt/0123456789abcdef/gpt-6-astra/~auto";
     "chatgpt/0123456789abcdef/gpt-6-astra-auto"].

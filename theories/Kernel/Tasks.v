@@ -543,20 +543,21 @@ Definition fork_result (entry : fork_entry) (origin:fork_settings_origin) (id : 
     end)
    else CommandResult.Rejected (start_refusal NativeForkEntry InvalidForkRequest)
  end.
-Definition open_side (id : N) (contents : content) (value : world) :=
- CommandResult.decide value
- (match TaskScope.select id value with
+Definition parallel_conversation (install : task -> CommandResult.change) (side : bool) (id : N) (contents : content) (value : world) :=
+ match TaskScope.select id value with
  | None => CommandResult.refuse "task_not_found" "The parent task does not exist"
  | Some reference => let task := TaskScope.selected reference in
    if String.eqb (task_status task) "archived" then
      CommandResult.refuse "side_unavailable" "Archived tasks cannot create a side conversation"
    else if ancestors_fit (id :: task_lineage task) 1 value then
      CommandResult.map (fun _ =>
-       CommandResult.Change (JObject [("task_id", number (next_task value))])
-         (append_task (fork_child (next_task value) id task (side_input contents) (task_current_settings task) true) value) [])
+       install (fork_child (next_task value) id task (side_input contents) (task_current_settings task) side))
        (admit_input reference)
    else CommandResult.refuse "side_unavailable" "The parent task has no remaining descendant capacity"
- end).
+ end.
+Definition open_side id contents value := CommandResult.decide value (parallel_conversation
+ (fun child => CommandResult.Change (JObject [("task_id",number (next_task value))]) (append_task child value) [])
+ true id contents value).
 Definition execution_reasoning (effort : option string) (current : profile) :=
  match effort with
  | Some value => if String.eqb value "default" then Some (with_reasoning (profile_default current) current)

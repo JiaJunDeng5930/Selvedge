@@ -26,13 +26,29 @@ Definition read_task (id after : N) (size : Pagination.size Pagination.history_l
    else State.failure "invalid_page" "History cursor exceeds the current history"
  end.
 
+(** Worker lifetimes are independent of the visible history page. Use the
+    existing durable receipt index, excluding the parent's inherited receipts.
+    Resume near each result without replaying its entire chain of tool calls. *)
+Definition speech_workers (id : N) (parent : task) (value : world) :=
+ SpeechReceipts.fold (fun _ entry acc => match entry with
+ | SpeechDelegation owner _ _ mode payload =>
+   if N.eqb owner id then
+     let reference := JObject (delegation_fields mode payload) in
+     match natural_field "worker_id" reference, natural_field "after" reference with
+     | Some worker,Some start => match find_task worker value with
+       | Some child => JObject [("worker_id",number worker);("mode",JString mode);
+           ("after",number (N.max start (N.of_nat (task_history_length child - 8))))] :: acc
+       | None => acc end
+     | _,_ => acc end
+   else acc
+ | _ => acc end) (observed_speech_receipts (task_history_observation parent)) [].
 Definition read_audio_context (id : N) (value : world) :=
  match find_task id value with
  | None => State.failure "task_not_found" "The target task does not exist"
  | Some task =>
    let cursor := task_history_length task in
    let recent := task_history_after (cursor - N.to_nat Pagination.history_limit) task in
-   State.success (JObject [("cursor",number (N.of_nat cursor));
+   State.success (JObject [("cursor",number (N.of_nat cursor));("workers",JArray (speech_workers id task value));
      ("messages",JArray (map (HistoryReferences.public_message value id) recent))])
  end.
 
@@ -46,7 +62,7 @@ Theorem audio_history_reads_one_task id value task :
  find_task id value = Some task ->
  let history := task_history task in
  let cursor := List.length history in
- read_audio_context id value = State.success (JObject [("cursor",number (N.of_nat cursor));
+ read_audio_context id value = State.success (JObject [("cursor",number (N.of_nat cursor));("workers",JArray (speech_workers id task value));
    ("messages",JArray (map (HistoryReferences.public_message value id)
      (skipn (cursor - N.to_nat Pagination.history_limit) history))) ]).
 Proof.

@@ -9,12 +9,10 @@ Open Scope string_scope.
 (* Root histories, continuation suffixes and deferred Web histories all call
    WebHistory.history. The projection never edits the source history used for
    receipt spans, hashes or context accounting. *)
-Theorem every_committed_transcript_has_both_provider_projections :
+Theorem private_voice_turns_are_absent_from_both_providers :
  forall owner session item speaker completion text profile,
  let source := Codec.message_json owner (SpeechTranscript owner session item speaker completion text) in
- let role := match speaker with UserSpeaker => "user" | AssistantSpeaker => "assistant" end in
- WebHistory.history_item source = Accepted [WebHistory.message role (JString text)] /\
- BackendHistory.input_item source profile = Accepted [BackendHistory.message role (JString text)].
+ WebHistory.history_item source = Accepted [] /\ BackendHistory.input_item source profile = Accepted [].
 Proof. intros;destruct speaker;split;reflexivity. Qed.
 
 Theorem delegation_receipts_do_not_repeat_the_committed_user_message :

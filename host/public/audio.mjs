@@ -2,6 +2,8 @@ import { stringifyJson } from './json-tokens.mjs';
 // Physical audio resources are keyed by the extracted operation ticket. No task or
 // draft policy, account credentials, or final-history writes live in this adapter.
 const voiceEvents = new Map([
+  ['input_transcript.added', 'speech_started'],
+  ['output_transcript.added', 'audio_started'],
   ['input_audio_buffer.speech_started', 'speech_started'],
   ['input_audio_buffer.speech_stopped', 'speech_stopped'],
   ['output_audio_buffer.started', 'audio_started'],
@@ -134,6 +136,7 @@ export class AudioRuntime {
   }
   async connect(effect) {
     const entry = this.resources.get(effect.ticket) ?? this.entry(effect.ticket);
+    entry.task = effect.task;
     entry.timer = setTimeout(() => this.fail(entry, new Error('语音连接超时，请重新开始语音通话。')),
       this.limits.connect_timeout_ms);
     try {
@@ -170,7 +173,9 @@ export class AudioRuntime {
           this.ready(entry);
         } else if (message.type === 'error') this.fail(entry, new Error(message.error?.message ?? message.message ?? 'Voice service error'));
         else {
-          const observed = voiceEvents.get(message.type);
+          const observed = message.type === 'turn.done'
+            ? message.turn?.role === 'user' ? 'speech_stopped' : 'audio_stopped'
+            : voiceEvents.get(message.type);
           if (entry.ready && observed && (message.type !== 'response.done' || message.response?.status !== 'completed'))
             this.observe('VoiceObserved', { ticket: entry.ticket, observed });
         }
@@ -207,6 +212,8 @@ export class AudioRuntime {
           if (entry.finishing) return;
           this.observe('Ended', { ticket: entry.ticket, reason: message.reason ?? '' });
           this.release(entry.ticket);
+        } else if (message.type === 'work') {
+          this.observe('WorkNotice', { ticket: entry.ticket, text: message.text });
         } else if (message.type === 'transcript') {
           entry.live ??= new Map();
           const key = message.role;
@@ -237,6 +244,55 @@ export class AudioRuntime {
     }, this.limits.session_max_ms);
     for (const track of entry.stream.getAudioTracks()) track.enabled = !entry.inputMuted;
     this.observe('VoiceReady', { ticket: entry.ticket });
+    this.readingSelection();
+  }
+  readingSelection() {
+    const entry = [...this.resources.values()].find(value => value.ready && !value.finishing);
+    if (!entry) return;
+    const selection = document.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    const element = node => node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    const first = element(range.startContainer)?.closest('[data-reading-anchor]');
+    const last = element(range.endContainer)?.closest('[data-reading-anchor]');
+    const root = first?.closest('[data-reading-root]');
+    if (!last || !root?.contains(last) || root.dataset.taskId !== String(entry.task)) return;
+    const selected = range.toString();
+    if (!selected.trim()) return;
+    const leading = range.cloneRange(), trailing = range.cloneRange();
+    leading.collapse(true);
+    leading.setStart(first, 0);
+    trailing.collapse(false);
+    trailing.setEnd(last, last.childNodes.length);
+    const prefix = leading.toString();
+    const suffix = trailing.toString();
+    const offset = new TextEncoder().encode(prefix).length;
+    const pointer = { task_id: entry.task, anchor: first.dataset.readingIdentity, offset,
+      end_anchor: last.dataset.readingIdentity,
+      before: Array.from(prefix.slice(-1601)).slice(-600).join(''),
+      selection: selected, after: Array.from(suffix.slice(0, 1601)).slice(0, 600).join('') };
+    clearTimeout(entry.pointTimer);
+    entry.pointTimer = setTimeout(() => {
+      entry.nextPoint = pointer;
+      void this.sendSelection(entry);
+    }, 70);
+  }
+  async sendSelection(entry) {
+    if (entry.sendingPoint) return;
+    entry.sendingPoint = true;
+    try {
+      while (this.current(entry) && entry.session && entry.nextPoint) {
+        const body = stringifyJson(entry.nextPoint);
+        entry.nextPoint = null;
+        await this.request(this.url(`/api/audio/sessions/${encodeURIComponent(entry.session)}/reading`), {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: entry.controller.signal,
+        });
+      }
+    } catch (error) {
+      // DEFENSE: A failed selection delivery must not close a healthy audio connection.
+      if (this.current(entry) && !entry.finishing) this.observe('WorkNotice',
+        { ticket: entry.ticket, text: `未能共享选区 · ${error.message}` });
+    } finally { entry.sendingPoint = false; }
   }
   iceGathered(entry) {
     if (entry.peer.iceGatheringState === 'complete') return Promise.resolve();
@@ -275,6 +331,7 @@ export class AudioRuntime {
     }
     entry.finishing = true;
     clearTimeout(entry.durationTimer);
+    clearTimeout(entry.pointTimer);
     this.stopTracks(entry);
     entry.output?.pause();
     if (entry.output) entry.output.srcObject = null;
@@ -310,6 +367,7 @@ export class AudioRuntime {
     entry.controller.abort();
     clearTimeout(entry.timer);
     clearTimeout(entry.durationTimer);
+    clearTimeout(entry.pointTimer);
     entry.events?.close();
     if (entry.recorder?.state === 'recording') entry.recorder.stop();
     this.stopTracks(entry);

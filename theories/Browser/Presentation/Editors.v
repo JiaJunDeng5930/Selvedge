@@ -309,16 +309,18 @@ Definition composer_view snapshot (s:Session.state) e parent :=
  let attachments:=match List.app failed files with
   |[]=>[]|items=>[region parent "attachments" "Attachments" Roles.Section items]end in
  let tools:=composer_tools snapshot s e parent in
+ let start:=if Speech.free speech then ServiceControls.voice_start s e speech else None in
  Some(Composer.composer parent message_label(commit_role unit feedback)unit subject(field_control snapshot s subject)
   (attachments++guidance++skill_nodes snapshot s e parent++
-   (match Speech.connections speech, Speech.notice speech with
+   (match Speech.connections speech, ServiceControls.editor_notice speech with
     |[],_|_,""=>[]
     |_,notice=>
       [region parent "speech-notice" "语音提示" Roles.Alert
         [information parent "speech-message" Information.Status notice]] end))%list
   (ServiceControls.file_picker e parent s "添加附件" ::
    ((if ServiceControls.voice_in_timeline e speech then [] else
-     [ServiceControls.speech_controls s e(Draft.revision(Session.current_draft s e))parent speech])++
+     ServiceControls.speech_controls s e (Draft.revision (Session.current_draft s e)) parent speech start ::
+       ServiceControls.voice_shortcut parent start)++
     ServiceControls.active_speech_controls e parent speech))%list
   tools assessment commit feedback)end.
 

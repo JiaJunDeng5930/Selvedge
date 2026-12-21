@@ -57,7 +57,7 @@ Definition endpoint profile := default (get profile "endpoint") (match backend p
   | Some connection => JString (connection_endpoint connection) | None => JNull end).
 Definition credential profile := default (get profile "api_key_env") (match backend profile with
   | Some connection => JString (connection_credential connection) | None => JNull end).
-Definition independent_kind kind := existsb (String.eqb kind) ["approval";"board_text";"task_title";"context_compaction"].
+Definition independent_kind kind := existsb (String.eqb kind) ["approval";"board_text";"task_title";"context_compaction";"voice_route"].
 Definition contains values item := existsb (fun value => JsonObjects.equivalent value item) values.
 Definition env_letter character := let code := nat_of_ascii character in
   ((Nat.leb 65 code) && (Nat.leb code 90)) ||

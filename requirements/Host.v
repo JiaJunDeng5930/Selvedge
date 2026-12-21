@@ -338,7 +338,8 @@ Export ProcessAdapterProofs(output_append_keeps_latest_output,
     the resulting launch arguments does not require
     another admission of the unchanged plan or path observations. *)
 
-From Selvedge.Adapters Require AudioProofs.
+From Selvedge.Adapters Require AudioProofs HistoryProjectionProofs.
+Export HistoryProjectionProofs(private_voice_turns_are_absent_from_both_providers).
 Export Selvedge.Adapters.AudioProofs(audio_capability_matches_account_authority,
   initial_context_constructs_protocol_messages).
 From Selvedge.Kernel Require Queries SpeechProofs.
@@ -346,6 +347,7 @@ From Selvedge.Host Require AudioProofs AudioSession AudioTransport AudioConnecti
 Export SpeechProofs(a_new_transcript_changes_only_the_task_history,
   transcript_commands_never_request_scheduling,
   a_matching_delegation_receipt_is_not_delivered_twice,
+  replaying_a_voice_assignment_keeps_the_existing_worker,
   a_fresh_voice_delegation_records_ordinary_input_and_its_receipt).
 Export AudioProofs(closing_stream_flushes_at_most_once,
   final_transcript_requires_journal).
@@ -358,6 +360,17 @@ Export AudioConnection(step).
 Export Queries(audio_history_reads_one_task).
 
 (** ** Voice does not collapse speech into task execution
+
+    Private discussion remains searchable in the journal. It supplies neither
+    user requests nor assistant replies to the writing model. A reading selection
+    is commentary scoped to this browser and task. Each completed user turn has a single
+    tool-free intent decision, even if the provider sends several references
+    to that turn or speaks an acknowledgement without a delegation. Only a request addressed to the writer can enqueue
+    or steer that task. Tool work and agent investigations create separate tasks
+    with the current workspace, approvals and remaining descendant budget.
+    Their receipts identify the worker and the position after its initial
+    request. A handoff may contain a tentative answer for investigation.
+    Neither live progress nor reconnect may replay it as a finding.
 
     Dictation edits an owned draft. Completed speech appends ordinary conversation
     history without scheduling inference; [transcript_commands_never_request_scheduling]
@@ -382,7 +395,9 @@ Export Queries(audio_history_reads_one_task).
     its request. [initial_context_constructs_protocol_messages] guarantees that
     its committed history projection constructs valid voice messages.
     [audio_history_reads_one_task] selects a bounded recent conversation page
-    and its cursor from one journal observation. The observer reserves session
+    and its cursor from one journal observation. Worker receipts come from
+    that same task's index, so a long conversation can reconnect to accepted
+    work after the original request has left the visible page. The observer reserves session
     ownership before the next queued read can finish. Model compaction retains those
     original records; its replacement artifact describes a provider window,
     not another spoken message or a string summary for audio initialization.
@@ -407,7 +422,7 @@ Export Queries(audio_history_reads_one_task).
     The stream owns turns, partial transcript tails and unresolved delegation
     references. Provider admission constructs the delegation once. A pending
     reference keeps the delegation identity and the referenced user turn.
-    Arrival of that turn releases the matching delegations, and shutdown
+    Arrival of that turn resolves the matching references together, and shutdown
     reports the unresolved references. The session owns browser generation
     and pending journal receipts.
     [stale_session_is_inert], [closing_stream_flushes_at_most_once] and
@@ -419,7 +434,7 @@ Export Queries(audio_history_reads_one_task).
     Arrivals enter the combined controller when received. Its FIFO reserves one
     emission token until acknowledgement; graceful stop seals new arrivals,
     drains that accepted prefix and tail, then closes transport. Progress reads
-    use a separate reservation containing the issued cursor and delegation IDs.
+    use a separate reservation for each observed task and its issued cursor.
     Matching pages advance it once; delayed acknowledgements cannot deliver it
     again. Neither reservation waits while holding the other.
 

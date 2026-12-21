@@ -60,7 +60,7 @@ Theorem successful_open_side_records_private_birth_guidance : forall parent_id c
    History.returned_content birth = false.
 Proof.
  intros parent_id contents value.
- unfold Tasks.open_side.
+ unfold Tasks.open_side, Tasks.parallel_conversation.
  pattern (TaskScope.select parent_id value).
  apply TaskScopeProofs.selected_reference_elimination.
  - intros reference Owner successful.

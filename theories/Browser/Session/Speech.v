@@ -79,7 +79,7 @@ Inductive speech_input := Authorize(trigger:string) | ChooseLogin(method:login_m
 | Select(id:string) | BeginDictation(owner:editor)(revision:N) | Captured(ticket start finish:N)
 | FinishDictation | Transcribed(ticket:N)(text:string) | InsertTranscript | DismissTranscript
 | BeginVoice(task:N) | BeginNewVoice(origin:editor)(revision generation:N)(command:command_value command_specs) | TaskCreated(ticket task:N) | VoiceReady(ticket:N)
-| VoiceObserved(ticket:N)(observed:voice_observation) | LiveText(ticket:N)(text:string) | ToggleInputMute | ToggleOutputMute | Cancel
+| VoiceObserved(ticket:N)(observed:voice_observation) | WorkNotice(ticket:N)(text:string) | LiveText(ticket:N)(text:string) | ToggleInputMute | ToggleOutputMute | Cancel
 | EndVoice | VoiceSettled(ticket:N)(saved:option N)
 | Failed(ticket:N)(reason:string) | Ended(ticket:N)(reason:string) | Released.
 Inductive speech_effect := AudioLogin(ticket:N)(method:login_method) | ReleaseLogin(ticket:N)
@@ -205,6 +205,7 @@ Definition speech_step input s :=
     |Voice u task mic out phase=>if N.eqb t u then
       keep(with_activity(Voice u task mic out (observe_voice phase observed))s)else keep s
     |_=>keep s end
+  |WorkNotice t text=>if owns t(current s)then keep(with_notice text s)else keep s
   |LiveText t text=>if owns t(current s)then keep(Speech(connections s)(selected s)(next s)(current s)(notice s)text(sign_in s)(microphone_available s)(capability_status s))else keep s
   |ToggleInputMute=>match current s with Voice t task mic out phase=>result(with_activity(Voice t task(negb mic)out phase)s)[SetInputMute t(negb mic)]|_=>keep s end
   |ToggleOutputMute=>match current s with Voice t task mic out phase=>result(with_activity(Voice t task mic(negb out) phase)s)[SetOutputMute t(negb out)]|_=>keep s end
@@ -335,6 +336,7 @@ Definition decode_input j := match string_field "type" j with
   |Some "voice_task_created"=>t<-natural_field "ticket" j;;task<-natural_field "task_id" j;;Some(TaskCreated t task)
   |Some "voice_ready"=>option_map VoiceReady(natural_field "ticket" j)
   |Some "voice_observed"=>t<-natural_field "ticket" j;;observed<-bind(string_field "observed" j)decode_voice_observation;;Some(VoiceObserved t observed)
+  |Some "voice_work"=>t<-natural_field "ticket" j;;s<-string_field "text" j;;Some(WorkNotice t s)
   |Some "voice_text"=>t<-natural_field "ticket" j;;s<-string_field "text" j;;Some(LiveText t s)
   |Some "voice_input_mute"=>Some ToggleInputMute|Some "voice_output_mute"=>Some ToggleOutputMute
   |Some "end_voice"=>Some EndVoice

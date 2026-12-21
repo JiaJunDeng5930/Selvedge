@@ -586,12 +586,34 @@ through the ordinary composer. Cancel discards the recording. If the draft was
 edited while transcription was pending, the recognized text remains available
 for explicit insertion instead of replacing the new text.
 
-Start voice in an existing Task or directly from the new Task form. A new voice
+Select the waveform button beside the microphone to start GPT Live in an
+existing Task or on the new Task form. The button appears when voice is ready.
+The microphone menu still offers dictation and connection settings. A new voice
 conversation creates an ordinary idle Task with the selected execution settings;
-actual delegated work starts it. Spoken conversation appears in the same history
-as task work. Microphone mute, playback mute and stopping voice have separate
-controls. Stopping voice leaves accepted task work running, and its committed
-history remains available after restart. Tasks using API-key or ChatGPT Web
+the task waits for a request addressed to it. During a call you can keep typing,
+send messages and operate the task. Select a passage in the conversation, even
+in a streaming reply, and ask GPT Live about it. Selvedge sends the selection,
+its location and surrounding text as reading context. Selecting a passage or
+receiving progress does not request a spoken reply.
+While discussing a passage, sending a message to the writer keeps your place.
+Use **返回最新消息** to follow the writer's latest output again.
+
+Voice transcripts are saved and searchable. The writer's model and reasoning
+evaluator skip these turns. To involve the writer, explicitly ask Live to pass
+on a request. Ask for an interruption only if the writer should change course
+immediately. For independent research ask Live to assign an agent. For a tool
+lookup ask Live to check directly. The Live account uses a separate tool-free
+text request for each completed spoken turn to determine the recipient.
+Only the spoken words enter that decision. When you request work, another
+tool-free request resolves references using recent context. These requests use
+account quota. Local tool work runs in a side conversation and an independent
+agent gets a separate child task. Both use the conversation's selected model,
+workspace and permission policy. Open the numbered task to review its work
+and handle any required approvals.
+
+Microphone mute, playback mute and stopping voice have separate controls.
+Stopping voice leaves accepted task work running, and its committed history
+remains available after restart. Tasks using API-key or ChatGPT Web
 profiles can still use the installation's signed-in ChatGPT account for voice.
 
 
